@@ -3,7 +3,6 @@
 #include "engine/clips.h"
 #include "engine/hash.h"
 #include "envelope.h"
-#include "fx/dyn.h"
 #include "pen.h"
 
 #include <math.h>

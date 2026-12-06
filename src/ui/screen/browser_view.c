@@ -499,7 +499,7 @@ static int load_pad(SCREEN *s, const char *path) {
   }
   if (!ch) {
     daw_edit_cancel(s->h);
-    snprintf(s->msg, sizeof s->msg, "pick a pad first (click one)");
+    snprintf(s->msg, sizeof s->msg, "Pick a pad first (click one).");
     return 1;
   }
   DAW_DEVICE *smp = NULL;
@@ -802,7 +802,7 @@ static int load_impulse(SCREEN *s, const char *path) {
     }
     if (!d || !daw_edit_inserted(s->h, c, at)) {
       daw_edit_cancel(s->h);
-      snprintf(s->msg, sizeof s->msg, "out of memory");
+      snprintf(s->msg, sizeof s->msg, "Out of memory.");
       return 1;
     }
   }
@@ -1005,7 +1005,7 @@ static void preview(SCREEN *s) {
   if (!pv || !daw_audio_load(path, (uint64_t)PREVIEW_S * 48000, &fr, &n, NULL,
                              &in, err, sizeof err)) {
     free(pv);
-    daw_screen_fail(s, "%s", pv ? err : "out of memory");
+    daw_screen_fail(s, "%s", pv ? err : "Out of memory.");
     return;
   }
   *pv = (DAW_PREVIEW){fr, (uint32_t)n, in.rate, in.channels};

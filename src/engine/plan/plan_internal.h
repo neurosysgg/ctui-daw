@@ -477,7 +477,6 @@ struct DAW_PLAN {
   DAW_PLAN_MIDI *mout;
   size_t n_mout;
   DAW_MIDI_OUT_AT *mout_node;
-  uint32_t mout_dropped;
   int key_root, key_scale; /* the song's key, in the transport */
   float sleep;             /* daw_plan_sleep's threshold, linear; 0 off */
   /* the instruments a MIDI effect gone since prev fed (the notes it held

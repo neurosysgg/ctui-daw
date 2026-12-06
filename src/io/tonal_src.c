@@ -91,7 +91,7 @@ static void make_one(void *ctx, const DAW_CLIP *c, uint64_t key,
   }
   if (!frames || !daw_tonal_keep(m->p, key, sp, frames)) {
     if (m->ok) {
-      snprintf(m->err, m->errlen, "a clip's render: %s",
+      snprintf(m->err, m->errlen, "A clip's render: %s",
                frames ? "out of memory" : err);
     }
     m->ok = 0;

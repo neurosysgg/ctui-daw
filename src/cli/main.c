@@ -19,8 +19,10 @@
 
 static void usage_to(FILE *f) {
   fputs(
-      "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w | "
-      "--ctui-host]\n"
+      "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
+      "                [-w | --window | --ctui-host]\n"
+      "       ctui-daw --version | -V\n"
+      "       ctui-daw --help | -h\n"
       "       ctui-daw render SONG OUT.wav [--tail-ms N] [--float]\n"
       "                       [--threads N]\n"
       "       ctui-daw export SONG OUT.wav|OUT.flac [--range BAR-BAR]\n"
@@ -58,23 +60,24 @@ static void usage_to(FILE *f) {
       "       ctui-daw map FILE.sfz|FOLDER\n"
       "       ctui-daw plugins [--rescan]  (the VST3 plugins there are)\n"
       "       ctui-daw plugins --editor NAME|CID [SECONDS]  (its own\n"
-      "                        editor, until its window's closed)\n"
+      "                       editor, until its window's closed)\n"
       "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
       "                       or a test signal, its times and levels)\n"
       "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
       "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
       "                     [--threads N] [--ahead MS] [--stats]\n"
       "       ctui-daw impulses  (the factory impulse responses, where\n"
-      "                        missing: ~/Documents/ctui-daw/Impulses)\n"
+      "                       missing: ~/Documents/ctui-daw/Impulses)\n"
       "       ctui-daw sysex ports | send FILE.syx PORT [--gap MS] |\n"
-      "                        receive FILE.syx PORT [--idle S]  (a synth's\n"
-      "                        SysEx: sent a message at a time, a dump saved)\n"
+      "                       receive FILE.syx PORT [--idle S]\n"
+      "                       [--driver D]  (a synth's SysEx: sent a\n"
+      "                       message at a time, a dump saved)\n"
       "       ctui-daw latency [--input SOURCE[:CHANNEL]] [--driver D]\n"
-      "                        [--quantum N]  (clicks out, back in: the\n"
-      "                        round trip vs the reported latency)\n"
+      "                       [--quantum N]  (clicks out, back in: the\n"
+      "                       round trip vs the reported latency)\n"
       "SONG: a project's folder (or its project.json), a packed one\n"
-      "      (.tar.gz), a .dawproject, an FL Studio project (.flp, or FL's\n"
-      "      zipped package) or a .utrk\n",
+      "      (.tar.gz, .tgz), a .dawproject, an FL Studio project (.flp, or\n"
+      "      FL's zipped package), a MIDI file (.mid) or a .utrk\n",
       f);
 }
 
@@ -177,7 +180,7 @@ static int run(int argc, char **argv) {
        strcmp(argv[1], "pack") == 0 || strcmp(argv[1], "unpack") == 0 ||
        strcmp(argv[1], "take") == 0 || strcmp(argv[1], "library") == 0 ||
        strcmp(argv[1], "export") == 0 || strcmp(argv[1], "impulses") == 0 ||
-       strcmp(argv[1], "info") == 0)) {
+       strcmp(argv[1], "info") == 0 || strcmp(argv[1], "sysex") == 0)) {
     daw_cli_usage();
     return 2;
   }

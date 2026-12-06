@@ -194,7 +194,6 @@ void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain) {
   }
 }
 
-/* the song again (a structural change: bypass, mute, solo) */
 /* an install refused: the reason; the engine busy with the driver's
  * cycles not moving for a second, the driver stopped (nothing reaches
  * the realtime side until it runs again) */
@@ -216,10 +215,11 @@ static void install_failed(SCREEN *s, const char *err) {
   }
   daw_screen_fail(s,
                   "The audio has stopped: the driver isn't running the DAW "
-                  "(%s; cycle %llu) -- changes wait for it",
+                  "(%s; cycle %llu) -- changes wait for it.",
                   info.state, (unsigned long long)info.cycles);
 }
 
+/* the song again (a structural change: bypass, mute, solo) */
 void daw_screen_reinstall(SCREEN *s) {
   char err[256];
   daw_screen_patch(s);   /* the tracks' input slots first */

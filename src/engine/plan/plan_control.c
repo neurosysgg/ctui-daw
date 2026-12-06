@@ -764,8 +764,6 @@ const DAW_PLAN_MIDI *daw_plan_midi_out(const DAW_PLAN *pl, size_t *n) {
   return pl->mout;
 }
 
-uint32_t daw_plan_midi_dropped(const DAW_PLAN *pl) { return pl->mout_dropped; }
-
 int daw_plan_sends(const DAW_PLAN *pl, uint32_t device, uint32_t slot) {
   for (size_t i = 0; pl && i < pl->n_nodes; i++) {
     if (pl->nodes[i].out_slot == slot + 1 &&

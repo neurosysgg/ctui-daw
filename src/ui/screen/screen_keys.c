@@ -54,7 +54,7 @@ static void typed(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       daw_screen_set_param(s, s->focus, v);
       s->typing = 0;
     } else {
-      snprintf(s->msg, sizeof s->msg, "not a %s: %s", pi->name, s->text_in);
+      snprintf(s->msg, sizeof s->msg, "Not a %s: %s", pi->name, s->text_in);
     }
   } else if (k->type == CTUI_KEY_CHAR && (k->ch == 0x7f || k->ch == 8)) {
     if (n) {

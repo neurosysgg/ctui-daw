@@ -525,7 +525,7 @@ int daw_screen_quit(SCREEN *s) {
   if (daw_history_dirty(s->h) && !s->quit_asked) {
     s->quit_asked = 1;
     snprintf(s->msg, sizeof s->msg,
-             "Unsaved changes: ctrl+S saves, q again quits without.");
+             "Unsaved changes: ctrl+S saves, quitting again leaves without.");
     return 1;
   }
   if (daw_history_dirty(s->h) && s->auto_file[0]) {

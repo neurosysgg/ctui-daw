@@ -140,9 +140,8 @@ static void render(SCREEN *s, int i, int bounce) {
   s->fz.waiting = left > 0;
   if (left) {
     snprintf(s->msg, sizeof s->msg,
-             "%s: waiting for %zu file%s and render%s to load (Esc stops).",
-             bounce ? "Bounce" : "Freeze", left, left > 1 ? "s" : "",
-             left > 1 ? "s" : "");
+             "%s: waiting for %zu load%s (Esc stops it).",
+             bounce ? "Bounce" : "Freeze", left, left > 1 ? "s" : "");
     return;
   }
   go(s);

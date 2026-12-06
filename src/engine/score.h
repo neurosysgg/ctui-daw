@@ -56,8 +56,8 @@ typedef struct {
   uint8_t *sysex;
   size_t n_sysex;
   /* the controllers' lanes, a track's (kind, number) each: their events'
-   * indices by frame, lanes[k]'s from at[lane_first[k]] (n_lanes + 1 of
-   * them) -- what a chase reads */
+   * indices by frame, lanes[k]'s the lanes[k].n from
+   * lane_at[lanes[k].first] -- what a chase reads */
   struct DAW_SCORE_LANE *lanes;
   size_t n_lanes;
   uint32_t *lane_at;

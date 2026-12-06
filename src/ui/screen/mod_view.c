@@ -348,7 +348,7 @@ void daw_screen_mod_rack_route(SCREEN *s, DAW_DEVICE *rack, int k,
   }
   daw_screen_reinstall(s);
   snprintf(s->msg, sizeof s->msg,
-           "%s → %s at %+.0f %% (right-click the knob: its depth).", name, knob,
+           "%s → %s at %+.0f %% (right click the knob: its depth).", name, knob,
            (double)DAW_UI_MOD_DEPTH * 100.0);
 }
 
@@ -453,7 +453,7 @@ int daw_screen_mod_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
     daw_screen_fm_open(s, d, daw_ui_fm_source_target(d, s->mdrag.v), 0);
   } else if (!s->mdrag.moved) {
     snprintf(s->msg, sizeof s->msg,
-             "Drag %s onto a knob to modulate it (right-click a knob: "
+             "Drag %s onto a knob to modulate it (right click a knob: "
              "Modulate with).",
              name);
   }

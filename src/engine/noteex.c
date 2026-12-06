@@ -115,13 +115,6 @@ int daw_note_ex_add(DAW_CLIP *c, uint32_t key, uint8_t dim, int64_t tick,
   return (int)at;
 }
 
-void daw_note_ex_remove(DAW_CLIP *c, size_t i) {
-  if (i < c->n_ex) {
-    memmove(c->ex + i, c->ex + i + 1, (c->n_ex - i - 1) * sizeof *c->ex);
-    c->n_ex--;
-  }
-}
-
 double daw_note_ex_at(const DAW_NOTE_EXPR *p, size_t n, int64_t tick) {
   if (!n) {
     return 0.0;

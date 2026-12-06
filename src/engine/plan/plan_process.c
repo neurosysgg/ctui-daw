@@ -35,7 +35,6 @@ static void midi_stage(DAW_PLAN *pl, uint32_t frames,
     in->type->process(in->st, &pr);
 #endif
     in->n_notes = in->n_params = in->n_ctls = 0;
-    pl->mout_dropped += mo.dropped;
     for (uint32_t j = 0; sends && pl->nodes[k].out_slot && j < mo.n; j++) {
       pl->mout[pl->n_mout++] =
           (DAW_PLAN_MIDI){pl->nodes[k].out_slot - 1, in->id, mo.at[j], 0};
@@ -475,13 +474,11 @@ static void gather_hardware(DAW_PLAN *pl) {
         break;
       }
       if (pl->n_mout == DAW_PLAN_MIDI_OUT) {
-        pl->mout_dropped++;
         continue;
       }
       pl->mout[pl->n_mout++] =
           (DAW_PLAN_MIDI){in->out_slot - 1, in->id, in->mo.at[j], 1};
     }
-    pl->mout_dropped += in->mo.dropped;
     in->mo.n = in->mo.dropped = 0;
   }
 }

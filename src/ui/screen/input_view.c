@@ -505,7 +505,7 @@ static void clock_toggle(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
            ch->source >= 0 ? s->ports[ch->source].desc : ch->label);
   const int on = !daw_project_clock(s->p, name);
   if (!daw_project_set_clock(s->p, name, on)) {
-    daw_screen_fail(s, "out of memory");
+    daw_screen_fail(s, "Out of memory.");
     return;
   }
   daw_screen_patch(s);
@@ -526,7 +526,7 @@ static void set_port(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
                          ? s->ports[ch->source].name
                          : NULL;
   if (!daw_device_set_port(d, name)) {
-    daw_screen_fail(s, "out of memory");
+    daw_screen_fail(s, "Out of memory.");
     return;
   }
   daw_screen_reinstall(s);
@@ -544,7 +544,7 @@ static void set_audio(SCREEN *s, const DAW_UI_INPUT_CHOICE *ch) {
   const int none = ch->source < 0 || (size_t)ch->source >= s->n_srcs;
   if (!daw_device_set_audio(d, none ? NULL : s->srcs[ch->source].name,
                             ch->channel, ch->channels)) {
-    daw_screen_fail(s, "out of memory");
+    daw_screen_fail(s, "Out of memory.");
     return;
   }
   daw_screen_reinstall(s);

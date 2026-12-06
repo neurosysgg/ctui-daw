@@ -3,27 +3,28 @@
  * the gain and the fades applied -- across the part, and its controls:
  * its gain, fades and their curves (a fade's handle ◆ on the waveform's
  * top row dragged for its length, a drag up or down inside a fade for its
- * curve), its start and end in its sample (shift+W shows the whole sample: [ ]
- * dragged, the rest dimmed; C crops the file to what it plays, a new file,
- * the old one untouched), and warping (d7: Re-Pitch -- on, it follows the
- * song's tempo from its own BPM). ← → picks one, ↑ ↓ (shift: finer) or
- * the wheel moves it, Del puts it back, * and / double and halve the
- * BPM; a run of moves is one undo. Rev, Invert, Swap, Mono and Norm are
- * the sampler's Sample section's on the clip: a click or ↑ ↓ flips one.
- * A warped clip's warp markers (d7b)
- * show as ▼ over its waveform: a double click adds one, a drag moves it
- * (on 16ths; shift: free), a right click takes it out; m adds one at
- * the playhead, , and . pick one, alt+← → move it, Del takes it out,
- * Esc lets go of it. The piano roll's entry points (roll_view.c) hand an
- * audio clip to these. */
+ * curve), warping (d7: on, it follows the song's tempo from its own BPM),
+ * its mode (Re-Pitch, or Tonal: rendered offline through its map, se3),
+ * its Pitch (a transpose, its speed kept) and Formants (kept through a
+ * transpose), and its start and end in its sample (shift+W shows the
+ * whole sample: [ ] dragged, the rest dimmed; shift+C crops the file to
+ * what it plays, a new file, the old one untouched). ← → picks one, ↑ ↓
+ * (shift: finer) or the wheel moves it, Del puts it back, * and / double
+ * and halve the BPM; a run of moves is one undo. Rev, Invert, Swap, Mono
+ * and Norm are the sampler's Sample section's on the clip: a click or
+ * ↑ ↓ flips one. A warped clip's warp markers (d7b) show as ▼ over its
+ * waveform: a double click adds one, a drag moves it (on 16ths; shift:
+ * free), a right click takes it out; m adds one at the playhead, , and .
+ * pick one, alt+← → move it, Del takes it out, Esc lets go of it. The
+ * piano roll's entry points (roll_view.c) hand an audio clip to these. */
 
 #include "screen_internal.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "engine/tonal.h"
-#include "fx/dyn.h"
 #include "import/audio_clip.h"
 #include "io/wav.h"
 
@@ -716,6 +717,7 @@ void daw_screen_clip_crop(SCREEN *s, DAW_CLIP *c) {
   /* the file's frames: a reversed clip's span is its mirror's */
   const int64_t from = (c->fx & DAW_CLIP_REVERSE) ? total - b : a;
   char name[256], path[4096], cache[4096], err[512];
+  err[0] = '\0';
   shown_name(smp->path, name, sizeof name);
   char *dot = strrchr(name, '.');
   if (dot && dot != name) {

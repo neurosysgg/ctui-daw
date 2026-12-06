@@ -142,7 +142,6 @@ typedef struct {
   int direct;
 } DAW_PLAN_MIDI;
 const DAW_PLAN_MIDI *daw_plan_midi_out(const DAW_PLAN *pl, size_t *n);
-uint32_t daw_plan_midi_dropped(const DAW_PLAN *pl);
 /* whether device id (a MIDI Out) is in the plan sending to slot (0-based) */
 int daw_plan_sends(const DAW_PLAN *pl, uint32_t device, uint32_t slot);
 

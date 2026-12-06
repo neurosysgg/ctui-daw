@@ -1059,7 +1059,6 @@ size_t daw_note_ex_lane(const DAW_CLIP *c, uint32_t key, uint8_t dim,
  * out of memory */
 int daw_note_ex_add(DAW_CLIP *c, uint32_t key, uint8_t dim, int64_t tick,
                     float value);
-void daw_note_ex_remove(DAW_CLIP *c, size_t i);
 /* a curve's value at tick of its n points; its rest (0) for none */
 double daw_note_ex_at(const DAW_NOTE_EXPR *pts, size_t n, int64_t tick);
 /* note's value of dim at tick, its rest when it has none */

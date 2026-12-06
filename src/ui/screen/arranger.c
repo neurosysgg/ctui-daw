@@ -11,7 +11,6 @@
 
 #include "engine/hash.h"
 #include "engine/tonal.h"
-#include "fx/dyn.h"
 
 /* a clip's colour by its track (Ableton gives tracks theirs) */
 static const unsigned char PALETTE[][3] = {

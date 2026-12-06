@@ -219,6 +219,9 @@ int daw_wav_crop(const DAW_SAMPLE *smp, uint64_t first, uint64_t count,
       daw_wav_create_channels(part, smp->rate, ch, DAW_WAV_FLOAT, err, errlen);
   float *buf = f ? malloc((size_t)CHUNK * in.channels * sizeof(float)) : NULL;
   int ok = w && (!f || buf);
+  if (w && f && !buf) {
+    snprintf(err, errlen, "out of memory");
+  }
   for (uint64_t at = 0; ok && at < count;) {
     const size_t n = count - at < CHUNK ? (size_t)(count - at) : CHUNK;
     if (held) {
@@ -228,10 +231,15 @@ int daw_wav_crop(const DAW_SAMPLE *smp, uint64_t first, uint64_t count,
       for (size_t i = 0; i < got; i++) { /* its first ch channels */
         memmove(buf + i * ch, buf + i * in.channels, ch * sizeof(float));
       }
-      ok = got == n && daw_wav_write(w, buf, n);
       if (got != n) {
         snprintf(err, errlen, "%s: ended early", smp->path);
+        ok = 0;
+        break;
       }
+      ok = daw_wav_write(w, buf, n);
+    }
+    if (!ok) {
+      snprintf(err, errlen, "%s: not written", part);
     }
     at += n;
   }

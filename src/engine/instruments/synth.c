@@ -162,7 +162,6 @@ static void lfo_rate(SYNTH *s, int k) {
 
 #define BIT(d) ((uint64_t)1 << (d))
 #define AMT_BITS ((BIT(SYN_MOD_ROWS) - 1) << SYN_DST_AMT1)
-#define LEVEL_BITS (BIT(SYN_DST_LEVEL1) | BIT(SYN_DST_LEVEL2))
 #define AMP_ENV_BITS                                                           \
   (BIT(SYN_DST_AMP_A) | BIT(SYN_DST_AMP_D) | BIT(SYN_DST_AMP_S) |              \
    BIT(SYN_DST_AMP_R))

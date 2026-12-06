@@ -93,7 +93,7 @@ static int begin_take(SCREEN *s) {
   }
   if (!daw_engine_record(s->e, c)) {
     atomic_store(&c->done, 1); /* never handed over: an empty take */
-    snprintf(s->msg, sizeof s->msg, "The engine is busy.");
+    snprintf(s->msg, sizeof s->msg, "The engine is busy: try again.");
     return 0;
   }
   s->take = t;

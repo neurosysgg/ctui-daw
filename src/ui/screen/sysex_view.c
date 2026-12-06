@@ -46,7 +46,7 @@ static void drain(SCREEN *s) {
   while ((k = daw_engine_sysex_seen(s->e, buf, sizeof buf, &slot)) > 0) {
     if (s->sx.on && !s->sx.send && !s->sx.naming && slot == s->sx.slot &&
         !daw_ui_dump_add(&s->sx.dump, buf, k)) {
-      daw_screen_fail(s, "out of memory");
+      daw_screen_fail(s, "Out of memory.");
     }
   }
 }
@@ -127,7 +127,7 @@ static void send_go(SCREEN *s) {
       0,          0,
       0};
   if (!daw_engine_sysex_send(s->e, &s->sx.job)) {
-    snprintf(s->msg, sizeof s->msg, "The engine's busy: try again.");
+    snprintf(s->msg, sizeof s->msg, "The engine is busy: try again.");
     return;
   }
   s->sx.sending = 1;

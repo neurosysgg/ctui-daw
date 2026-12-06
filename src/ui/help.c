@@ -190,8 +190,8 @@ static const ITEM AUDIO[] = {
     {"Enter (browser)", "An audio file: a clip (a loop warped to the song)"},
     {"/ (browser)", "Search the folder and what's under it (the places: all)"},
     {"Enter  double click", "A clip's settings under the Arrangement"},
-    {"← →", "Gain / fades, curves / warp, BPM, mode / pitch / start, end / "
-            "effects"},
+    {"← →",
+     "Gain / fades, curves / warp, BPM, mode / pitch, formants / start, end"},
     {"↑ ↓  wheel", "Change it (shift: finer); Mode: Re-Pitch / Tonal"},
     {"(Pitch)", "Transpose: semitones (shift: cents), its speed kept"},
     {"click a switch", "Mode, Formants, Rev, Invert, Swap, Mono, Norm"},
@@ -282,7 +282,7 @@ static const ITEM MODULATION[] = {
     {"click  Enter", "A row's source / target: picked from its list"},
     {"drag ← →", "A row's amount (↑ ↓ too)"},
     {"right click", "A row's menu: invert, remove; a knob's: Modulate with"},
-    {"click a view  E", "An LFO's editor (E: the focused knob's LFO)"},
+    {"click a view  e", "An LFO's editor (e: the focused knob's LFO)"},
     {"e  click ⧉", "A plugin's own editor: its window shown / closed"},
 };
 
@@ -295,8 +295,8 @@ static const ITEM RACK_MODS[] = {
     {"right click a knob", "Modulate with; a route's depth typed, inverted, "
                            "removed"},
     {"alt+drag a knob", "A route's depth (its menu's last; shift: finer)"},
-    {"Draw its shape  E", "An LFO's points in the LFO editor (its view's "
-                          "menu; E on its knob)"},
+    {"Draw its shape  e", "An LFO's points in the LFO editor (its view's "
+                          "menu; e on its knob)"},
     {"the dot on a ring", "Where the modulators have the knob now"},
     {"an envelope", "Started by the rack's notes (an effect rack's menu: "
                     "from a track)"},
@@ -319,7 +319,7 @@ static const ITEM LFO_EDITOR[] = {
 };
 
 static const ITEM FM_VIEW[] = {
-    {"click a picture  E", "FM's view (E: what the focused knob is part of)"},
+    {"click a picture  e", "FM's view (e: what the focused knob is part of)"},
     {"click a box  1 … 6", "Pick operator A-D, the filter's or the pitch "
                            "envelope"},
     {"PgUp PgDn  wheel", "The algorithm (the wheel over it)"},

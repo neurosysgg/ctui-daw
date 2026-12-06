@@ -621,7 +621,7 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     if (k < 0) {
       s->pad_note = hit.index;
       snprintf(s->msg, sizeof s->msg,
-               "pad %s: load a sample onto it from the browser (ctrl+B)", nn);
+               "Pad %s: load a sample onto it from the browser (ctrl+B).", nn);
       return 1;
     }
     s->pad_note = -1;

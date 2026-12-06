@@ -30,7 +30,6 @@
 #define PARAMS_2_AT 19168u /* parameter 228 on */
 #define ORDER_AT 15324u
 #define COMP_OFF_AT 15050u
-#define N_PARAMS 316
 
 /* Serum's parameters by index */
 enum {

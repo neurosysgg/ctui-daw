@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
-#include "fx/dyn.h"
 #include "screen_internal.h"
+
+#include <math.h>
 
 /* --- keys --------------------------------------------------------------- */
 

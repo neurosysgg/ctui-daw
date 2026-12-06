@@ -609,7 +609,7 @@ void daw_screen_mixer_typed(SCREEN *s) {
     s->gesture++;
     s->typing = 0;
   } else {
-    snprintf(s->msg, sizeof s->msg, "not a %s: %.96s", pi->name, s->text_in);
+    snprintf(s->msg, sizeof s->msg, "Not a %s: %.96s", pi->name, s->text_in);
   }
 }
 

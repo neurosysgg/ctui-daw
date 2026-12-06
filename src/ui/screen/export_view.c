@@ -183,8 +183,8 @@ static void start(SCREEN *s) {
   s->ex.waiting = left > 0;
   if (left) {
     snprintf(s->msg, sizeof s->msg,
-             "Export: waiting for %zu file%s and render%s to load (Esc stops).",
-             left, left > 1 ? "s" : "", left > 1 ? "s" : "");
+             "Export: waiting for %zu load%s (Esc stops it).", left,
+             left > 1 ? "s" : "");
     return;
   }
   s->ex.streams = daw_streams_new();
@@ -209,7 +209,7 @@ static void start(SCREEN *s) {
   s->ex.err[0] = '\0';
   if (pthread_create(&s->ex.thread, NULL, render_thread, s)) {
     stop(s);
-    snprintf(s->msg, sizeof s->msg, "Export: no thread for it");
+    snprintf(s->msg, sizeof s->msg, "Export: no thread for it.");
     return;
   }
   s->ex.threaded = 1;

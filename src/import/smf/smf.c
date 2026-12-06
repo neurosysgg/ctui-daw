@@ -84,8 +84,7 @@ static size_t keep(DAW_SMF *s, const uint8_t *b, size_t n) {
 /* one track's chunk, b[0..n); 0 out of memory */
 static int track(READ *r, const uint8_t *b, size_t n) {
   DAW_SMF *s = r->s;
-  if (!grow(&s->tracks, &s->cap_tracks, s->n_tracks + 1,
-            sizeof *s->tracks)) {
+  if (!grow(&s->tracks, &s->cap_tracks, s->n_tracks + 1, sizeof *s->tracks)) {
     return 0;
   }
   DAW_SMF_TRACK *t = &s->tracks[s->n_tracks++];
@@ -126,8 +125,7 @@ static int track(READ *r, const uint8_t *b, size_t n) {
       }
       const size_t k = keep(s, b + i, len);
       if (k == (size_t)-1 ||
-          !put(r, t,
-               (DAW_SMF_EVENT){tick, 0xff, type, 0, len, k})) {
+          !put(r, t, (DAW_SMF_EVENT){tick, 0xff, type, 0, len, k})) {
         return 0;
       }
       i += len;
@@ -154,8 +152,7 @@ static int track(READ *r, const uint8_t *b, size_t n) {
           return 0;
         }
         open = len && d[len - 1] == 0xf7 ? -1 : (long)t->n - 1;
-      } else if (open >= 0 &&
-                 t->ev[open].at + t->ev[open].len == s->n_bytes) {
+      } else if (open >= 0 && t->ev[open].at + t->ev[open].len == s->n_bytes) {
         /* a packet of the open one: its bytes after the rest */
         if (keep(s, d, len) == (size_t)-1) {
           return 0;

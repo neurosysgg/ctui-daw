@@ -31,7 +31,8 @@ static void say(char *warn, size_t len, const char *fmt, ...) {
   warn[used + 1] = '\0';
 }
 
-/* --- a track's events ------------------------------------------------------ */
+/* --- a track's events ------------------------------------------------------
+ */
 
 /* the order at one tick: controllers, offs, an MPE note's starting values
  * (m7 e5b), ons */
@@ -284,8 +285,8 @@ static void expr_msg(EVS *v, int64_t tick, uint8_t cls, uint8_t ch, int d,
 /* RPN n's data entry v (MSB; the LSB 0 where lsb) on ch at tick 0, then
  * the null RPN */
 static void rpn(EVS *v, uint8_t ch, uint8_t n, uint8_t val, int lsb) {
-  const uint8_t cc[][2] = {{101, 0}, {100, n}, {6, val}, {38, 0},
-                           {101, 127}, {100, 127}};
+  const uint8_t cc[][2] = {{101, 0}, {100, n},   {6, val},
+                           {38, 0},  {101, 127}, {100, 127}};
   for (int i = 0; i < 6; i++) {
     if (i != 3 || lsb) {
       msg(v, 0, CLS_CTL, DAW_EV_CC, 0, 0xb0 | ch, cc[i][0], cc[i][1], 3);
@@ -403,9 +404,9 @@ static int learned(EVS *v, const DAW_ENVELOPE *e, const DAW_LEARN *l,
       break;
     }
     const DAW_AUTO_POINT *a = k ? &e->points[k - 1] : NULL;
-    const int moves = a && a->shape != DAW_AUTO_HOLD &&
-                      (a->value != e->points[k].value ||
-                       a->shape >= DAW_AUTO_PULSE);
+    const int moves =
+        a && a->shape != DAW_AUTO_HOLD &&
+        (a->value != e->points[k].value || a->shape >= DAW_AUTO_PULSE);
     const int64_t grid = (tick / DAW_SCORE_CTL_GRID + 1) * DAW_SCORE_CTL_GRID;
     tick = moves && grid < e->points[k].tick ? grid : e->points[k].tick;
   }
@@ -418,8 +419,8 @@ static int learned(EVS *v, const DAW_ENVELOPE *e, const DAW_LEARN *l,
 static uint8_t channel_of(const DAW_TRACK *t) {
   for (size_t i = 0; i < t->chain.n_devices; i++) {
     const DAW_DEVICE *d = t->chain.devices[i];
-    const int k = d->type->sends_midi ? daw_param_index(d->type, "channel")
-                                      : -1;
+    const int k =
+        d->type->sends_midi ? daw_param_index(d->type, "channel") : -1;
     if (k >= 0) {
       const long c = lroundf(d->params[k]);
       return (uint8_t)(c < 1 ? 0 : c > 16 ? 15 : c - 1);
@@ -585,8 +586,8 @@ static uint32_t us_of(DAW_TEMPO t, uint32_t rate) {
 static void conductor(EVS *v, const DAW_PROJECT *p, int64_t from, int64_t to,
                       int markers) {
   const int minor = p->key_scale == daw_scale_find("Minor");
-  if ((minor || p->key_scale == daw_scale_find("Major")) &&
-      p->key_root >= 0 && p->key_root < 12) {
+  if ((minor || p->key_scale == daw_scale_find("Major")) && p->key_root >= 0 &&
+      p->key_root < 12) {
     /* its major's sharps, -5 (Db) .. 6 (F#): 7 a fifth, its own inverse */
     const int major = (p->key_root + (minor ? 3 : 0)) % 12;
     const int sf = (major * 7 + 5) % 12 - 5;
@@ -596,8 +597,8 @@ static void conductor(EVS *v, const DAW_PROJECT *p, int64_t from, int64_t to,
   uint32_t us = 0, num = 0, den = 0;
   for (size_t i = 0; i < p->tempo.n; i++) {
     const DAW_TEMPO_SEG *g = &p->tempo.segs[i];
-    const int64_t end = i + 1 < p->tempo.n ? p->tempo.segs[i + 1].tick
-                                           : INT64_MAX;
+    const int64_t end =
+        i + 1 < p->tempo.n ? p->tempo.segs[i + 1].tick : INT64_MAX;
     if (end <= from || g->tick >= to) {
       continue;
     }
@@ -612,8 +613,7 @@ static void conductor(EVS *v, const DAW_PROJECT *p, int64_t from, int64_t to,
     const uint32_t u = us_of(g->rate, p->rate);
     if (u != us) {
       us = u;
-      const uint8_t d[3] = {(uint8_t)(u >> 16), (uint8_t)(u >> 8),
-                            (uint8_t)u};
+      const uint8_t d[3] = {(uint8_t)(u >> 16), (uint8_t)(u >> 8), (uint8_t)u};
       meta(v, at, DAW_SMF_META_TEMPO, d, 3, 1);
     }
   }
@@ -626,7 +626,8 @@ static void conductor(EVS *v, const DAW_PROJECT *p, int64_t from, int64_t to,
   }
 }
 
-/* --- the file -------------------------------------------------------------- */
+/* --- the file --------------------------------------------------------------
+ */
 
 typedef struct {
   size_t audio, muted, lanes;
@@ -774,9 +775,10 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
   }
   if (!wrote) {
     free(b.b);
-    snprintf(err, errlen, only ? "the clip has nothing in it to write"
-                               : "no MIDI in it to write (no notes, "
-                                 "controllers or SysEx)");
+    snprintf(err, errlen,
+             only ? "the clip has nothing in it to write"
+                  : "no MIDI in it to write (no notes, "
+                    "controllers or SysEx)");
     return 0;
   }
   b.b[10] = (uint8_t)(tracks >> 8);
@@ -791,9 +793,8 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
     say(warn, warnlen, "MIDI effects not applied: %s", left.fx);
   }
   if (left.lanes) {
-    say(warn, warnlen,
-        "%zu automation lane%s with no learned CC left out", left.lanes,
-        left.lanes == 1 ? "" : "s");
+    say(warn, warnlen, "%zu automation lane%s with no learned CC left out",
+        left.lanes, left.lanes == 1 ? "" : "s");
   }
   if (left.muted) {
     say(warn, warnlen, "%zu muted clip%s left out", left.muted,
@@ -808,9 +809,8 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
   return 1;
 }
 
-int daw_smf_export(const DAW_PROJECT *p, const DAW_SMF_OUT *o,
-                   const char *path, char *err, size_t errlen, char *warn,
-                   size_t warnlen) {
+int daw_smf_export(const DAW_PROJECT *p, const DAW_SMF_OUT *o, const char *path,
+                   char *err, size_t errlen, char *warn, size_t warnlen) {
   uint8_t *b;
   size_t n;
   if (!daw_smf_write(p, o, &b, &n, err, errlen, warn, warnlen)) {

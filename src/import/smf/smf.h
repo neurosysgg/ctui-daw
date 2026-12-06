@@ -128,8 +128,7 @@ int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
                   size_t *n, char *err, size_t errlen, char *warn,
                   size_t warnlen);
 /* the same written whole to path (path.tmp renamed over it) */
-int daw_smf_export(const DAW_PROJECT *p, const DAW_SMF_OUT *o,
-                   const char *path, char *err, size_t errlen, char *warn,
-                   size_t warnlen);
+int daw_smf_export(const DAW_PROJECT *p, const DAW_SMF_OUT *o, const char *path,
+                   char *err, size_t errlen, char *warn, size_t warnlen);
 
 #endif

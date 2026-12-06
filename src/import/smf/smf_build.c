@@ -38,8 +38,11 @@ static void text_of(const DAW_SMF *s, const DAW_SMF_EVENT *e, char *out,
   size_t o = 0;
   for (uint32_t i = 0; i < e->len && o + 5 < cap;) {
     const uint8_t c = b[i];
-    int n = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3
-                          : (c & 0xf8) == 0xf0 ? 4 : 0;
+    int n = c < 0x80             ? 1
+            : (c & 0xe0) == 0xc0 ? 2
+            : (c & 0xf0) == 0xe0 ? 3
+            : (c & 0xf8) == 0xf0 ? 4
+                                 : 0;
     for (int k = 1; n && k < n; k++) {
       n = i + (uint32_t)k < e->len && (b[i + k] & 0xc0) == 0x80 ? n : 0;
     }
@@ -99,10 +102,9 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
   for (size_t t = 0; t < s->n_tracks; t++) {
     for (size_t i = 0; i < s->tracks[t].n; i++) {
       const DAW_SMF_EVENT *e = &s->tracks[t].ev[i];
-      n += e->status == 0xff && (e->d1 == DAW_SMF_META_TEMPO ||
-                                 e->d1 == DAW_SMF_META_METER ||
-                                 e->d1 == DAW_SMF_META_MARKER ||
-                                 e->d1 == DAW_SMF_META_KEY);
+      n += e->status == 0xff &&
+           (e->d1 == DAW_SMF_META_TEMPO || e->d1 == DAW_SMF_META_METER ||
+            e->d1 == DAW_SMF_META_MARKER || e->d1 == DAW_SMF_META_KEY);
     }
   }
   TIMED *v = malloc((n ? n : 1) * sizeof *v);
@@ -113,10 +115,9 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
   for (size_t t = 0; t < s->n_tracks; t++) {
     for (size_t i = 0; i < s->tracks[t].n; i++) {
       const DAW_SMF_EVENT *e = &s->tracks[t].ev[i];
-      if (e->status == 0xff && (e->d1 == DAW_SMF_META_TEMPO ||
-                                e->d1 == DAW_SMF_META_METER ||
-                                e->d1 == DAW_SMF_META_MARKER ||
-                                e->d1 == DAW_SMF_META_KEY)) {
+      if (e->status == 0xff &&
+          (e->d1 == DAW_SMF_META_TEMPO || e->d1 == DAW_SMF_META_METER ||
+           e->d1 == DAW_SMF_META_MARKER || e->d1 == DAW_SMF_META_KEY)) {
         v[n] = (TIMED){e->tick, (uint32_t)n, e};
         n++;
       }
@@ -177,8 +178,8 @@ static int conductor(DAW_PROJECT *p, const DAW_SMF *s, char *warn,
         tempos ? " (its tempos ignored)" : "");
   }
   if (bad_meter) {
-    say(warn, warnlen, "%d time signature%s it can't have: left out",
-        bad_meter, bad_meter == 1 ? "" : "s");
+    say(warn, warnlen, "%d time signature%s it can't have: left out", bad_meter,
+        bad_meter == 1 ? "" : "s");
   }
   return ok;
 }
@@ -228,8 +229,8 @@ typedef struct {
 
 static void note_out(VOICE *v, uint8_t pitch, const OPEN *o, int64_t end) {
   end = end > o->tick ? end : o->tick + 1; /* a tick long at least */
-  if (v->ok && !daw_clip_note(v->c, o->tick, end - o->tick, pitch,
-                              o->velocity)) {
+  if (v->ok &&
+      !daw_clip_note(v->c, o->tick, end - o->tick, pitch, o->velocity)) {
     v->ok = 0;
   }
   if (v->ok) {
@@ -254,8 +255,8 @@ static void ex_point(VOICE *v, const OPEN *o, int d, int64_t tick,
     v->ex = a;
     v->cap_ex = c;
   }
-  v->ex[v->n_ex] = (DAW_NOTE_EXPR){
-      o->key, (uint8_t)d, DAW_AUTO_HOLD, value, (float)v->n_ex, tick - o->tick};
+  v->ex[v->n_ex] = (DAW_NOTE_EXPR){o->key, (uint8_t)d,     DAW_AUTO_HOLD,
+                                   value,  (float)v->n_ex, tick - o->tick};
   v->n_ex++;
 }
 
@@ -377,7 +378,7 @@ static int by_lane(const void *a, const void *b) {
                               : (int)x->number - (int)y->number;
   }
   /* the order made kept at a tick (lanes() put it in curve) */
-  return x->tick != y->tick   ? (x->tick < y->tick ? -1 : 1)
+  return x->tick != y->tick     ? (x->tick < y->tick ? -1 : 1)
          : x->curve != y->curve ? (x->curve < y->curve ? -1 : 1)
                                 : 0;
 }
@@ -427,7 +428,7 @@ static int by_curve(const void *a, const void *b) {
     return x->note != y->note ? (x->note < y->note ? -1 : 1)
                               : (int)x->dim - (int)y->dim;
   }
-  return x->tick != y->tick   ? (x->tick < y->tick ? -1 : 1)
+  return x->tick != y->tick     ? (x->tick < y->tick ? -1 : 1)
          : x->curve != y->curve ? (x->curve < y->curve ? -1 : 1)
                                 : 0;
 }
@@ -529,8 +530,7 @@ static int voice(VOICE *v, HELD *h, const DAW_SMF *s, const DAW_SMF_TRACK *t,
       break;
     case 0xa0:
       if (member) {
-        expr_in(v, h, c, e->d1, DAW_EXPR_PRESSURE, (float)e->d2 / 127.0f,
-                tick);
+        expr_in(v, h, c, e->d1, DAW_EXPR_PRESSURE, (float)e->d2 / 127.0f, tick);
       } else {
         n->poly++;
       }
@@ -541,8 +541,7 @@ static int voice(VOICE *v, HELD *h, const DAW_SMF *s, const DAW_SMF_TRACK *t,
         expr_in(v, h, c, -1, DAW_EXPR_TIMBRE, (float)e->d2 / 127.0f, tick);
         lane = 0;
       } else if (((z->chans >> c) & 1) &&
-                 (e->d1 == 6 || e->d1 == 38 ||
-                  (e->d1 >= 98 && e->d1 <= 101))) {
+                 (e->d1 == 6 || e->d1 == 38 || (e->d1 >= 98 && e->d1 <= 101))) {
         lane = 0; /* the zone's configuration, its bend range: no lane */
       } else if (e->d1 == DAW_MIDI_CC_SUSTAIN) {
         h->pedal[c] = e->d2 >= 64;
@@ -679,8 +678,7 @@ static unsigned channels(const DAW_SMF_TRACK *t, int *sysex) {
 static void name_of(const DAW_SMF *s, const DAW_SMF_TRACK *t, char *out,
                     size_t cap) {
   out[0] = '\0';
-  for (int want = DAW_SMF_META_NAME; want <= DAW_SMF_META_INSTRUMENT &&
-                                     !out[0];
+  for (int want = DAW_SMF_META_NAME; want <= DAW_SMF_META_INSTRUMENT && !out[0];
        want++) {
     for (size_t i = 0; i < t->n && !out[0]; i++) {
       if (t->ev[i].status == 0xff && t->ev[i].d1 == want) {
@@ -762,7 +760,7 @@ DAW_PROJECT *daw_smf_project(const DAW_SMF *s, uint32_t rate, char *err,
         break;
       }
       VOICE v = {cl, NULL, 0, 0, 0, 1, NULL, 0, 0, 0};
-      const unsigned mask = in_zone       ? z.chans
+      const unsigned mask = in_zone        ? z.chans
                             : split && chs ? 1u << c
                                            : 0xffffu;
       ok = voice(&v, h, s, t, mask, first, &z, &n);
@@ -778,8 +776,9 @@ DAW_PROJECT *daw_smf_project(const DAW_SMF *s, uint32_t rate, char *err,
     return NULL;
   }
   if (!made) {
-    snprintf(err, errlen, "nothing in it plays (no notes, controllers or "
-                          "SysEx)");
+    snprintf(err, errlen,
+             "nothing in it plays (no notes, controllers or "
+             "SysEx)");
     daw_project_free(p);
     return NULL;
   }

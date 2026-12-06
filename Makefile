@@ -491,7 +491,7 @@ boundary:
 # place, lint fails on one that isn't (the lifted code keeps its own:
 # src/import/utrk/'s utracker files, src/io/decode/'s lifted decoders)
 FMT_SRC = $(wildcard src/cli/*.[ch] src/os/*.[ch] src/engine/*.[ch] src/engine/*/*.[ch] \
-  src/import/*.[ch] $(patsubst %,src/import/%/*.[ch],flp khs dawproject sfz) \
+  src/import/*.[ch] $(patsubst %,src/import/%/*.[ch],flp khs dawproject sfz smf) \
   src/io/*.[ch] src/io/plugins/*.[ch] src/ui/*.[ch] src/ui/*/*.[ch] src/vst3/*.[ch] \
   src/import/utrk/fx_names.c tests/*.[ch] tests/vst3/*.c tools/*.c \
   tools/fuzz/*.c)

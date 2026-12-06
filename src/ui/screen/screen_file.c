@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "engine/device.h"
 #include "import/autosave.h"
 #include "import/files.h"
 #include "import/pack.h"
@@ -8,7 +9,41 @@
 #include "os/os.h"
 #include "screen.h"
 #include "screen_internal.h"
+#include "ui/recent.h"
 #include <sys/stat.h>
+
+/* the starter project (screen.h) */
+DAW_PROJECT *daw_screen_starter(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  if (!p) {
+    return NULL;
+  }
+  DAW_TRACK *t = daw_track_add(p, "Synth", DAW_TRACK_MIDI, -1);
+  DAW_TRACK *l = daw_track_add(p, "Layers", DAW_TRACK_MIDI, -1);
+  if (!t || !l) {
+    daw_project_free(p);
+    return NULL;
+  }
+  t->chain.mixer.volume = 0.5f;
+  daw_chain_add(&t->chain, "daw.synth");
+  DAW_DEVICE *d = daw_chain_add(&t->chain, "udsp.delay");
+  daw_device_set(d, "mix", 0.2f);
+
+  l->chain.mixer.volume = 0.4f;
+  DAW_DEVICE *rack = daw_chain_add(&l->chain, DAW_INSTRUMENT_RACK);
+  DAW_CHAIN *a = rack ? daw_rack_add_chain(rack, "Sine") : NULL;
+  DAW_CHAIN *b = rack ? daw_rack_add_chain(rack, "Square") : NULL;
+  if (a && b) {
+    daw_chain_add(a, "utrk.voice");
+    d = daw_chain_add(b, "utrk.voice");
+    daw_device_set(d, "wave", 1.0f); /* square */
+    d = daw_chain_add(b, "udsp.svf");
+    daw_device_set(d, "cutoff", 800.0f);
+    b->mixer.volume = 0.5f;
+  }
+  daw_chain_add(&l->chain, "udsp.delay");
+  return p;
+}
 
 static void restored(SCREEN *s) {
   s->drag = s->rebuild = 0;
@@ -45,7 +80,7 @@ void daw_screen_undo(SCREEN *s, int redo) {
     return;
   }
   snprintf(s->msg, sizeof s->msg, "%s: %s", redo ? "Redid" : "Undid", what);
-  s->quit_asked = 0;
+  s->quit_asked = s->new_asked = 0;
   restored(s);
 }
 
@@ -98,12 +133,13 @@ void daw_screen_save_project(SCREEN *s, const char *folder) {
   }
   daw_history_saved(s->h);
   daw_screen_autosave_drop(s);
-  s->quit_asked = 0;
+  s->quit_asked = s->new_asked = 0;
   if (strcmp(dir, s->dir)) {
     snprintf(s->dir, sizeof s->dir, "%s", dir);
     const char *slash = strrchr(dir, '/');
     snprintf(s->title, sizeof s->title, "%.255s", slash ? slash + 1 : dir);
   }
+  daw_screen_recent_note(s);
   snprintf(s->msg, sizeof s->msg, "Saved %.600s/project.json", dir);
 }
 
@@ -124,6 +160,24 @@ void daw_screen_live_end(SCREEN *s) {
   DAW_ENGINE_STATE st;
   if (s->live && s->dir[0] && daw_engine_state(s->e, &st) && st.threads) {
     daw_live_hint_save(s->dir, s->quantum, st.threads);
+  }
+}
+
+void daw_screen_recent_note(SCREEN *s) {
+  char err[256];
+  if (s->dir[0]) { /* a failure isn't worth a line: the list is a help */
+    daw_recent_note(s->dir, s->title, (int64_t)time(NULL), err, sizeof err);
+  }
+}
+
+void daw_screen_new_project(SCREEN *s) {
+  DAW_PROJECT *p = daw_screen_starter();
+  if (!p) {
+    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    return;
+  }
+  if (daw_screen_open_project(s, p, "new project", NULL)) {
+    snprintf(s->msg, sizeof s->msg, "A new project.");
   }
 }
 
@@ -161,8 +215,9 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   daw_engine_loop(s->e, p->looping, p->loop[0], p->loop[1]); /* its own */
   snprintf(s->title, sizeof s->title, "%s", title);
   snprintf(s->dir, sizeof s->dir, "%s", dir ? dir : "");
+  daw_screen_recent_note(s);
   daw_screen_live_start(s);
-  s->quit_asked = 0;
+  s->quit_asked = s->new_asked = 0;
   s->auto_file[0] = '\0'; /* the old one's, if left: offered when it opens */
   s->auto_serial = 0;
   /* nothing points into the old project any more */

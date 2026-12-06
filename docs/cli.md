@@ -44,8 +44,8 @@ ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w | --ctui-host]
 
 It needs a running PipeWire unless `--driver null` is given, which runs without sound.
 
-Without a SONG it opens the Projects view if the projects folder has any, else a
-starter project. Run in kitty for the full display and key releases.
+Without a SONG it opens the start screen (recent projects, New, Open) if there's
+a recent project or one in the projects folder, else a starter project. Run in kitty for the full display and key releases.
 
 On [ctui-wm](https://github.com/neurosysgg/ctui-wm)'s desktop it needn't be kitty: inside a ctui-term pane it's drawn
 over the pane's link (`$CTUI_TERM_LINK`), and `--ctui-host` (or `-w` when it

@@ -253,7 +253,7 @@ void daw_screen_edit(SCREEN *s, const char *label) {
 
 void daw_screen_done(SCREEN *s) {
   if (daw_edit_end(s->h)) {
-    s->quit_asked = 0;
+    s->quit_asked = s->new_asked = 0;
   }
 }
 
@@ -1224,13 +1224,18 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   }
   s.loader = daw_loader_new();
   if (projects) {
-    /* no song asked for: which, first -- when there are any */
+    /* no song asked for: the start screen, when there's a project to offer
+     * (a recent one, or one in the projects folder) */
     daw_screen_projects_open(&s);
-    if (!s.pj.n) {
-      s.pj_on = 0;
-      s.msg[0] = '\0';
+    const int any = s.pj.n > 0;
+    s.pj_on = 0;
+    s.msg[0] = '\0';
+    daw_screen_start_open(&s);
+    if (!any && !s.sv_recent.n) {
+      s.sv_on = 0;
     }
   }
+  daw_screen_recent_note(&s); /* a project named: first in the list */
   s.rec_offset_ms = daw_screen_config_number("record_offset_ms", 0.0);
   s.auto_ms = (long long)(daw_screen_config_number("autosave", 60.0) * 1000.0);
   const unsigned threads = daw_cpu_threads(

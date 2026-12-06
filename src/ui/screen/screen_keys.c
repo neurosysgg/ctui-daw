@@ -320,6 +320,10 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       !s->fz.waiting && !s->sx.on) {
     return command(s, s->act); /* over the dialogs too */
   }
+  if (s->sv_on) {
+    daw_screen_start_key(s, k);
+    return 1;
+  }
   if (s->plist_on) {
     daw_screen_params_key(s, k);
     return 1;

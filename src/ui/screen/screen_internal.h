@@ -50,6 +50,12 @@ void daw_screen_plugins(SCREEN *s);
  * msg) if it can't be installed. */
 int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
                             const char *dir);
+/* the starter project in place of the open one (File > New, the start
+ * screen's New) */
+void daw_screen_new_project(SCREEN *s);
+/* the open project (its folder: s->dir, saved or opened) put first in the
+ * recent projects (ui/recent.h); nothing when it has no folder */
+void daw_screen_recent_note(SCREEN *s);
 /* a .dawproject or an FL Studio project (.flp, FL's zip) imported into
  * a new folder under ~/Music/ctui-daw (its report beside, import.txt)
  * and opened */
@@ -331,6 +337,13 @@ void daw_screen_projects_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows,
 void daw_screen_projects_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 void daw_screen_projects_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
                                int row, int col);
+
+/* start_view.c: the start screen (notes/settings.md st4) */
+void daw_screen_start_open(SCREEN *s);
+void daw_screen_start_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols);
+void daw_screen_start_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
+void daw_screen_start_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int row,
+                            int col);
 
 /* midiexport_view.c: Export MIDI (m6b), the song's or the selected clip's */
 void daw_screen_midi_export_open(SCREEN *s);

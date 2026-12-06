@@ -131,6 +131,7 @@ so is a relative `CTUI_DAW_IMPULSES` or `CTUI_DAW_SYSEX`. `$CACHE` is
 | `$XDG_CONFIG_HOME/ctui-wm/config.json` | `~/.config/ctui-wm/config.json` | read | `look` and `browser.places` |
 | `$XDG_STATE_HOME/ctui-daw/ctui.log` | `~/.local/state/ctui-daw/ctui.log` | written | the screen's log; removed at start past 16 MiB |
 | `$XDG_STATE_HOME/ctui-daw/autosave/` | `~/.local/state/ctui-daw/autosave/` | both | autosaves ([formats.md](formats.md)) |
+| `$XDG_STATE_HOME/ctui-daw/recent.json` | `~/.local/state/ctui-daw/recent.json` | both | the start screen's recent projects: `{"recent": [{"path": ..., "name": ..., "when": SECONDS}]}`, newest first, at most 20 |
 | `$XDG_DATA_HOME/ctui-daw/themes/` | `~/.local/share/ctui-daw/themes/` | read | your themes ([Themes](#themes)) |
 | `$XDG_DATA_HOME/ctui-daw/presets/` | `~/.local/share/ctui-daw/presets/` | both | your presets, by device id; `tracks/` for track presets |
 | `$XDG_DATA_HOME/ctui-daw/recorded/` | `~/.local/share/ctui-daw/recorded/` | written | takes before a project has a folder |

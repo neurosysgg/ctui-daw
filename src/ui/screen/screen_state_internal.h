@@ -81,6 +81,7 @@
 #include "ui/projects.h"
 #include "ui/projinfo.h"
 #include "ui/rackmod.h"
+#include "ui/recent.h"
 #include "ui/record.h"
 #include "ui/response.h"
 #include "ui/roll.h"
@@ -370,10 +371,10 @@ typedef struct {
    * ends */
   int rebuild;
   /* the project's folder (ctrl+S saves there; empty: not saved yet), its
-   * name; a quit asked once with unsaved changes */
+   * name; a quit asked once with unsaved changes, File > New the same */
   char dir[4096];
   char title[256];
-  int quit_asked;
+  int quit_asked, new_asked;
   /* the window of its own (-w with no ctui-host: ctui's vk/host.h, built
    * in with DAW_OWN_WINDOW), NULL in a terminal or over a link */
   struct CTUI_HOST *window;
@@ -595,6 +596,16 @@ typedef struct {
   DAW_PROJECTS pj;
   long long pj_click_ms;
   int pj_click_row;
+  /* the start screen (start_view.c; at the start without a song, File >
+   * Start screen): over everything while sv_on -- the recent projects
+   * (ui/recent.h) and the actions, the column picked (0 the recent, 1 the
+   * actions) and each's cursor; sv_ask once Enter met unsaved changes; a
+   * click's time and row (a double click opens); the box as drawn */
+  int sv_on, sv_col, sv_cur[2], sv_scroll, sv_ask, sv_rows;
+  DAW_RECENT sv_recent;
+  long long sv_click_ms;
+  int sv_click_row;
+  int sv_x, sv_y, sv_w, sv_h, sv_split;
   /* the Settings view (settings_view.c; File > Settings..., ctrl+,): over
    * everything while set_on */
   int set_on, set_x, set_y, set_w, set_h; /* the box, as drawn */

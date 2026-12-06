@@ -53,9 +53,10 @@ bits); the whole sample's view shows no fades or markers.
 
 ## Next: settings and the start screen (notes/settings.md; decided 2026-12-06)
 
-st1-st3 built (HISTORY.md "Session 157"): config.json written in place,
-File > Settings... (ctrl+,); the palette and themes; the global commands'
-keys (Settings > Keys, config.json's `keys`). Left, in this order:
+st1-st4 built (HISTORY.md "Session 157", "Session 158"): config.json
+written in place, File > Settings... (ctrl+,); the palette and themes; the
+global commands' keys (Settings > Keys, config.json's `keys`); the start
+screen and recent projects (recent.json), File > New. Left, in this order:
 
 - [ ] by hand: the look and a theme (dusk, ember) switched live in a window
   of its own and in kitty (the lanes' and pictures' colours follow); st2
@@ -64,8 +65,8 @@ keys (Settings > Keys, config.json's `keys`). Left, in this order:
   invert)
 - [ ] by hand: a command rebound in kitty and in a window (Settings > Keys
   takes what the terminal sends; kitty keeps ctrl+shift+ for itself)
-- [ ] st4 the start screen and recent projects (recent.json), in the
-  Projects view's place at start; File > Start screen
+- [ ] by hand: the start screen in kitty and a window (the mouse: a click on
+  an action does it, a double click opens a recent one); only text dumps read
 - [ ] st5 templates (File > Save as template..., New from one)
 
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")

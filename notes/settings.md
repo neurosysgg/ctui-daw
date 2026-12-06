@@ -134,7 +134,7 @@ show its keys once rebound; keys.md gets the commands' table from
 actions.c. Undocumented shift variants were dropped (ctrl+shift+D did
 ctrl+D's).
 
-### The start screen (st4)
+### The start screen (st4, built: HISTORY.md "Session 158")
 
 Recent projects: `$XDG_STATE_HOME/ctui-daw/recent.json`, the last 20
 opened or saved (a folder, a package or an imported file; its name, path,
@@ -142,6 +142,17 @@ when), the missing ones shown dimmed and droppable. The screen: a column of
 recent, a column of actions (New, Open..., Projects..., Settings...), a
 Templates column ("none yet" until st5). Shown at start when no song is
 named (where Projects showed), and from File > Start screen.
+
+As built: a project's folder each (an import or a package opened is the
+folder it went into), noted on every open (open_project) and save, and at
+the start for a song named; each note reads the file again first, so two
+sessions both keep theirs. Shown at the start when there's a recent one or
+a project in the projects folder (a first start with neither opens the
+starter as before: the screens cases without a song stay as they were).
+Gone ones are "(gone)", Del forgets one. Its Open is the Projects view (the
+start screen left for it); Settings opens over it. File gained New (the
+starter, asked once over unsaved changes) and Start screen.... Not built:
+the start screen as a command of its own (a key): a menu item only.
 
 ### Templates (st5, later)
 

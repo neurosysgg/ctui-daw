@@ -56,6 +56,7 @@ void daw_screen_projects_open(SCREEN *s) {
   }
   s->pj_on = 1;
   s->pj_ask = 0;
+  s->sv_on = 0; /* the start screen's Open: Esc back to the project */
 }
 
 /* --- packing behind -------------------------------------------------- */

@@ -16,6 +16,8 @@
 #include "screen_internal.h"
 
 enum {
+  BAR_NEW,
+  BAR_START,
   BAR_OPEN,
   BAR_SAVE,
   BAR_SAVE_AS,
@@ -91,8 +93,10 @@ static int build(SCREEN *s, int k) {
   s->menu_view = 0;
   switch (k) {
   case 0:
+    n = bar_item(it, n, "&New", NULL, BAR_NEW, 0);
     n = bar_item(it, n, "&Open...", daw_screen_act_keys(s, DAW_ACT_PROJECTS),
                  BAR_OPEN, 0);
+    n = bar_item(it, n, "Sta&rt screen...", NULL, BAR_START, 0);
     n = bar_item(it, n, "&Save", daw_screen_act_keys(s, DAW_ACT_SAVE), BAR_SAVE,
                  0);
     n = bar_item(it, n, "Save &as...", daw_screen_act_keys(s, DAW_ACT_SAVE_AS),
@@ -171,9 +175,9 @@ static int build(SCREEN *s, int k) {
 
 /* what can't be left for a menu: a popup of its own, a prompt */
 static int blocked(const SCREEN *s) {
-  return s->help || s->pj_on || s->set_on || s->plist_on || s->in_picking ||
-         s->ex.on || s->mx.on || s->nf.on || s->sx.on || s->fz.f ||
-         s->fz.waiting || s->picking || s->typing || s->drag;
+  return s->help || s->pj_on || s->sv_on || s->set_on || s->plist_on ||
+         s->in_picking || s->ex.on || s->mx.on || s->nf.on || s->sx.on ||
+         s->fz.f || s->fz.waiting || s->picking || s->typing || s->drag;
 }
 
 static void open_title(SCREEN *s, int k) {
@@ -187,6 +191,20 @@ static int is_open(const SCREEN *s) {
 
 void daw_screen_bar_do(SCREEN *s, int arg) {
   switch (arg) {
+  case BAR_NEW:
+    if (daw_history_dirty(s->h) && !s->new_asked) {
+      s->new_asked = 1;
+      snprintf(s->msg, sizeof s->msg,
+               "Unsaved changes: File > New again starts a new project "
+               "without them.");
+      break;
+    }
+    s->new_asked = 0;
+    daw_screen_new_project(s);
+    break;
+  case BAR_START:
+    daw_screen_start_open(s);
+    break;
   case BAR_OPEN:
     daw_screen_projects_open(s);
     break;

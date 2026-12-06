@@ -333,8 +333,10 @@ $(BUILD)/obj/src/io/plugins/vst3scan.o $(BUILD)/obj/src/io/livehint.o \
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
 
-# the themes' files and config.json's keys, in ctui's JSON
-$(BUILD)/obj/src/ui/theme.o $(BUILD)/obj/src/ui/actions.o: \
+# the themes' files, config.json's keys and the recent projects, in ctui's
+# JSON
+$(BUILD)/obj/src/ui/theme.o $(BUILD)/obj/src/ui/actions.o \
+  $(BUILD)/obj/src/ui/recent.o: \
   $(BUILD)/obj/src/ui/%.o: src/ui/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SCREEN_CFLAGS) -MMD -MP -c -o $@ $<
@@ -442,7 +444,8 @@ $(ZIP_SUITES): CFLAGS += $(SCREEN_CFLAGS)
 $(ZIP_SUITES): tests/zip_write.h
 # the config file's suite reads it with ctui's JSON
 $(BUILD)/test/config_test$(EXE) $(BUILD)/test/theme_test$(EXE) \
-  $(BUILD)/test/actions_test$(EXE): CFLAGS += $(SCREEN_CFLAGS)
+  $(BUILD)/test/actions_test$(EXE) $(BUILD)/test/recent_test$(EXE): \
+  CFLAGS += $(SCREEN_CFLAGS)
 
 # ctui as an archive for the suites: the presets' JSON (src/import/
 # preset.c) pulls in only what it needs

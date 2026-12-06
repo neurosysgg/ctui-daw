@@ -193,10 +193,21 @@ in it.
 
 ### Opening projects
 
+**The start screen** is what ctui-daw opens on when it's started with no song and
+there's a project to offer. It lists the recent projects (the last 20 opened or
+saved here, newest first) beside New project, Open a project... (the Projects
+view) and Settings..., with a Templates column that's empty for now. ↑ ↓ pick,
+Tab moves between the columns, Enter opens, and Esc leaves it for the starter
+project under it. A recent project whose folder is gone shows `(gone)`. Del
+removes the one picked from the list, and leaves the project itself alone. File
+→ Start screen... opens it again, and File → New starts a new project. Either
+asks once first when there are unsaved changes. The list is kept in
+`$XDG_STATE_HOME/ctui-daw/recent.json` (by default
+`~/.local/state/ctui-daw/recent.json`).
+
 **ctrl+O** opens the Projects view: a row for each project in the projects folder,
 with its tempo, length, tracks, size, the date it was saved and the state of its
-package. A folder holding projects shows as a group. Started with no song, ctui-daw
-opens on this view if there are projects.
+package. A folder holding projects shows as a group.
 
 Enter opens a project in the background (a group: goes in), and `←` or Backspace
 back out. `s` sorts by date or name, `p` packs, `r` reads the folder again, and Esc

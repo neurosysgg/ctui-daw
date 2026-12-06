@@ -497,6 +497,9 @@ void daw_screen_render(CTUI_WIDGET *self, CTUI_COMPOSITOR *c) {
   if (s->plist_on) {
     daw_screen_params_view(s, c, rows, cols);
   }
+  if (s->sv_on) {
+    daw_screen_start_view(s, c, rows, cols);
+  }
   if (s->pj_on) {
     daw_screen_projects_view(s, c, rows, cols);
   }

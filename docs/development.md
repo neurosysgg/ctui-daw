@@ -391,6 +391,7 @@ src/ui/                  the screen's logic, no ctui
   paramlist.c            a plugin's parameters
   browser.c              the browser
   projects.c             the Projects view
+  recent.c               the recent projects (recent.json)
   help.c                 the keys
   lanepaint.c            a lane as pixels
   detailpaint.c          a clip's waveform as pixels
@@ -441,6 +442,7 @@ src/ui/screen/           the screen itself, on ctui
   browser_view.c         the browser
   library_view.c         the library in the browser
   projects_view.c        the Projects view
+  start_view.c           the start screen
   input_view.c           inputs
   record_view.c          recording
   export_view.c          export

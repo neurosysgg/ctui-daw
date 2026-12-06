@@ -2,6 +2,43 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 158: st3 committed; st4 the start screen and recent projects (2026-12-06)
+
+st3 (session 157's keybinds) committed after a make check (every build's
+suites, lint 0 new, docs current). Then st4 (notes/settings.md "The start
+screen"):
+
+- ui/recent.c: recent.json in the state folder, the last 20 projects'
+  folders opened or saved here (path, name, when), newest first; one opened
+  again moves up; each note reads the file again before writing it (two
+  sessions both keep theirs); a broken file an empty list; daw_recent_check
+  marks those whose folder holds no project now.
+- The screen notes the project on every open (daw_screen_open_project: an
+  import, a package, a recovery too), every save, and at the start for a
+  project named.
+- start_view.c: the start screen -- the recent ones (name, path, date;
+  "(gone)"; • the open one) beside New project / Open a project... (the
+  Projects view, the start screen left for it) / Settings... (over it) and
+  Templates ("none yet", st5). Tab between the columns, Enter, Del forgets
+  one (the file written), Esc to the project under it; a click on an action
+  does it, a double click opens a recent one; unsaved changes asked once.
+  Shown at the start with no song when there's a recent project or one in
+  the projects folder: a first start with neither is the starter as before.
+- File gained New (the starter, now daw_screen_starter() in screen_file.c,
+  moved from cli_screen.c; asked once over unsaved changes, reset as the
+  quit's is) and Start screen....
+- tests/recent_test.c (14); screens.c's "start" case (the gone one's Enter
+  and Del, left, File > Start screen, the project opened, File > New: the
+  same dump on a second run -- a reopen after an open would show that
+  open's time, so the case doesn't); "projects" now starts on the start
+  screen (its Open into the Projects view), libplace too (Esc off it): with
+  --rev-cases, projects differs by that first screen alone, libplace the
+  same. screens.py against HEAD: select, settings, keys, info, midiexport
+  differ by File's two new rows; bandslp and rackmod the usual noise; the
+  rest the same. make check: every build's suites pass, lint 0 new.
+
+Not tried by hand: the start screen in kitty or a window, the mouse on it.
+
 ## Session 157: settings and the start screen, the study; st1 the config written and the Settings view; st2 the palette and themes; st3 the global commands' keys (2026-12-06)
 
 The user asked for a settings menu for everything configurable (themes,

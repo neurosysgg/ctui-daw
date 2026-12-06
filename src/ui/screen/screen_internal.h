@@ -20,6 +20,10 @@ DAW_TRACK *daw_screen_track(SCREEN *s);
 int daw_screen_shown_chain(void *user, const DAW_DEVICE *rack);
 void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain);
 void daw_screen_reinstall(SCREEN *s);
+/* --- tonal_jobs.c ------------------------------------------------------ */
+/* every clip given its render, the missing ones made behind (before an
+ * install) */
+void daw_screen_renders(SCREEN *s);
 /* what the loader still has collected before going on (a save, an
  * export, a freeze: every sample whole first; u1) */
 void daw_screen_loads_wait(SCREEN *s);

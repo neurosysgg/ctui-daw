@@ -371,6 +371,14 @@ static int read_audio_clip(READER *r, DAW_TRACK *t, const CTUI_JSON *cv,
   c->curve_out = c->curve_out < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
                  : c->curve_out > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
                                                      : c->curve_out;
+  c->tonal = ctui_json_bool(ctui_json_get(cv, "tonal"), 0);
+  const long long cents = ctui_json_llong(ctui_json_get(cv, "transpose"), 0);
+  c->transpose =
+      (int32_t)(cents < -DAW_CLIP_TRANSPOSE_MAX  ? -DAW_CLIP_TRANSPOSE_MAX
+                : cents > DAW_CLIP_TRANSPOSE_MAX ? DAW_CLIP_TRANSPOSE_MAX
+                                                 : cents);
+  c->formants =
+      c->transpose && ctui_json_bool(ctui_json_get(cv, "formants"), 0);
   const uint32_t bpm = ctui_json_uint(ctui_json_get(cv, "bpm_milli"), 0);
   c->bpm_milli = bpm >= 1000 && bpm <= 999000 ? bpm : 0;
   c->warp = c->bpm_milli && ctui_json_bool(ctui_json_get(cv, "warp"), 0);

@@ -3724,6 +3724,45 @@ The steps:
   daw_screen_new_file), one undo. Crop takes what's inside the file.
   Keys with shift: the computer keyboard's notes take bare letters.
 
+## se3-se5 built (session 151): Tonal, Pitch, Formants
+
+- c-µdsp offline/pv.c: a phase vocoder driven by where each frame is read
+  (pos[j]: the caller's map), hop win / 4; identity phase locking with the
+  channels locked (one rotation for all, each peak's phase from the
+  loudest channel); transients (se4) as a pass over the input first: an
+  onset's frames read one to one, the first's phases reset, the frames
+  either side held off it (the map bends by a window there: a tone under
+  a hit dips briefly); formants (se5) as the cepstral envelope (its first
+  ~1.5 ms) moved against the resample that follows. elem.h: sin, cos,
+  atan2 (stretch.c's, moved) and ln, exp as series: every libc's bits.
+  The stretcher (stretch.c, se4's first idea) is left as it was: the
+  convolver's.
+- engine/tonal.c: a clip plays a render when it's Tonal and warped, or
+  transposed. The render: the clip's frames from its start (its sample's
+  end cut), before gain and fades; its map sampled every 64 frames
+  (daw_clip_source: the tempo map, the markers); the vocoder reads the
+  sample along map(t / ratio) into ratio times as many frames, the
+  varispeed sinc reads that back ratio times faster. A Re-Pitch clip
+  transposed is first read along its map (the sinc a grid's run at a
+  time), then shifted. Window twice the stretcher's (~43 ms at 48 kHz).
+- Its key: the map's points, length, channels, settings, the sample and
+  its reversal -- a clip moved on a steady tempo keeps its render. The
+  project keeps them (not saved); daw_tonal_sync assigns each clip its
+  own before an install, hands the missing ones over, and frees one no
+  clip plays once the engine's retired generation (daw_engine_retired:
+  the newest song freed; songs come back in order) has passed the last
+  song that played it -- never while an export or freeze runs.
+- The region plays the render forwards from 0 (the clip's REVERSE taken
+  off: it's reversed already), its gain, fades and the rest as before.
+- The screen (tonal_jobs.c): the missing renders posted to the loader
+  (the source copied on the UI's thread when it's all in memory, else
+  read from the file there), kept and reinstalled when done; Re-Pitch
+  plays meanwhile, the info line says "(rendering...)". The command
+  line's render, export and play make them first (daw_tonal_make_all).
+- clip_view.c: Mode (Re-Pitch / Tonal: Tonal warps the clip), Pitch (a
+  semitone, shift a cent; +-24 st), Formants; a click flips the switches.
+  project.json: "tonal", "transpose" (cents), "formants".
+
 ## Still open
 
 - (In-process vs. isolated hosting: isolated, per instance -- d6+'s

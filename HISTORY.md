@@ -2,6 +2,36 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 151: se3-se5, Tonal, Pitch and Formants (2026-12-06)
+
+The user's ask carried on overnight (notes/daw.md "se3-se5 built"). A
+clip's Mode (Re-Pitch / Tonal), Pitch (cents) and Formants: a Tonal or
+transposed clip plays an offline render through its map, made on the
+loader, kept in the project by a key of what it's made from.
+
+- c-µdsp first (its commit "pv: ..."): a phase vocoder read where its
+  caller says, rather than at one ratio (stretch.c's), so the map can be
+  a tempo map's and the markers'. Its identity test caught a frame count
+  one short (the last ~170 outputs under three frames of four) and a bin
+  silent the frame before rotated by garbage (a sound starting); a phase
+  reset at each onset alone made the clicks no sharper (the frames either
+  side still smeared copies a hop apart), so the onsets are found first
+  and their frames read one to one, the neighbours held off: 27 frames
+  over 0.1 against 82 without, the peak 0.80 against 0.45. bench's pv:
+  ~2 ms for 16384 stereo frames.
+- tonal_test: a fifth up (659.25 Hz for 659.26), Tonal at 90 BPM keeping
+  440 Hz, Re-Pitch an octave up at 90 BPM 660, reversed (the envelope
+  falls, the region forwards), streamed (the source from the file, the
+  same bits), the cache (moved: the same; one asked for two clips; freed
+  after song 3). The suite's ~17 s of renders take 0.2 s.
+- screens.py's audio case: the se2 steps after the warp had been off by
+  two since Start / End went in (its "reversed, inverted" flipped Mono
+  and Norm); counted again, they flip Rev and Invert, and Start / End
+  then move as their comment says. New steps: a fifth up, then Tonal.
+- make check: every variant's suites pass, the goldens unchanged (no
+  clip has Mode or Pitch by default). Lint: a leak cppcheck couldn't see
+  through the job's free, restructured; a test's dead stores asserted.
+
 ## Session 150: se2, the whole sample -- start, end, Crop (2026-12-06)
 
 The user's ask in session 149, carried on (notes/daw.md "se2 built").

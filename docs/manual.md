@@ -446,7 +446,10 @@ wheel change it (shift: finer). Del puts it back to its default.
   from -0.95 to 0.95. At 0 (`lin`) the fade is a straight line. Above 0 it's fuller,
   rising fast and then levelling off (+0.4 is close to equal power). Below 0 it's
   slower, like an exponential.
-- **Warp** and **BPM**: see below.
+- **Warp**, **BPM** and **Mode**: see below.
+- **Pitch**: transposes the clip without changing its speed, two octaves either
+  way (`↑` `↓` a semitone, shift a cent). **Formants** on keeps a voice's formants
+  where they were, so it doesn't sound like a chipmunk or a giant. See Tonal below.
 - **Start** and **End**: where in the file it starts and stops (`↑` `↓` 10 ms,
   shift 1 ms; Del: the file's first or last frame). See below.
 - **Rev**, **Invert**, **Swap**, **Mono**, **Norm**: reverse, invert the phase, swap
@@ -473,9 +476,24 @@ samples; move along with shift+wheel or `[` `]`; `0` shows the whole clip again.
 
 ### Warping
 
-A warped clip follows the song's tempo from its own BPM, changing speed and pitch
-together. There is one warp mode, re-pitching; nothing here stretches time while
-keeping pitch.
+A warped clip follows the song's tempo from its own BPM. Its **Mode** says how:
+
+- **Re-Pitch** (the default) changes speed and pitch together, like a record played
+  faster. It plays live.
+- **Tonal** keeps the pitch whatever the speed: the clip is stretched in time. Drum
+  hits stay single hits rather than being smeared.
+
+A Tonal clip, and any clip with **Pitch** not at 0, plays a render: the clip worked
+out offline, at high quality, following the song's tempo map and its warp markers.
+A render is made in the background after each change, and the info line says
+`(rendering...)` meanwhile. Until it's ready the clip plays Re-Pitch, without its
+transpose. A render follows the clip around: moving the clip on a steady tempo keeps
+it, but changing the tempo under it, its markers or its settings makes a new one.
+Renders live in memory and aren't saved; opening the project makes them again. An
+export, a freeze and the command line's `render` wait for them.
+
+Clicking **Mode** turns Tonal on and off, and turning it on warps the clip if it
+wasn't.
 
 A file between 0.25 and 32 seconds is treated as a loop when you put it on a track:
 it's warped at a BPM guessed from its length alone, with no beat detection (the

@@ -636,6 +636,9 @@ void daw_arr_touch_clip(DAW_HISTORY *h, DAW_CLIP *c) {
     daw_edit_touch(h, &c->curve_in, 2 * sizeof(float));  /* their curves */
     daw_edit_touch(h, &c->warp, sizeof c->warp);
     daw_edit_touch(h, &c->fx, sizeof c->fx);
+    daw_edit_touch(h, &c->tonal, sizeof c->tonal);
+    daw_edit_touch(h, &c->transpose, sizeof c->transpose);
+    daw_edit_touch(h, &c->formants, sizeof c->formants);
     daw_edit_touch(h, &c->bpm_milli, sizeof c->bpm_milli);
     daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
                          sizeof(*c->markers));

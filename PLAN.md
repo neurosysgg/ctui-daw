@@ -4,14 +4,19 @@ Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 `notes/roadmap.md`.
 
-## Next: the sample editor's overhaul (2026-12-05, the user's; notes/daw.md "The sample editor's overhaul")
+## Left by the sample editor's overhaul (se1-se5 built; notes/daw.md "The sample editor's overhaul")
 
-Fade handles and curves, start / end markers and a Crop, offline
-high-quality stretch and transpose following the whole tempo map:
+The user's to try first: Tonal, Pitch and Formants on their own material
+(the suites check pitch, length, stereo phase, clicks and a resonance;
+not how a mix sounds).
 
-- [ ] se3 the offline render (mode, transpose; through the clip's map; cached)
-- [ ] se4 c-µdsp: transients kept in the phase vocoder (Complex)
-- [ ] se5 formant-preserving shift
+Left by se3-se5 (HISTORY.md "Session 151"): a render job runs to its end
+when its clip has changed again meanwhile (not cancelled; its result
+then freed unused); a render that failed is asked for again at every
+install; every change re-renders the whole clip; renders are in memory
+(not streamed) and made again on opening; the waveforms show the source,
+not the render; an export or freeze from the screen waits for the renders
+with the UI held (loads_wait, as for samples).
 
 Left by se1 (HISTORY.md "Session 149"): the controls' row no longer fits
 at 110 columns (it scrolls to the one picked, as ever); the Arrangement's

@@ -31,6 +31,9 @@ DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head);
 /* what the last load warned about */
 const char *daw_cli_load_warnings(void);
 DAW_PROJECT *daw_cli_load(const char *path);
+/* the same, its clips' renders made (engine/tonal.h): what's played or
+ * rendered */
+DAW_PROJECT *daw_cli_load_played(const char *path);
 int daw_cli_cmd_save(const char *song, const char *dir);
 int daw_cli_cmd_tree(const char *path);
 int daw_cli_cmd_pack(const char *folder, const char *out);

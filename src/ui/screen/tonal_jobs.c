@@ -1,0 +1,127 @@
+#define _POSIX_C_SOURCE 200809L
+
+/* The clips' renders (engine/tonal.h) made behind: before each install
+ * every clip is given its render if the project has it, and those it
+ * hasn't are posted to the loader -- read and rendered on its thread,
+ * kept and the song installed again when they're done; the clip plays
+ * Re-Pitch meanwhile. A render no clip plays is freed once the engine
+ * has let go of the songs that played it, and never while an export or
+ * a freeze (their own songs) runs. */
+
+#include "screen_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "io/tonal_src.h"
+
+typedef struct {
+  DAW_JOB job;
+  DAW_PROJECT *p; /* the project it's for: another open, dropped */
+  DAW_TONAL_SPEC sp;
+  uint64_t key;
+  float *src;     /* its frames, when they're in memory (copied here) */
+  char *path;     /* else the file's */
+  DAW_SAMPLE smp; /* what reading the file needs of the sample */
+  int reversed;
+  float *frames; /* run()'s */
+  char err[512];
+} TONAL_JOB;
+
+static void tonal_run(DAW_JOB *j) {
+  TONAL_JOB *r = (TONAL_JOB *)j;
+  if (!r->src) {
+    r->smp.path = r->path;
+    r->src =
+        daw_tonal_source(&r->smp, r->reversed, &r->sp, r->err, sizeof r->err);
+  }
+  if (r->src && !atomic_load(&j->cancelled)) {
+    r->frames = daw_tonal_render(&r->sp, r->src);
+    if (!r->frames) {
+      snprintf(r->err, sizeof r->err, "out of memory");
+    }
+  }
+}
+
+static void tonal_apply(DAW_JOB *j, void *ui) {
+  TONAL_JOB *r = (TONAL_JOB *)j;
+  SCREEN *s = ui;
+  if (r->p != s->p) {
+    return;
+  }
+  if (!r->frames) {
+    daw_screen_fail(s, "A clip's render: %s", r->err);
+    return;
+  }
+  float *f = r->frames;
+  r->frames = NULL;
+  if (!daw_tonal_keep(s->p, r->key, &r->sp, f)) {
+    daw_screen_fail(s, "A clip's render: out of memory");
+    return;
+  }
+  daw_screen_reinstall(s);
+}
+
+static void tonal_free(DAW_JOB *j) {
+  TONAL_JOB *r = (TONAL_JOB *)j;
+  daw_tonal_spec_fini(&r->sp);
+  free(r->src);
+  free(r->path);
+  free(r->frames);
+  free(r);
+}
+
+/* a clip's render asked for: posted, unless one for its key is on its way */
+static void want(void *ctx, const DAW_CLIP *c, uint64_t key,
+                 DAW_TONAL_SPEC *sp) {
+  SCREEN *s = ctx;
+  if (daw_loader_has(s->loader, key)) {
+    return;
+  }
+  const DAW_SAMPLE *smp = c->sample;
+  const int reversed = (c->fx & DAW_CLIP_REVERSE) != 0;
+  /* in memory: copied now, on the UI's thread; else its file read there */
+  char err[256];
+  const int held =
+      !smp->streamed && smp->frames && smp->total <= (uint64_t)smp->frame_count;
+  float *src =
+      held ? daw_tonal_source(smp, reversed, sp, err, sizeof err) : NULL;
+  char *path = !held && smp->path ? strdup(smp->path) : NULL;
+  TONAL_JOB *r = (src || path) ? calloc(1, sizeof(*r)) : NULL;
+  if (!r) {
+    free(src);
+    free(path);
+    return;
+  }
+  r->job.run = tonal_run;
+  r->job.apply = tonal_apply;
+  r->job.free = tonal_free;
+  r->job.key = key;
+  r->p = s->p;
+  r->key = key;
+  r->sp = *sp;
+  sp->map = NULL; /* the job's now */
+  r->reversed = reversed;
+  r->src = src;
+  r->path = path;
+  r->smp = *smp;
+  r->smp.frames = NULL; /* the model's: never read off its thread */
+  r->smp.path = NULL;
+  r->smp.peaks = NULL;
+  r->smp.streamed = 1; /* read from its file */
+  daw_loader_post(s->loader, &r->job);
+}
+
+void daw_screen_renders(SCREEN *s) {
+  DAW_ENGINE *e = s->e;
+  const uint32_t gen = e ? daw_engine_generation(e) + 1 : 0;
+  const uint32_t retired = e ? daw_engine_retired(e) : 0;
+  const int freeing = e && !s->ex.x && !s->fz.f;
+  if (!s->loader) { /* none: made here and now */
+    char err[512];
+    if (!daw_tonal_make_all(s->p, err, sizeof err)) {
+      daw_screen_fail(s, "%s", err);
+    }
+  }
+  daw_tonal_sync(s->p, gen, retired, freeing, s->loader ? want : NULL, s);
+}

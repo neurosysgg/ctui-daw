@@ -120,6 +120,15 @@ typedef struct {
  * offset then follows them). Its gain and fades shape it: linear fades
  * in frames, from either edge, each with a curve (daw_clip_fade).
  *
+ * Tonal (the sample editor's se3, Ableton's Complex) a warped clip keeps
+ * its pitch whatever its speed; transposed (either mode, warped or not)
+ * its pitch moves by `transpose` cents, its speed not, its formants kept
+ * where they were when `formants` is on. Either is an offline render
+ * (engine/tonal.h): the clip as it sounds on the timeline, made off the
+ * UI's thread and kept in the project's renders; `render` is the one the
+ * clip plays (the UI's sync assigns it before each install; NULL while
+ * it's made: the clip plays Re-Pitch meanwhile, untransposed).
+ *
  * Its effects (the sampler's Sample section's; live, the file untouched)
  * are `fx`. Reversed it reads its sample mirrored: frame f of everything
  * above -- the offset, the markers, the map -- is frame total - 1 - f of
@@ -139,6 +148,8 @@ enum {
  * fast, about equal power at +0.4), - slower (exponential-like); no libm,
  * so the same bits on every libc */
 #define DAW_CLIP_CURVE_MAX 0.95f
+/* a clip's transpose, cents either way: two octaves */
+#define DAW_CLIP_TRANSPOSE_MAX 2400
 static inline float daw_clip_fade_k(float curve) {
   const float c = curve < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
                   : curve > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
@@ -175,7 +186,12 @@ typedef struct {
   uint32_t bpm_milli;        /* its audio's tempo, thousandths of a BPM */
   DAW_WARP_MARKER *markers;  /* by tick and by frame, both rising */
   size_t n_markers, cap_markers;
-  uint32_t fx; /* DAW_CLIP_* */
+  uint32_t fx;       /* DAW_CLIP_* */
+  int tonal;         /* warped, its pitch kept (else Re-Pitch) */
+  int32_t transpose; /* cents, +-DAW_CLIP_TRANSPOSE_MAX */
+  int formants;      /* transposed, its formants kept */
+  /* not saved, not an undo step: the render it plays (above) */
+  const DAW_SAMPLE *render;
   /* deactivated (session 91; Ableton's clip activator, FL's muted
    * playlist clip): kept where it is, edited as any, never played */
   int muted;
@@ -781,6 +797,11 @@ typedef struct {
   DAW_CHAIN master;
   DAW_SAMPLE **samples;
   size_t n_samples;
+  /* the clips' renders (engine/tonal.h; not saved): each its own sample
+   * (no path), what it was made from (its key), the last song installed
+   * that played it (the engine's generation) */
+  struct DAW_TONAL_RENDER *renders;
+  size_t n_renders, cap_renders;
   DAW_KEYMAP **keymaps;
   size_t n_keymaps;
   DAW_LEARN *learn;

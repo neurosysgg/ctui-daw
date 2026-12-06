@@ -25,6 +25,9 @@ void daw_arr_audio_from(const DAW_PROJECT *p, DAW_CLIP *to,
   to->curve_in = from->curve_in;
   to->curve_out = from->curve_out;
   to->warp = from->warp;
+  to->tonal = from->tonal;
+  to->transpose = from->transpose;
+  to->formants = from->formants;
   to->fx = from->fx;
   to->bpm_milli = from->bpm_milli;
   to->offset = daw_clip_offset_at(from, &p->tempo, at);
@@ -274,6 +277,9 @@ DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
   d->curve_in = c->curve_in;
   d->curve_out = c->curve_out;
   d->warp = c->warp;
+  d->tonal = c->tonal;
+  d->transpose = c->transpose;
+  d->formants = c->formants;
   d->fx = c->fx;
   d->bpm_milli = c->bpm_milli;
   d->muted = c->muted;

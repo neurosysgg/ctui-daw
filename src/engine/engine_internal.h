@@ -205,7 +205,8 @@ struct DAW_ENGINE {
   struct DAW_POOL *pool;       /* the plans' threads */
   SONG *latest; /* the last song installed (prev for the next plan) */
   uint32_t generation;
-  int ahead_on;               /* daw_engine_set_ahead's: songs split */
+  uint32_t retired; /* the newest song freed (every older one is too) */
+  int ahead_on;     /* daw_engine_set_ahead's: songs split */
   void (*thread_start)(void); /* the ahead thread's first */
   uint32_t ui_keep; /* daw_engine_keep_live's: kept live in the songs */
 

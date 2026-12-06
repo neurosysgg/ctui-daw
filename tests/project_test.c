@@ -470,6 +470,9 @@ static void test_audio(void) {
     c->curve_out = -0.25f;
     c->warp = 1;
     c->bpm_milli = 98500;
+    c->tonal = 1;
+    c->transpose = -350;
+    c->formants = 1;
     c->fx = DAW_CLIP_REVERSE | DAW_CLIP_MONO;
     daw_clip_marker_add(c, 480, 20000);
     daw_clip_marker_add(c, 1440, 50000);
@@ -482,6 +485,8 @@ static void test_audio(void) {
   DAW_TEST_ASSERT(saved && a && strstr(a, "\"kind\": \"audio\"") &&
                       strstr(a, "\"offset\": 1234, \"gain\": -4.5") &&
                       strstr(a, "\"curve_in\": 0.4, \"curve_out\": -0.25") &&
+                      strstr(a, "\"tonal\": true, \"transpose\": -350, "
+                                "\"formants\": true") &&
                       strstr(a, "\"warp\": true, \"bpm_milli\": 98500") &&
                       strstr(a, "\"markers\": [[480, 20000], [1440, 50000]]") &&
                       strstr(a, "\"sample\": \"samples/take-"),
@@ -497,7 +502,8 @@ static void test_audio(void) {
           qc->sample && !strncmp(qc->sample->path, dir, strlen(dir)) &&
           qc->sample->total == s->total && qc->offset == 1234 && qc->warp &&
           qc->bpm_milli == 98500 && qc->fade_out == 2000 &&
-          qc->curve_in == 0.4f && qc->curve_out == -0.25f &&
+          qc->curve_in == 0.4f && qc->curve_out == -0.25f && qc->tonal &&
+          qc->transpose == -350 && qc->formants &&
           qc->fx == (DAW_CLIP_REVERSE | DAW_CLIP_MONO) && qc->sample->peaks &&
           qc->n_markers == 2 && qc->markers[1].tick == 1440 &&
           qc->markers[1].frame == 50000,

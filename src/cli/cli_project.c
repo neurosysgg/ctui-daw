@@ -22,6 +22,7 @@
 #include "import/smf/smf.h"
 #include "import/utrk.h"
 #include "io/plugins/plugins.h"
+#include "io/tonal_src.h"
 #include "ui/projects.h"
 #include "ui/screen/screen.h"
 
@@ -110,6 +111,15 @@ DAW_PROJECT *daw_cli_load_head(const char *path, uint64_t head) {
 
 DAW_PROJECT *daw_cli_load(const char *path) {
   return daw_cli_load_head(path, 0);
+}
+
+DAW_PROJECT *daw_cli_load_played(const char *path) {
+  DAW_PROJECT *p = daw_cli_load(path);
+  char err[512];
+  if (p && !daw_tonal_make_all(p, err, sizeof err)) {
+    fprintf(stderr, "warning: %s (it plays Re-Pitch)\n", err);
+  }
+  return p;
 }
 
 int daw_cli_cmd_save(const char *song, const char *dir) {

@@ -954,8 +954,8 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K("m"), D, K("\x1b[1;3C"), K("\x1b[1;3C"), D,
     /* reversed (the marker mirrored with it), inverted; both undone */
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT),
-    K(CTUI_HK_UP), D, K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K("\x1a"), K("\x1a"),
-    D,
+    K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D,
+    K(CTUI_HK_RIGHT), K(CTUI_HK_UP), D, K("\x1a"), K("\x1a"), D,
     /* se2: the whole sample; its start 100 ms later, its end 50 ms
      * earlier; cropped to a new file; the clip again */
     K("W"), D, K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_UP),
@@ -964,6 +964,11 @@ static const CTUI_HARNESS_STEP audio_steps[] = {
     K(CTUI_HK_RIGHT), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), K(CTUI_HK_DOWN),
     K(CTUI_HK_DOWN), K(CTUI_HK_DOWN), D, K("C"), CTUI_HS_UNTIL("Cropped"), D,
     K("W"), D,
+    /* se3: a fifth up (rendered behind), then Tonal */
+    K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_LEFT), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP), K(CTUI_HK_UP),
+    K(CTUI_HK_UP), CTUI_HS_GONE("rendering"), D, K(CTUI_HK_LEFT), K(CTUI_HK_UP),
+    CTUI_HS_GONE("rendering"), D,
     /* the Arrangement: the clip split a beat in, the lanes taller */
     K(CTUI_HK_ESC), K(CTUI_HK_RIGHT), K("\x05"), K("\x1b="), K("\x1b="), D,
     BYE};

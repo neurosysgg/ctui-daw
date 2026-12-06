@@ -124,6 +124,11 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
                        size_t errlen);
 /* frees the songs the realtime side is done with */
 void daw_engine_collect(DAW_ENGINE *e);
+/* the last song installed's generation (0 none), and the newest freed:
+ * no song at or before it is read any more (what a clip's render waits
+ * for, tonal.h) */
+uint32_t daw_engine_generation(const DAW_ENGINE *e);
+uint32_t daw_engine_retired(const DAW_ENGINE *e);
 
 /* the transport; 0 when the command ring is full */
 int daw_engine_play(DAW_ENGINE *e);

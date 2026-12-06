@@ -197,7 +197,8 @@ void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain) {
 /* the song again (a structural change: bypass, mute, solo) */
 void daw_screen_reinstall(SCREEN *s) {
   char err[256];
-  daw_screen_patch(s); /* the tracks' input slots first */
+  daw_screen_patch(s);   /* the tracks' input slots first */
+  daw_screen_renders(s); /* the clips' renders: each its own, or made */
   /* a plugin whose instance goes (removed, restarted) leaves its state
    * with its device: an undo brings it back as it was */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 0);

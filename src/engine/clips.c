@@ -339,7 +339,7 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
   for (size_t i = 0; i < t->n_clips; i++) {
     const DAW_CLIP *c = t->clips[i];
     k += c->sample && !c->sample->loading && !c->muted
-             ? (warped(c) ? most_regions(c, m) : 1)
+             ? (warped(c) && !c->render ? most_regions(c, m) : 1)
              : 0;
   }
   if (!k) {
@@ -360,7 +360,19 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
     int64_t ce = daw_tempo_map_frame(m, c->start + c->length);
     ce = ce < song_end ? ce : song_end;
     size_t got;
-    if (warped(c)) {
+    if (c->render) {
+      /* its render (tonal.h): the clip's frames from its start, as it
+       * sounds -- already reversed */
+      DAW_AUDIO_REGION *g = &r[k];
+      g->start = cs;
+      g->end = cs + (int64_t)c->render->total < ce
+                   ? cs + (int64_t)c->render->total
+                   : ce;
+      g->offset = 0;
+      g->frac = 0;
+      g->step = DAW_CLIP_STEP_ONE;
+      got = g->end > g->start;
+    } else if (warped(c)) {
       got = warp_regions(c, m, cs, ce, &r[k]);
     } else {
       DAW_AUDIO_REGION *g = &r[k];
@@ -381,11 +393,11 @@ int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
     const int64_t sounds_to = got ? r[k + got - 1].end : ce;
     for (size_t j = 0; j < got; j++) {
       DAW_AUDIO_REGION *g = &r[k + j];
-      g->sample = c->sample;
+      g->sample = c->render ? c->render : c->sample;
       /* inverted: the sign, so its fades and a toggle stay what they are */
       g->gain =
           (c->fx & DAW_CLIP_INVERT) ? -daw_clip_level(c) : daw_clip_level(c);
-      g->fx = c->fx;
+      g->fx = c->render ? c->fx & ~(uint32_t)DAW_CLIP_REVERSE : c->fx;
       g->fade_in = c->fade_in;
       g->fade_out = c->fade_out;
       g->k_in = daw_clip_fade_k(c->curve_in);

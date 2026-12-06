@@ -351,6 +351,13 @@ static void clip(WRITER *w, CTUI_BUF *b, const DAW_CLIP *c, int in) {
       ctui_buf_printf(b, ", \"curve_out\": ");
       daw_devjson_number(b, c->curve_out);
     }
+    if (c->tonal) { /* its pitch kept warped (se3) */
+      ctui_buf_printf(b, ", \"tonal\": true");
+    }
+    if (c->transpose) { /* cents; its formants kept */
+      ctui_buf_printf(b, ", \"transpose\": %" PRId32 "%s", c->transpose,
+                      c->formants ? ", \"formants\": true" : "");
+    }
     if (c->bpm_milli) { /* warped (d7): its audio's tempo, thousandths */
       ctui_buf_printf(b, ", \"warp\": %s, \"bpm_milli\": %" PRIu32,
                       c->warp ? "true" : "false", c->bpm_milli);

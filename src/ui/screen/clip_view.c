@@ -22,6 +22,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 
+#include "engine/tonal.h"
 #include "fx/dyn.h"
 #include "import/audio_clip.h"
 #include "io/wav.h"
@@ -34,6 +35,9 @@ enum {
   CV_CURVE_OUT,
   CV_WARP,
   CV_BPM,
+  CV_MODE,    /* Re-Pitch or Tonal (se3) */
+  CV_PITCH,   /* its transpose */
+  CV_FORMANT, /* its formants kept */
   CV_START,
   CV_END,
   CV_REV, /* its effects, FX's order, from here */
@@ -51,8 +55,9 @@ enum {
 #define MARK_GRID (DAW_PPQN / 4) /* a 16th: where a marker snaps */
 
 static const char *const NAMES[CV_N] = {
-    "Gain",  "Fade in", "In curve", "Fade out", "Out curve", "Warp", "BPM",
-    "Start", "End",     "Rev",      "Invert",   "Swap",      "Mono", "Norm"};
+    "Gain", "Fade in", "In curve", "Fade out", "Out curve", "Warp",
+    "BPM",  "Mode",    "Pitch",    "Formants", "Start",     "End",
+    "Rev",  "Invert",  "Swap",     "Mono",     "Norm"};
 
 /* what a mouse drag in the clip view moves (s->cv_mdrag) */
 enum {
@@ -111,6 +116,14 @@ static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
     }
   } else if (k == CV_WARP) {
     snprintf(buf, cap, "%s", c->warp ? "On" : "Off");
+  } else if (k == CV_MODE) {
+    snprintf(buf, cap, "%s", c->tonal ? "Tonal" : "Re-Pitch");
+  } else if (k == CV_PITCH) { /* semitones, cents the fraction */
+    const int32_t a = c->transpose < 0 ? -c->transpose : c->transpose;
+    snprintf(buf, cap, "%c%d.%02d st", c->transpose < 0 ? '-' : '+',
+             (int)(a / 100), (int)(a % 100));
+  } else if (k == CV_FORMANT) {
+    snprintf(buf, cap, "%s", c->formants ? "kept" : "");
   } else if (k == CV_BPM) {
     if (c->bpm_milli) {
       snprintf(buf, cap, "%.2f", c->bpm_milli / 1000.0);
@@ -151,9 +164,12 @@ static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c, int row,
     }
     if (cc) {
       daw_screen_put_cut(s, cc, row, x, cell[k], s->area_col + s->area_w - x,
-                         k == s->cv_sel                          ? &s->sel
-                         : k >= CV_REV && c->fx & FX[k - CV_REV] ? &s->accent
-                                                                 : &s->text);
+                         k == s->cv_sel ? &s->sel
+                         : (k >= CV_REV && c->fx & FX[k - CV_REV]) ||
+                                 (k == CV_MODE && c->tonal) ||
+                                 (k == CV_FORMANT && c->formants)
+                             ? &s->accent
+                             : &s->text);
     }
     at[k][0] = x;
     at[k][1] = x + width[k] - 1;
@@ -361,10 +377,15 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
              (double)smp->total / s->p->rate, (double)a / s->p->rate,
              (double)b / s->p->rate, zoomed);
   } else {
-    snprintf(info, sizeof info, "%s  %u Hz %s  %.2f s from %.3f s%s%s%s", name,
-             smp->rate, smp->channels == 2 ? "stereo" : "mono",
-             (double)n / s->p->rate, (double)c->offset / s->p->rate,
-             c->warp ? "  warped: Re-Pitch" : "", mark, zoomed);
+    /* a render being made (engine/tonal.h): Re-Pitch meanwhile */
+    const char *how = !c->warp   ? ""
+                      : c->tonal ? "  warped: Tonal"
+                                 : "  warped: Re-Pitch";
+    snprintf(info, sizeof info, "%s  %u Hz %s  %.2f s from %.3f s%s%s%s%s",
+             name, smp->rate, smp->channels == 2 ? "stereo" : "mono",
+             (double)n / s->p->rate, (double)c->offset / s->p->rate, how,
+             daw_tonal_needs(c) && !c->render ? " (rendering...)" : "", mark,
+             zoomed);
   }
   daw_screen_put_cut(s, cc, s->area_row, x0, info, w, &s->dim);
   int at[CV_N][2];
@@ -493,6 +514,25 @@ static void move(SCREEN *s, int k, int dir, int fine) {
     if (c->warp && !c->bpm_milli) {
       c->bpm_milli = guessed(s, n);
     }
+  } else if (k == CV_MODE) { /* Tonal or Re-Pitch; Tonal: warped too */
+    daw_edit_touch(s->h, &c->tonal, sizeof c->tonal);
+    daw_edit_touch(s->h, &c->warp, sizeof c->warp);
+    daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
+    c->tonal = dir ? !c->tonal : 0;
+    if (c->tonal && !c->warp) {
+      c->warp = 1;
+      c->bpm_milli = c->bpm_milli ? c->bpm_milli : guessed(s, n);
+    }
+  } else if (k == CV_PITCH) { /* a semitone, a cent; put back: none */
+    daw_edit_touch(s->h, &c->transpose, sizeof c->transpose);
+    int32_t v = dir ? c->transpose + dir * (fine ? 1 : 100) : 0;
+    v = v < -DAW_CLIP_TRANSPOSE_MAX  ? -DAW_CLIP_TRANSPOSE_MAX
+        : v > DAW_CLIP_TRANSPOSE_MAX ? DAW_CLIP_TRANSPOSE_MAX
+                                     : v;
+    c->transpose = v;
+  } else if (k == CV_FORMANT) { /* kept or not; put back: not */
+    daw_edit_touch(s->h, &c->formants, sizeof c->formants);
+    c->formants = dir ? !c->formants : 0;
   } else if (k == CV_BPM) { /* its audio's tempo: a whole BPM, a hundredth */
     daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
     int64_t b = c->bpm_milli ? c->bpm_milli : guessed(s, n);
@@ -1050,7 +1090,8 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
   if (m->action == CTUI_MOUSE_PRESS && under >= 0) {
     s->cv_sel = under;
     s->gesture++;
-    if (under >= CV_REV && m->button == 0) {
+    if ((under >= CV_REV || under == CV_MODE || under == CV_FORMANT) &&
+        m->button == 0) { /* a switch: flipped */
       move(s, under, 1, 0);
       s->gesture++;
     }

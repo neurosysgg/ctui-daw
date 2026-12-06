@@ -1,6 +1,7 @@
 #include "model.h"
 
 #include "automation.h"
+#include "tonal.h"
 
 #include <stdio.h>
 
@@ -208,6 +209,7 @@ void daw_project_free(DAW_PROJECT *p) {
     free(p->samples[i]);
   }
   free(p->samples);
+  daw_tonal_clear(p);
   for (size_t i = 0; i < p->n_keymaps; i++) {
     free(p->keymaps[i]->regions);
     free(p->keymaps[i]->path);

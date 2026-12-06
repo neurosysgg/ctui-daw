@@ -285,6 +285,8 @@ void daw_engine_free(DAW_ENGINE *e) {
 void daw_engine_collect(DAW_ENGINE *e) {
   SONG *const *s;
   while ((s = daw_ring_peek(&e->garbage))) {
+    /* the songs come back in the order they were installed */
+    e->retired = (*s)->generation > e->retired ? (*s)->generation : e->retired;
     song_free(*s);
     daw_ring_pop(&e->garbage);
   }
@@ -305,6 +307,10 @@ int daw_engine_preview(DAW_ENGINE *e, DAW_PREVIEW *p) {
   }
   return 1;
 }
+
+uint32_t daw_engine_generation(const DAW_ENGINE *e) { return e->generation; }
+
+uint32_t daw_engine_retired(const DAW_ENGINE *e) { return e->retired; }
 
 int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
                        size_t errlen) {

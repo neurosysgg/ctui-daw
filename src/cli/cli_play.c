@@ -182,7 +182,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
       return 2;
     }
   }
-  DAW_PROJECT *p = daw_cli_load(argv[0]);
+  DAW_PROJECT *p = daw_cli_load_played(argv[0]);
   if (!p) {
     return 1;
   }

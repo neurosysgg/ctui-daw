@@ -283,6 +283,13 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *c);
 int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k);
 int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col);
+/* the clip view's waveform rows (between its info row and its controls:
+ * one row of them, or two when they don't fit; the picture's height) */
+int daw_screen_clip_wave_h(const SCREEN *s);
+/* audio clip c's file cut to what it plays: a new file (samples/cropped
+ * once the project's saved), the clip on it, sounding as it did; one
+ * undo (the clip view's shift+C, the clip's menu) */
+void daw_screen_clip_crop(SCREEN *s, DAW_CLIP *c);
 
 /* --- roll_view.c, roll_edit.c: the piano roll ---------------------------- */
 /* clip c (the selected track's) in the part under the Arrangement, its

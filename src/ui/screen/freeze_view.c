@@ -93,18 +93,18 @@ static void unfreeze(SCREEN *s, DAW_TRACK *t) {
            t->name);
 }
 
-/* track i's render started, for a freeze or a bounce */
-static void render(SCREEN *s, int i, int bounce) {
-  DAW_TRACK *t = s->p->tracks[i];
-  if (!daw_screen_new_file(s, bounce ? "bounced" : "frozen",
-                           bounce ? "Bounce" : "Freeze", t->name, s->fz.path,
-                           sizeof s->fz.path)) {
-    snprintf(s->msg, sizeof s->msg, "%s: no folder for its file.",
+/* s->fz.track_id's render started, its loads done */
+static void go(SCREEN *s) {
+  const int bounce = s->fz.bounce;
+  size_t i = 0;
+  while (i < s->p->n_tracks && s->p->tracks[i]->id != s->fz.track_id) {
+    i++;
+  }
+  if (i == s->p->n_tracks) {
+    snprintf(s->msg, sizeof s->msg, "%s: its track's gone.",
              bounce ? "Bounce" : "Freeze");
     return;
   }
-  s->fz.bounce = bounce;
-  daw_screen_loads_wait(s); /* what's read behind, whole first */
   s->fz.streams = daw_streams_new();
   s->fz.streamer = s->fz.streams ? daw_streamer_new(s->fz.streams) : NULL;
   s->fz.host = (DAW_HOST){.streams = s->fz.streams,
@@ -115,9 +115,7 @@ static void render(SCREEN *s, int i, int bounce) {
   /* their instances start from the states the live ones have now */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 1);
   char err[512];
-  s->fz.track_id = t->id;
-  s->fz.f = daw_freeze_open(s->p, (size_t)i, s->fz.path, &s->fz.host, err,
-                            sizeof err);
+  s->fz.f = daw_freeze_open(s->p, i, s->fz.path, &s->fz.host, err, sizeof err);
   if (!s->fz.f) {
     stop(s);
     snprintf(s->msg, sizeof s->msg, "%s: %.600s", bounce ? "Bounce" : "Freeze",
@@ -125,9 +123,34 @@ static void render(SCREEN *s, int i, int bounce) {
   }
 }
 
+/* track i's render started, for a freeze or a bounce: once what's read
+ * behind (samples, clips' renders) is whole, the tick starting it */
+static void render(SCREEN *s, int i, int bounce) {
+  DAW_TRACK *t = s->p->tracks[i];
+  if (!daw_screen_new_file(s, bounce ? "bounced" : "frozen",
+                           bounce ? "Bounce" : "Freeze", t->name, s->fz.path,
+                           sizeof s->fz.path)) {
+    snprintf(s->msg, sizeof s->msg, "%s: no folder for its file.",
+             bounce ? "Bounce" : "Freeze");
+    return;
+  }
+  s->fz.bounce = bounce;
+  s->fz.track_id = t->id;
+  const size_t left = daw_screen_loads_left(s);
+  s->fz.waiting = left > 0;
+  if (left) {
+    snprintf(s->msg, sizeof s->msg,
+             "%s: waiting for %zu file%s and render%s to load (Esc stops).",
+             bounce ? "Bounce" : "Freeze", left, left > 1 ? "s" : "",
+             left > 1 ? "s" : "");
+    return;
+  }
+  go(s);
+}
+
 void daw_screen_freeze_toggle(SCREEN *s, int i) {
   DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
-  if (!t || s->fz.f) {
+  if (!t || s->fz.f || s->fz.waiting) {
     return;
   }
   if (t->frozen) {
@@ -152,7 +175,7 @@ void daw_screen_freeze_toggle(SCREEN *s, int i) {
 
 void daw_screen_bounce(SCREEN *s, int i) {
   DAW_TRACK *t = i >= 0 && (size_t)i < s->p->n_tracks ? s->p->tracks[i] : NULL;
-  if (!t || s->fz.f) {
+  if (!t || s->fz.f || s->fz.waiting) {
     return;
   }
   if (t->kind == DAW_TRACK_RETURN) {
@@ -257,6 +280,10 @@ static void bounced(SCREEN *s, DAW_TRACK *t, int64_t frames) {
 }
 
 void daw_screen_freeze_tick(SCREEN *s) {
+  if (s->fz.waiting && !daw_screen_loads_left(s)) {
+    s->fz.waiting = 0;
+    go(s);
+  }
   if (!s->fz.f) {
     return;
   }
@@ -288,6 +315,14 @@ void daw_screen_freeze_tick(SCREEN *s) {
 }
 
 void daw_screen_freeze_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  if (s->fz.waiting) {
+    if (k->type == CTUI_KEY_ESC) {
+      s->fz.waiting = 0;
+      snprintf(s->msg, sizeof s->msg, "%s not started.",
+               s->fz.bounce ? "Bounce" : "Freeze");
+    }
+    return;
+  }
   if (k->type == CTUI_KEY_ESC) {
     const int bounce = s->fz.bounce;
     stop(s);

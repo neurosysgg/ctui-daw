@@ -136,44 +136,97 @@ static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
   }
 }
 
-/* the controls' row: each name and value, its first and last column into
- * at (for the mouse; -1 slid off), from the first that lets the selected
- * one fit */
-static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c, int row,
-                     int at[CV_N][2]) {
-  char cell[CV_N][64];
-  int width[CV_N];
+/* the controls' cells: each name and value, its width */
+static void cells(const SCREEN *s, const DAW_CLIP *c, char cell[CV_N][64],
+                  int width[CV_N]) {
   for (int k = 0; k < CV_N; k++) {
     char v[32];
     value_text(s, c, k, v, sizeof v);
     snprintf(cell[k], sizeof cell[k], v[0] ? " %s %s " : " %s ", NAMES[k], v);
     width[k] = (int)strlen(cell[k]);
   }
-  int first = 0, span = 0;
-  for (int k = 0; k <= s->cv_sel; k++) {
-    span += width[k] + (k ? 2 : 0);
-  }
-  while (first < s->cv_sel && span > s->area_w - 2) {
-    span -= width[first++] + 2;
-  }
-  int x = s->area_col + 1;
+}
+
+/* the most rows the controls take: three in a tall view, two, one */
+static int ctl_most(const SCREEN *s) {
+  return s->area_h >= 12 ? 3 : s->area_h >= 6 ? 2 : 1;
+}
+
+/* the controls laid out in rows at the view's foot, filled in order as
+ * far as each fits, the last taking the rest: each row's first control
+ * into first (first[rows] = CV_N); how many rows */
+static int ctl_layout(const SCREEN *s, const int width[CV_N], int first[4]) {
+  const int room = s->area_w - 2, most = ctl_most(s);
+  int rows = 1, used = -2;
+  first[0] = 0;
   for (int k = 0; k < CV_N; k++) {
-    at[k][0] = at[k][1] = -1;
-    if (k < first) {
-      continue;
+    if (used + 2 + width[k] > room && k > first[rows - 1] && rows < most) {
+      first[rows++] = k;
+      used = -2;
     }
-    if (cc) {
-      daw_screen_put_cut(s, cc, row, x, cell[k], s->area_col + s->area_w - x,
-                         k == s->cv_sel ? &s->sel
-                         : (k >= CV_REV && c->fx & FX[k - CV_REV]) ||
-                                 (k == CV_MODE && c->tonal) ||
-                                 (k == CV_FORMANT && c->formants)
-                             ? &s->accent
-                             : &s->text);
+    used += width[k] + 2;
+  }
+  first[rows] = CV_N;
+  return rows;
+}
+
+static int ctl_rows(const SCREEN *s, const DAW_CLIP *c) {
+  char cell[CV_N][64];
+  int width[CV_N], first[4];
+  if (!c) {
+    return 1;
+  }
+  cells(s, c, cell, width);
+  return ctl_layout(s, width, first);
+}
+
+int daw_screen_clip_wave_h(const SCREEN *s) {
+  const int h = s->area_h - 1 - ctl_rows(s, s->roll_clip);
+  return h > 0 ? h : 1;
+}
+
+/* the controls' rows: each name and value, its row and first and last
+ * column into at (for the mouse; -1 slid off); the selected one's row
+ * from the first that lets it fit */
+static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c,
+                     int at[CV_N][3]) {
+  char cell[CV_N][64];
+  int width[CV_N], start[4];
+  cells(s, c, cell, width);
+  const int rows = ctl_layout(s, width, start), room = s->area_w - 2;
+  const int foot = s->area_row + s->area_h - 1;
+  for (int r = 0; r < rows; r++) {
+    const int lo = start[r], hi = start[r + 1], row = foot - (rows - 1) + r;
+    int first = lo;
+    if (s->cv_sel >= lo && s->cv_sel < hi) {
+      int span = 0;
+      for (int k = lo; k <= s->cv_sel; k++) {
+        span += width[k] + (k > lo ? 2 : 0);
+      }
+      while (first < s->cv_sel && span > room) {
+        span -= width[first++] + 2;
+      }
     }
-    at[k][0] = x;
-    at[k][1] = x + width[k] - 1;
-    x += width[k] + 2;
+    int x = s->area_col + 1;
+    for (int k = lo; k < hi; k++) {
+      at[k][0] = at[k][1] = -1;
+      at[k][2] = row;
+      if (k < first) {
+        continue;
+      }
+      if (cc) {
+        daw_screen_put_cut(s, cc, row, x, cell[k], s->area_col + s->area_w - x,
+                           k == s->cv_sel ? &s->sel
+                           : (k >= CV_REV && c->fx & FX[k - CV_REV]) ||
+                                   (k == CV_MODE && c->tonal) ||
+                                   (k == CV_FORMANT && c->formants)
+                               ? &s->accent
+                               : &s->text);
+      }
+      at[k][0] = x;
+      at[k][1] = x + width[k] - 1;
+      x += width[k] + 2;
+    }
   }
 }
 
@@ -284,7 +337,8 @@ static int whole_cell(const SCREEN *s, const DAW_CLIP *c, int64_t f) {
 /* the whole sample as braille (no pictures): what the clip plays lit, at
  * its level, the rest dim; [ and ] at its ends */
 static void whole_view(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c) {
-  const int w = s->area_w - 2, h = s->area_h - 2, x0 = s->area_col + 1;
+  const int w = s->area_w - 2, h = daw_screen_clip_wave_h(s),
+            x0 = s->area_col + 1;
   const int64_t total = (int64_t)c->sample->total;
   static unsigned char bits[1 << 16];
   if (w * h > (int)sizeof bits || total <= 0 || !c->sample->peaks) {
@@ -388,8 +442,8 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
              zoomed);
   }
   daw_screen_put_cut(s, cc, s->area_row, x0, info, w, &s->dim);
-  int at[CV_N][2];
-  controls(s, cc, c, s->area_row + rows - 1, at);
+  int at[CV_N][3] = {{0}};
+  controls(s, cc, c, at);
 
   if (daw_screen_detail_on(s)) {
     return; /* the image has it (detail_view.c) */
@@ -398,8 +452,9 @@ void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
     whole_view(s, cc, c);
     return;
   }
-  /* the waveform: rows 1 .. rows - 2, braille, two half columns a cell */
-  const int h = rows - 2, dots_h = h * 4;
+  /* the waveform: from row 1 down to the controls, braille, two half
+   * columns a cell */
+  const int h = daw_screen_clip_wave_h(s), dots_h = h * 4;
   static unsigned char bits[1 << 16];
   if (w * h > (int)sizeof bits || n <= 0 || !smp->peaks) {
     return;
@@ -634,11 +689,11 @@ static void whole_toggle(SCREEN *s) {
   s->gesture++;
 }
 
-/* the file cut to what the clip plays: a new file (samples/cropped once
- * the project's saved), the clip on it, sounding as it did; one undo */
-static void crop(SCREEN *s) {
-  DAW_CLIP *c = s->roll_clip;
-  const DAW_SAMPLE *smp = c->sample;
+void daw_screen_clip_crop(SCREEN *s, DAW_CLIP *c) {
+  const DAW_SAMPLE *smp = c ? c->sample : NULL;
+  if (!smp) {
+    return;
+  }
   const int64_t total = (int64_t)smp->total;
   int64_t a, b;
   daw_arr_clip_span(s->p, c, &a, &b);
@@ -750,7 +805,7 @@ int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
       return 1;
     }
     if (k->ch == 'C' && !(k->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT))) {
-      crop(s);
+      daw_screen_clip_crop(s, s->roll_clip);
       return 1;
     }
     return 0;
@@ -834,7 +889,7 @@ static int pointer_fade(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
  * in the picture): a curve's drag reads how far it moved */
 static double pointer_y(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
   int cw = 0, ch = 0;
-  const int h = s->area_h - 2 > 0 ? s->area_h - 2 : 1;
+  const int h = daw_screen_clip_wave_h(s);
   if (daw_screen_detail_on(s) && m->py >= 0 &&
       ctui_drawn_cell_px(&cw, &ch) == 0 && ch > 0) {
     return (double)m->py / (double)(h * ch);
@@ -1003,7 +1058,8 @@ int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                           int col) {
   DAW_CLIP *c = s->roll_clip;
-  const int wave = r >= s->area_row + 1 && r < s->area_row + s->area_h - 1;
+  const int wave =
+      r >= s->area_row + 1 && r < s->area_row + 1 + daw_screen_clip_wave_h(s);
   const int top = r == s->area_row + 1;
   if (m->action == CTUI_MOUSE_PRESS && wave && s->cv_whole) {
     const int k = m->button == 0 ? whole_handle(s, m, c, col) : DRAG_NONE;
@@ -1057,11 +1113,11 @@ int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
       }
     }
   }
-  int at[CV_N][2];
-  controls(s, NULL, s->roll_clip, s->area_row + s->area_h - 1, at);
+  int at[CV_N][3] = {{0}};
+  controls(s, NULL, s->roll_clip, at);
   int under = -1;
-  for (int k = 0; k < CV_N && r == s->area_row + s->area_h - 1; k++) {
-    under = col >= at[k][0] && col <= at[k][1] ? k : under;
+  for (int k = 0; k < CV_N; k++) {
+    under = r == at[k][2] && col >= at[k][0] && col <= at[k][1] ? k : under;
   }
   if (m->action == CTUI_MOUSE_SCROLL) {
     /* sideways (a tilt): along the zoomed waveform, as shift+wheel */

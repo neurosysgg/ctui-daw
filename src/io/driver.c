@@ -259,6 +259,7 @@ static void null_info(void *d, DAW_DRIVER_INFO *info) {
   info->rate = n->cfg.rate;
   info->quantum = atomic_load(&n->quantum);
   info->cycles = atomic_load(&n->cycles);
+  snprintf(info->state, sizeof info->state, "running");
   memcpy(&info->load, &bits, sizeof(info->load));
 }
 

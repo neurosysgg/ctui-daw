@@ -704,6 +704,27 @@ static void test_odd(void) {
   daw_project_free(p);
   free(report);
 
+  /* the fuzzer's: looped clips inside looped clips, the inner one
+   * starting long before each outer pass and so repeated ~4000 times in
+   * each (16 million passes unbudgeted: seconds) */
+  const char *nested =
+      "<Project><Structure><Track id=\"t\" contentType=\"notes\" "
+      "name=\"M\"/></Structure><Arrangement><Lanes timeUnit=\"beats\">"
+      "<Lanes track=\"t\"><Clips><Clip time=\"0\" duration=\"1000\" "
+      "loopStart=\"0\" loopEnd=\"0.25\"><Clips><Clip time=\"-999\" "
+      "duration=\"2000\" loopStart=\"0\" loopEnd=\"0.25\"><Notes><Note "
+      "time=\"0\" duration=\"0.1\" key=\"60\"/></Notes></Clip></Clips>"
+      "</Clip></Clips></Lanes></Lanes></Arrangement></Project>";
+  p = daw_dawproject_parse(nested, strlen(nested), RATE, NULL, &report, err,
+                           sizeof err);
+  DAW_TEST_ASSERT(p && p->n_tracks == 1 && p->tracks[0]->n_clips == 1 &&
+                      p->tracks[0]->clips[0]->n_notes > 0 && report &&
+                      strstr(report, "in all: cut there"),
+                  "loops nested in looped clips: the import's passes "
+                  "budgeted, cut there and said");
+  daw_project_free(p);
+  free(report);
+
   const char *sec =
       "<Project><Transport><Tempo value=\"60\"/></Transport><Structure>"
       "<Track id=\"t\" contentType=\"notes\" name=\"M\"/></Structure>"

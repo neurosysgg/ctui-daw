@@ -4,34 +4,40 @@ Only what's open and next; what's done is in HISTORY.md. The order and
 its reasoning: `notes/daw.md` ("Order (sound design first)"); after v0.1,
 `notes/roadmap.md`.
 
+## Next: v0.2.1 (the user's call 2026-12-06: the fixes, some polish, then tag; Windows stays v0.3)
+
+Done for it (HISTORY.md "Session 153"): the .dawproject import's nested
+loops budgeted; "the engine is busy" told apart from a stopped driver;
+stale clip renders cancelled, failed ones not asked for again; export
+and freeze wait for the loads with the screen answering; screens.py's
+info case; Crop in the clip's menu; the clip view's controls in rows.
+Left before the tag: more polish if the user names any, CHANGELOG.md,
+the tag and `make dist`.
+
 ## Left by the sample editor's overhaul (se1-se5 built; notes/daw.md "The sample editor's overhaul")
 
-The user's to try first: Tonal, Pitch and Formants on their own material
-(the suites check pitch, length, stereo phase, clicks and a resonance;
-not how a mix sounds).
+Tonal, Pitch and Formants tried by the user on who_are_u: confirmed
+working (2026-12-06).
 
-Left by se3-se5 (HISTORY.md "Session 151"): a render job runs to its end
-when its clip has changed again meanwhile (not cancelled; its result
-then freed unused); a render that failed is asked for again at every
-install; every change re-renders the whole clip; renders are in memory
-(not streamed) and made again on opening; between a change and its
-render the waveforms show the source (session 152); an export or freeze from the screen waits for the renders
-with the UI held (loads_wait, as for samples).
+Left by se3-se5 (HISTORY.md "Session 151"): every change re-renders the
+whole clip (a render's ~2 ms per 16384 frames; a running one isn't
+stopped, only queued ones dropped); renders are in memory (not streamed)
+and made again on opening; between a change and its render the
+waveforms show the source (session 152); a clip whose render failed
+still reads "(rendering)" in its title (the failure said once on the
+status line).
 
-Left by se1 (HISTORY.md "Session 149"): the controls' row no longer fits
-at 110 columns (it scrolls to the one picked, as ever); the Arrangement's
+Left by se1 (HISTORY.md "Session 149"): the Arrangement's
 fade handles are the pixels' only (the text tier has none, and they're
 not in screens.py's runs); .dawproject and
 FL fades come in linear (dawproject's Clip has no curve; FL's not read).
-tools/screens.py's info case fails its wait on HEAD too.
 
 Left by se2 (HISTORY.md "Session 150"): a warped clip with markers moves
 its start on whole ticks (a 10 ms step ~10.1 ms); a warped clip cropped
 keeps its sound but for the sinc's few frames at the cut's edges (they
 read silence past the new file's ends; an unwarped one is the same bits);
 a normalized clip cropped keeps its level through its gain (close, not
-bits); the whole sample's view shows no fades or markers; Crop is keys
-only (no clip menu to put it in yet).
+bits); the whole sample's view shows no fades or markers.
 
 ## Next: smooth scrolling (ctui-wm's notes/mouse.md s6; HISTORY.md "Session 146", "Session 147")
 
@@ -99,7 +105,9 @@ TD-3) when there's time:
 - [ ] "The engine is busy" every tick for minutes in one run (ctui.log,
   seen 2026-12-02; HISTORY.md "Session 140"): the command ring full, the
   latency check likely retrying. Why the engine stopped draining it: not
-  known -- next time, what was playing / open and whether sound stopped
+  known. Since session 153 a stopped driver says so ("The audio has
+  stopped ... (STATE, N links; cycle C)", in ctui.log too) -- next time,
+  that line, what was playing / open and whether sound stopped
 
 Left by its steps, for after it: a MIDI file's key changes past the first
 (a model change); ctui-host's window (over the link) still ends on its
@@ -108,11 +116,6 @@ close unasked; the rest per step in notes/daw.md.
 Beside it, v0.2.x: fixes from use, as they come.
 - [ ] the automation lane's chooser (session 144: alt+E, a click on the
   lane's name): tried by the user on their FL imports with many lanes
-- [ ] the .dawproject import's slow input (session 143's fuzz, a 10 s
-  timeout: ~/.cache/ctui-daw/fuzz/crash/dawproject/timeout-31001e2c...):
-  4.9 s under the fuzz build in project.xml's parse (daw_dp_at,
-  daw_tempo_tick), a looped clip unrolled at 3 BPM; not metadata.xml's.
-  Cap the unrolling or make the mapping cheaper, then a regression test
 
 ## v0.1.0-beta: out (2026-11-28)
 

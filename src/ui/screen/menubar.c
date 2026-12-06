@@ -149,8 +149,8 @@ static int build(SCREEN *s, int k) {
 /* what can't be left for a menu: a popup of its own, a prompt */
 static int blocked(const SCREEN *s) {
   return s->help || s->pj_on || s->plist_on || s->in_picking || s->ex.on ||
-         s->mx.on || s->nf.on || s->sx.on || s->fz.f || s->picking ||
-         s->typing || s->drag;
+         s->mx.on || s->nf.on || s->sx.on || s->fz.f || s->fz.waiting ||
+         s->picking || s->typing || s->drag;
 }
 
 static void open_title(SCREEN *s, int k) {

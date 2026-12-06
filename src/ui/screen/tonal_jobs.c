@@ -4,9 +4,12 @@
  * every clip is given its render if the project has it, and those it
  * hasn't are posted to the loader -- read and rendered on its thread,
  * kept and the song installed again when they're done; the clip plays
- * Re-Pitch meanwhile. A render no clip plays is freed once the engine
- * has let go of the songs that played it, and never while an export or
- * a freeze (their own songs) runs. */
+ * Re-Pitch meanwhile. One posted that no clip wants any more (a knob
+ * dragged past it) is cancelled; one that failed is said once and not
+ * asked for again (a key is what it's made from: a change asks anew).
+ * A render no clip plays is freed once the engine has let go of the
+ * songs that played it, and never while an export or a freeze (their
+ * own songs) runs. */
 
 #include "screen_internal.h"
 
@@ -48,15 +51,32 @@ static void tonal_run(DAW_JOB *j) {
   }
 }
 
+/* key's entry in s->tonal (for s->p); n_tonal none */
+static size_t entry(const SCREEN *s, uint64_t key) {
+  for (size_t i = 0; i < s->n_tonal; i++) {
+    if (s->tonal[i].key == key && s->tonal[i].p == s->p) {
+      return i;
+    }
+  }
+  return s->n_tonal;
+}
+
 static void tonal_apply(DAW_JOB *j, void *ui) {
   TONAL_JOB *r = (TONAL_JOB *)j;
   SCREEN *s = ui;
   if (r->p != s->p) {
     return;
   }
+  const size_t at = entry(s, r->key);
   if (!r->frames) {
+    if (at < s->n_tonal) { /* kept: not asked for again */
+      s->tonal[at].failed = 1;
+    }
     daw_screen_fail(s, "A clip's render: %s", r->err);
     return;
+  }
+  if (at < s->n_tonal) {
+    s->tonal[at] = s->tonal[--s->n_tonal];
   }
   float *f = r->frames;
   r->frames = NULL;
@@ -86,8 +106,19 @@ static void tonal_free(DAW_JOB *j) {
 static void want(void *ctx, const DAW_CLIP *c, uint64_t key,
                  DAW_TONAL_SPEC *sp) {
   SCREEN *s = ctx;
-  if (daw_loader_has(s->loader, key)) {
+  const size_t at = entry(s, key);
+  if (at < s->n_tonal) { /* on its way, or failed */
+    s->tonal[at].wanted = 1;
     return;
+  }
+  if (s->n_tonal == s->cap_tonal) {
+    const size_t cap = s->cap_tonal ? 2 * s->cap_tonal : 16;
+    void *t = realloc(s->tonal, cap * sizeof(*s->tonal));
+    if (!t) {
+      return;
+    }
+    s->tonal = t;
+    s->cap_tonal = cap;
   }
   const DAW_SAMPLE *smp = c->sample;
   const int reversed = (c->fx & DAW_CLIP_REVERSE) != 0;
@@ -120,7 +151,22 @@ static void want(void *ctx, const DAW_CLIP *c, uint64_t key,
   r->smp.path = NULL;
   r->smp.peaks = NULL;
   r->smp.streamed = 1; /* read from its file */
+  s->tonal[s->n_tonal].p = s->p;
+  s->tonal[s->n_tonal].key = key;
+  s->tonal[s->n_tonal].failed = 0;
+  s->tonal[s->n_tonal++].wanted = 1;
   daw_loader_post(s->loader, &r->job);
+}
+
+/* whether a wanted entry has key (the same render for the project open
+ * now: its job is that one's to keep) */
+static int wanted_again(const SCREEN *s, uint64_t key) {
+  for (size_t i = 0; i < s->n_tonal; i++) {
+    if (s->tonal[i].wanted && s->tonal[i].key == key) {
+      return 1;
+    }
+  }
+  return 0;
 }
 
 void daw_screen_renders(SCREEN *s) {
@@ -134,5 +180,20 @@ void daw_screen_renders(SCREEN *s) {
       daw_screen_fail(s, "%s", err);
     }
   }
+  for (size_t i = 0; i < s->n_tonal; i++) {
+    s->tonal[i].wanted = 0;
+  }
   daw_tonal_sync(s->p, gen, retired, freeing, s->loader ? want : NULL, s);
+  /* posted for what no clip asks for now (or another project): dropped;
+   * a failure no clip asks for forgotten (asked for again, it's tried) */
+  for (size_t i = 0; i < s->n_tonal;) {
+    if (!s->tonal[i].wanted) {
+      if (!s->tonal[i].failed && !wanted_again(s, s->tonal[i].key)) {
+        daw_loader_cancel(s->loader, s->tonal[i].key);
+      }
+      s->tonal[i] = s->tonal[--s->n_tonal];
+    } else {
+      i++;
+    }
+  }
 }

@@ -847,6 +847,12 @@ static void pw_info(void *d, DAW_DRIVER_INFO *info) {
     info->in_latency[k] =
         p->patch[k].name[0] ? frames_of(p->in[k], q, rate) : 0;
   }
+  if (p->state == PW_FILTER_STATE_ERROR) {
+    snprintf(info->state, sizeof info->state, "error: %.80s", p->error);
+  } else {
+    snprintf(info->state, sizeof info->state, "%s, %d links",
+             pw_filter_state_as_string(p->state), p->n_links);
+  }
   pw_thread_loop_unlock(p->loop);
 }
 

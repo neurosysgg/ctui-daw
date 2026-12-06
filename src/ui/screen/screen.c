@@ -195,6 +195,31 @@ void daw_screen_show_chain(SCREEN *s, const DAW_DEVICE *rack, int chain) {
 }
 
 /* the song again (a structural change: bypass, mute, solo) */
+/* an install refused: the reason; the engine busy with the driver's
+ * cycles not moving for a second, the driver stopped (nothing reaches
+ * the realtime side until it runs again) */
+static void install_failed(SCREEN *s, const char *err) {
+  if (strcmp(err, DAW_ENGINE_BUSY) || !s->d) {
+    daw_screen_fail(s, "%s", err);
+    return;
+  }
+  DAW_DRIVER_INFO info;
+  daw_driver_info(s->d, &info);
+  const long long now = daw_screen_now_ms();
+  if (info.cycles != s->busy_cycles || !s->busy_ms) {
+    s->busy_cycles = info.cycles;
+    s->busy_ms = now;
+  }
+  if (now - s->busy_ms < 1000) {
+    daw_screen_fail(s, "%s", err);
+    return;
+  }
+  daw_screen_fail(s,
+                  "The audio has stopped: the driver isn't running the DAW "
+                  "(%s; cycle %llu) -- changes wait for it",
+                  info.state, (unsigned long long)info.cycles);
+}
+
 void daw_screen_reinstall(SCREEN *s) {
   char err[256];
   daw_screen_patch(s);   /* the tracks' input slots first */
@@ -203,7 +228,7 @@ void daw_screen_reinstall(SCREEN *s) {
    * with its device: an undo brings it back as it was */
   daw_plugins_keep(s->p, daw_engine_plan(s->e), 0);
   if (!daw_engine_install(s->e, s->p, err, sizeof err)) {
-    daw_screen_fail(s, "%s", err);
+    install_failed(s, err);
   }
   /* a plugin just added: its own values and state into the model, from
    * the instance the plan made */
@@ -678,13 +703,18 @@ void daw_screen_select_track(SCREEN *s, int i) {
   s->typing = 0;
 }
 
+size_t daw_screen_loads_left(SCREEN *s) {
+  /* not an import: it's another project (held if it comes); nor a
+   * package being written */
+  const size_t n = daw_loader_pending(s->loader, NULL),
+               other = (size_t)daw_loader_has(s->loader, IMPORT_KEY) +
+                       (size_t)daw_loader_has(s->loader, PACK_KEY);
+  return n > other ? n - other : 0;
+}
+
 void daw_screen_loads_wait(SCREEN *s) {
-  /* not for an import: it's another project (held if it comes); nor for
-   * a package being written */
   s->in_wait = 1;
-  while (daw_loader_pending(s->loader, NULL) >
-         (size_t)daw_loader_has(s->loader, IMPORT_KEY) +
-             (size_t)daw_loader_has(s->loader, PACK_KEY)) {
+  while (daw_screen_loads_left(s)) {
     if (daw_loader_wait(s->loader, 100)) {
       daw_loader_collect(s->loader, s);
     }
@@ -885,6 +915,7 @@ _Static_assert(DAW_DRIVER_INPUTS == DAW_ENGINE_INPUTS &&
 static void run_end(SCREEN *s) {
   daw_screen_export_end(s);   /* one still running: its files removed */
   daw_loader_free(s->loader); /* what's still loading dropped */
+  free(s->tonal);
   daw_project_free(s->opened);
   daw_projects_free(&s->pj);
   daw_recorder_free(s->recorder); /* what's in flight kept on disk */

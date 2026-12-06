@@ -26,6 +26,9 @@
 /* a looped MIDI clip's repeats, at most (a beat's loop over 1000 bars),
  * and the shortest loop taken as one (a 1/64 note) */
 #define MAX_REPEATS 4096
+/* every looped clip's repeats in the whole import, at most: loops nested
+ * in looped clips multiply (a big project's loops are a few thousand) */
+#define MAX_PASSES (1L << 18)
 #define MIN_LOOP_TICKS (DAW_PPQN / 16)
 /* times past this many ticks either way are clamped (~1e9 beats) */
 #define TICK_LIMIT ((int64_t)1 << 40)
@@ -84,6 +87,7 @@ typedef struct {
   PARAM_ID *params;
   size_t n_params, cap_params;
   int64_t end; /* the last clip's end, ticks */
+  long passes; /* looped clips' repeats so far (MAX_PASSES) */
   int failed;  /* out of memory */
 } CTX;
 

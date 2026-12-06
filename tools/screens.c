@@ -1184,6 +1184,7 @@ static const CTUI_HARNESS_STEP info_steps[] = {CTUI_HS_UNTIL("fixture.utrk"),
                                                D,
                                                K("i"),
                                                D,
+                                               K(CTUI_HK_ESC),
                                                BYE};
 
 static const CTUI_HARNESS_STEP external_steps[] = {

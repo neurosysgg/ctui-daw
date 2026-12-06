@@ -177,7 +177,16 @@ static void start(SCREEN *s) {
     *slash = '\0';
     daw_file_mkdirs(dir);
   }
-  daw_screen_loads_wait(s); /* what's read behind, whole first */
+  /* what's read behind (samples, clips' renders) whole first: started
+   * again by the tick once they are, the screen answering meanwhile */
+  const size_t left = daw_screen_loads_left(s);
+  s->ex.waiting = left > 0;
+  if (left) {
+    snprintf(s->msg, sizeof s->msg,
+             "Export: waiting for %zu file%s and render%s to load (Esc stops).",
+             left, left > 1 ? "s" : "", left > 1 ? "s" : "");
+    return;
+  }
   s->ex.streams = daw_streams_new();
   s->ex.streamer = s->ex.streams ? daw_streamer_new(s->ex.streams) : NULL;
   s->ex.host = (DAW_HOST){.streams = s->ex.streams,
@@ -215,6 +224,13 @@ void daw_screen_export_end(SCREEN *s) {
 }
 
 void daw_screen_export_tick(SCREEN *s) {
+  if (s->ex.waiting && (!s->ex.on || !daw_screen_loads_left(s))) {
+    s->ex.waiting = 0;
+    if (s->ex.on) {
+      start(s); /* they're loaded */
+    }
+    return;
+  }
   if (!s->ex.x || atomic_load(&s->ex.state) > 0) {
     return;
   }
@@ -375,6 +391,13 @@ void daw_screen_export_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
 /* --- keys ---------------------------------------------------------------- */
 
 void daw_screen_export_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+  if (s->ex.waiting) {
+    if (k->type == CTUI_KEY_ESC) {
+      s->ex.waiting = 0;
+      snprintf(s->msg, sizeof s->msg, "Export not started.");
+    }
+    return;
+  }
   if (s->ex.x) {
     if (k->type == CTUI_KEY_ESC) {
       stop(s);

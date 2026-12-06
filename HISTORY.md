@@ -2,6 +2,50 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 153: v0.2.1's fixes (2026-12-06)
+
+The user tried Tonal / Pitch / Formants on who_are_u (confirmed working)
+and asked for the fixes, some polish, then v0.2.1; Windows stays v0.3.
+
+- The .dawproject import's slow input (session 143's fuzz timeout): not
+  one loop but a looped clip inside a looped clip, the inner one starting
+  long before each outer pass -- 4096 x 4096 passes (callgrind: daw_dp_at
+  and the tempo map's tick under clip'2). The import now budgets every
+  loop's repeats together (MAX_PASSES, 2^18) and says where it cut; the
+  input 2.4 s -> 0.7 s (the rest the binary's start), 76 ms under the
+  fuzz build (was 4.7 s). dawproject_test: nested loops, fails without
+  the budget. tools/fuzz.py dawproject 240 s: nothing (corpus 40400 ->
+  51276).
+- "The engine is busy" for minutes (session 140): the filter is
+  always-process and the plugin bridge's wait has a deadline, so the
+  likeliest cause is the driver itself not running the cycle. The
+  driver's info has its state now (PipeWire: the filter's, its links);
+  an install refused as busy while the driver's cycles haven't moved
+  for a second says "The audio has stopped: the driver isn't running the
+  DAW (STATE; cycle N)" in place of "busy" (logged once, as failures
+  are). Not reproduced; not covered by a suite (the null driver can't
+  stall).
+- The clips' renders: the screen keeps the keys it posted; a sync that no
+  longer wants one cancels its job (a Pitch knob dragged no longer queues
+  a render a step), a failed one is kept and not asked for again until
+  no clip wants it. A running render isn't stopped (~2 ms per 16384
+  frames: not worth chunking c-µdsp's pv).
+- Export and freeze / bounce no longer hold the screen in loads_wait: they
+  say how many loads they wait for and the tick starts them once those
+  are in (Esc: not started). A save still waits.
+- screens.py's info case: it ended with the info box open, which takes
+  ctrl+Q as any box does -- the case closes it first (passes).
+- Crop to what it plays in an audio clip's right-click menu (the
+  Arrangement); the manual says so.
+- The clip view's controls (17 of them, ~220 columns) fill up to three
+  rows at its foot when one doesn't hold them (the waveform and its
+  picture that much shorter: daw_screen_clip_wave_h); the row with the
+  selection slides as the one row did.
+- screens.py: audio differs where meant (the controls' rows, the
+  waveform a row or two shorter); bandslp's load figure.
+- make check: every variant's suites pass; lint's one new finding (the
+  analyzer not seeing the controls fill every position) fixed.
+
 ## Session 152: the sample editor's changes in the Arrangement; fade handles there (2026-12-06)
 
 The user's ask after trying se1-se5: the changes should show in the

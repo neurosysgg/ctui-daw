@@ -118,8 +118,13 @@ void daw_engine_keep_live(DAW_ENGINE *e, uint32_t track_id);
  * states, daw_plan_state; its shadow values), NULL before the first */
 struct DAW_PLAN *daw_engine_plan(DAW_ENGINE *e);
 
+/* daw_engine_install's err when the ring is full: the realtime side
+ * hasn't taken the commands sent */
+#define DAW_ENGINE_BUSY "the engine is busy"
+
 /* the project as the song to play next; 0 with the reason in err (a
- * rate other than the engine's, out of memory, the ring full) */
+ * rate other than the engine's, out of memory, the ring full:
+ * DAW_ENGINE_BUSY) */
 int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
                        size_t errlen);
 /* frees the songs the realtime side is done with */

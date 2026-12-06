@@ -478,7 +478,8 @@ keeps the clip where it is on the timeline and keeps its last frame, so the clip
 gets shorter or longer. It can grow over what comes after it on the track, and
 replaces it. Shift+W goes back to the clip.
 
-Shift+C crops: what the clip plays is written to a new file, and the clip plays that
+Shift+C crops (so does Crop to what it plays, in the clip's right-click menu in the
+Arrangement): what the clip plays is written to a new file, and the clip plays that
 file, sounding exactly as before. The original file isn't touched. The new file goes in
 the project's `samples/cropped/` (before the first save, in the data folder; saving
 collects it). It's one undo step, and undoing it puts the clip back on the old file. Zoom with ctrl+wheel or `-` `=`, down to the

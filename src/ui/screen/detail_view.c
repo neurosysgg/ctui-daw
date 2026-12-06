@@ -27,7 +27,7 @@ static int geometry(SCREEN *s, int *w, int *h, int64_t *n) {
     return 0;
   }
   *w = (s->area_w - 2) * cw;
-  *h = (s->area_h - 2) * ch;
+  *h = daw_screen_clip_wave_h(s) * ch;
   *n = s->cv_whole ? (int64_t)c->sample->total : daw_screen_clip_frames(s, c);
   DAW_SCREEN_DETAIL *d = &s->cz;
   if (d->clip != c || d->whole != s->cv_whole) {
@@ -190,8 +190,8 @@ void daw_screen_detail_gfx(SCREEN *s) {
   }
   daw_detail_paint(&lp, px);
   ctui_gfx_kitty_image_commit(d->img, s->area_row + DAW_SCREEN_BAR_H + 2,
-                              s->area_col + 2, s->area_w - 2, s->area_h - 2,
-                              Z_DETAIL);
+                              s->area_col + 2, s->area_w - 2,
+                              daw_screen_clip_wave_h(s), Z_DETAIL);
   d->shown = 1;
   d->key = key;
 }

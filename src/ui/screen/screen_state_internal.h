@@ -196,6 +196,7 @@ enum {
   DAW_SCREEN_ARR_TIME_PASTE,
   DAW_SCREEN_ARR_TIME_DUPLICATE,
   DAW_SCREEN_ARR_CLIP_MIDI, /* the clip as a MIDI file (m6b) */
+  DAW_SCREEN_ARR_CLIP_CROP, /* an audio clip's file cut to what it plays */
   DAW_SCREEN_ARR_LANES,     /* the automation lane's chooser (auto_menu.c) */
   /* + k: DAW_UI_SHAPE k over the selection on its lanes (auto_view.c) */
   DAW_SCREEN_ARR_SHAPE = 200,
@@ -560,6 +561,15 @@ typedef struct {
   double rec_offset_ms;
   DAW_RECORDER *recorder;
   DAW_LOADER *loader; /* the slow work off this thread (u1) */
+  /* the clips' renders posted to it and those that failed (tonal_jobs.c:
+   * a render no clip wants any more is cancelled, a failed one not
+   * asked for again) */
+  struct {
+    const DAW_PROJECT *p;
+    uint64_t key;
+    int failed, wanted;
+  } *tonal;
+  size_t n_tonal, cap_tonal;
   /* an import done while a save waited for the loads (u1f): opened at
    * the next tick */
   int in_wait;
@@ -817,6 +827,7 @@ typedef struct {
    * streamer (pumped by hand) */
   struct {
     int on, row, editing;
+    int waiting; /* started, for the loads to be done first */
     /* the path asked about replacing, the files that were there */
     char over[4096];
     int over_n;
@@ -855,7 +866,8 @@ typedef struct {
    * the export's */
   struct {
     DAW_FREEZE *f;
-    int bounce; /* d9f: to a new track, not frozen */
+    int waiting; /* track_id's, for the loads to be done first */
+    int bounce;  /* d9f: to a new track, not frozen */
     uint32_t track_id;
     char path[4096];
     DAW_STREAMS *streams;
@@ -1072,6 +1084,10 @@ typedef struct {
   /* the last failure logged (daw_screen_fail), how often since */
   char fail_last[640];
   unsigned fail_repeats;
+  /* the engine busy (its ring full): the driver's cycles then and since
+   * when they haven't moved (ms), to tell a stopped driver */
+  uint64_t busy_cycles;
+  long long busy_ms;
   char save_over[4096];   /* the project a save was warned it'd replace */
   char opened_warn[8192]; /* what loading the one opened left to say */
   char import_ask[4096];  /* the file an import was warned about */

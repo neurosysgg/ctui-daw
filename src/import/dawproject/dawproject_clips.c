@@ -369,6 +369,11 @@ static void clip(CTX *c, int cn, DAW_TRACK *t, MAP m, PLACE pl,
   /* the first pass from playStart to the loop's end, then the loop over
    * and over to the clip's end */
   for (int k = 0; k < MAX_REPEATS; k++) {
+    if (++c->passes > MAX_PASSES) {
+      daw_dp_report(c, "loops repeated more than %ld times in all: cut there",
+                    MAX_PASSES);
+      break;
+    }
     if (k == MAX_REPEATS - 1) {
       daw_dp_report(c, "%s: a loop repeated more than %d times: cut there",
                     t->name, MAX_REPEATS);

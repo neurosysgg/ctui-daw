@@ -322,7 +322,7 @@ int daw_engine_install(DAW_ENGINE *e, const DAW_PROJECT *p, char *err,
   }
   /* the push below can't fail once there's room: one producer */
   if (daw_ring_space(&e->cmds) == 0) {
-    snprintf(err, errlen, "the engine is busy");
+    snprintf(err, errlen, DAW_ENGINE_BUSY);
     return 0;
   }
   SONG *s = calloc(1, sizeof(*s));

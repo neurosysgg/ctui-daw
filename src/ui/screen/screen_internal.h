@@ -24,9 +24,12 @@ void daw_screen_reinstall(SCREEN *s);
 /* every clip given its render, the missing ones made behind (before an
  * install) */
 void daw_screen_renders(SCREEN *s);
-/* what the loader still has collected before going on (a save, an
- * export, a freeze: every sample whole first; u1) */
+/* what the loader still has collected before going on (a save: every
+ * sample whole first; u1) */
 void daw_screen_loads_wait(SCREEN *s);
+/* the loader's jobs a save, an export or a freeze waits for (not an
+ * import's, nor a package's) */
+size_t daw_screen_loads_left(SCREEN *s);
 /* the loader's key of a project imported behind (u1f), or opened */
 #define IMPORT_KEY 1
 /* ... of a search's walk (the browser's /) */

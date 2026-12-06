@@ -88,6 +88,9 @@ typedef struct {
    * microphone to the input slots (each slot's source; 0 unlinked) */
   uint32_t out_latency;
   uint32_t in_latency[DAW_DRIVER_INPUTS];
+  /* the driver's own state, for a message: "streaming", "paused",
+   * "error: ..." */
+  char state[96];
 } DAW_DRIVER_INFO;
 
 /* a source of audio the system has (an interface's inputs, a

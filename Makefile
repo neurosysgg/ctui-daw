@@ -48,7 +48,7 @@ VST3_DIR = vendor/vst3_c_api
 # on every build (gcc contracts in GNU mode, clang by default) -- what
 # lets tests/utrk_test.c compare against utracker's renders to the bit
 CFLAGS = -std=c11 -Wall -Wextra -O2 -g -ffp-contract=off -Isrc \
-  -I$(UDSP_DIR)/src
+  -I$(UDSP_DIR)/src -I$(CTUI_DIR)/src/undo
 CFLAGS += -Wstrict-prototypes -Wold-style-definition -Wpointer-arith -Wundef \
   -Walloca -Wnested-externs
 ifneq ($(shell $(CC) --version 2>/dev/null | grep -c 'Free Software'),0)
@@ -175,6 +175,9 @@ endif
 
 obj = $(patsubst %.c,$(BUILD)/obj/%.o,$(subst $(UDSP_DIR)/,udsp/,$(1)))
 LIB_OBJ = $(call obj,$(LIB_SRC))
+# the engine's undo is ctui's (src/undo/: libc only, the one part of ctui
+# src/engine/ may include)
+LIB_OBJ += $(BUILD)/obj/ctui/undo/undo.o
 UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
 # Windows: the manifest (UTF-8 as the code page, long paths) in every
 # program, the suites too

@@ -330,7 +330,7 @@ vector code included. The 49 that don't, by kind:
 - *the tests*: the same calls, plus `system("rm -rf ...")` for cleanup in 20
   suites, and M_PI (mpe_test).
 - *the names*: mingw's sys/stat.h pulls in io.h, whose `dup` clashes with
-  edit.c's and model.c's static `dup`; `windows.h` anywhere shared breaks
+  model.c's static `dup`; `windows.h` anywhere shared breaks
   OUT, POINTS, ERROR, send (enum and type names of ours): the platform layer
   keeps windows.h inside its own .c files.
 

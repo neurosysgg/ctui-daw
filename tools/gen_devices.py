@@ -109,8 +109,10 @@ def dump(build):
     ]
     if not objects:
         sys.exit(f"no objects in {build}/obj: run make first")
-    # the engine's one call outside itself: the platform layer's threads
+    # the engine's calls outside itself: the platform layer's threads
     objects += [str(obj / "src/os" / f) for f in ("os_posix.o", "os.o")]
+    # and its undo, ctui's
+    objects.append(str(obj / "ctui/undo/undo.o"))
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "dump.c"
         source.write_text(DUMP, encoding="utf-8")

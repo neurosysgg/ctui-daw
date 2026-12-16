@@ -2,6 +2,29 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 160: undo is ctui's (2026-12-16)
+
+From ctui-ide, which wants the same undo for its text buffer.
+
+- ctui (src/undo/, new): d3a's engine made generic, `CTUI_UNDO`. Commands
+  of steps, merge keys, touch / array / string steps, the limit and
+  saved / dirty / serial, all as edit.c had them. The structure steps'
+  closed `switch` became a **custom step**: `{run(data, forward),
+  drop(data, applied)}` with its data copied into the step. libc only
+  like query/ (`make undo-alone`); its undo_test covers custom steps'
+  ownership (let go of applied or not) and a failed run.
+- edit.c is thin wrappers over it: `DAW_HISTORY` holds the `CTUI_UNDO`
+  and the project, and the structure steps are two custom kinds, PLACE
+  (a device, chain, return, track, clip or take put in or taken out) and
+  GROUP. edit.h and its callers are unchanged, and tests/edit_test.c
+  passes untouched, as do all 65 suites under ASan, TSan, SSE2, clang
+  and plain.
+- The boundary's one exception: `-Ivendor/ctui/src/undo` on every C
+  file's include path, `undo.o` in LIB_OBJ, and tools/gen_devices.py
+  links it for the devices' dump.
+- Lint's 4 "new" cppcheck CTU findings (plan_gains.c, khs.c, monitor.c,
+  monpaint.c) are on HEAD before this change too; not touched here.
+
 ## Session 159: smooth scrolling's remainders -- the spill column, the rest as pixels, the piano roll and the lists glide (2026-12-06)
 
 PLAN's three: the glide's leftovers, then the piano roll and the DAW's own

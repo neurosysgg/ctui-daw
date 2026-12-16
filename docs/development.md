@@ -185,7 +185,7 @@ version is `src/version.h`'s.
 ## Hard rules
 
 **The engine boundary.** `src/engine/` does no I/O and never includes ctui, libsndfile
-or PipeWire. It's the same code on the realtime thread, in the offline render and in
+or PipeWire, bar ctui's libc-only `src/undo/` (edit.c's history). It's the same code on the realtime thread, in the offline render and in
 the tests. Files, devices and screens belong to `src/io/`, `src/import/` and `src/ui/`.
 The screen's logic (`src/ui/*.c`, `arrange/`) includes no ctui so that the suites can
 test it; only `src/ui/screen/` draws, and only the binary links it.
@@ -224,7 +224,7 @@ src/engine/              the engine: headless, no I/O, no ctui
   devices.c              the built-in device table, the small devices
   param.c                a parameter's ranges, text and parsing
   model.c                the project as edited
-  edit.c                 undo: commands of reversible steps
+  edit.c                 undo: the model's steps over ctui's src/undo/
   tempo.c                ticks and frames, exact; the tempo map
   scale.c                keys and scales
   control.c              macros, routes, MIDI learn

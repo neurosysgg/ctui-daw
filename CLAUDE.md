@@ -36,7 +36,9 @@ song.c's writer), and `make format` leaves it alone.
 
 **`src/engine/` does no I/O and never includes ctui, libsndfile or
 PipeWire** (`make boundary`; snprintf for its error strings is all it
-takes from stdio). It's what keeps the engine testable headless and
+takes from stdio). The one exception is ctui's `src/undo/`, which is libc
+only: `edit.c` includes `undo.h` through `-Ivendor/ctui/src/undo`, the
+only part of ctui on the engine's include path. It's what keeps the engine testable headless and
 deterministic, and the same code the realtime thread (d1), the offline
 render and the tests run. Files, devices and screens are `src/io/`,
 `src/import/` and `src/ui/`'s. The screen's logic (`src/ui/*.c`, `arrange/`:

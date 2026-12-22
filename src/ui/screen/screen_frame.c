@@ -223,6 +223,23 @@ static void relayout(SCREEN *s, int rows, int cols) {
   if (s->focus >= s->lo.n_slots) {
     s->focus = s->lo.n_slots - 1;
   }
+  /* the device selected without a knob: until a knob's focused or it's
+   * gone from here; in view when it moved */
+  const int sel =
+      s->focus < 0 && s->dev_sel
+          ? daw_ui_panel_of(&s->lo, daw_project_device(s->p, s->dev_sel))
+          : -1;
+  s->dev_sel = sel >= 0 ? s->dev_sel : 0;
+  if (sel >= 0 && s->lo.panel[sel].col != s->dev_sel_col) {
+    const DAW_UI_PANEL *p = &s->lo.panel[sel];
+    s->dev_sel_col = p->col;
+    if (p->col + p->w > s->scroll + s->area_w) {
+      s->scroll = p->col + p->w + 1 - s->area_w;
+    }
+    if (p->col < s->scroll) {
+      s->scroll = p->col > 0 ? p->col - 1 : 0;
+    }
+  }
   daw_screen_lfo_check(s);
   daw_screen_fm_check(s);
   /* automation shown (d5c): the focused knob's lane is its track's */

@@ -964,6 +964,7 @@ static int on_tick(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   daw_screen_sysex_tick(s);
   daw_screen_auto_tick(s);
+  daw_screen_device_drag_tick(s, t);
   daw_screen_autosave_tick(s, t);
   daw_screen_export_tick(s);
   daw_screen_freeze_tick(s);

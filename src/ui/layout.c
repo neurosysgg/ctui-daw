@@ -7,6 +7,7 @@
 #include "bars.h"
 #include "curve.h"
 #include "decay.h"
+#include "engine/edit.h"
 #include "filterbank.h"
 #include "levels.h"
 #include "modmatrix.h"
@@ -891,6 +892,40 @@ static int inside(const DAW_UI_PANEL *p, int row, int col) {
          col < p->col + p->w;
 }
 
+int daw_ui_panel_of(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *d) {
+  for (int i = 0; d && i < lo->n_panels; i++) {
+    if (lo->panel[i].dev == d) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+size_t daw_ui_drop(const DAW_UI_LAYOUT *lo, const DAW_CHAIN *c, size_t from,
+                   int col, int *mark) {
+  *mark = 0;
+  if (from >= c->n_devices) {
+    return from;
+  }
+  size_t first, last;
+  daw_edit_device_range(c, from, &first, &last);
+  size_t to = first;
+  while (to < last) { /* the column after a panel is its own */
+    const int p = daw_ui_panel_of(lo, c->devices[to]);
+    if (p < 0 || col <= lo->panel[p].col + lo->panel[p].w) {
+      break;
+    }
+    to++;
+  }
+  const int p = daw_ui_panel_of(lo, c->devices[to]);
+  if (p < 0) {
+    return from;
+  }
+  const DAW_UI_PANEL *on = &lo->panel[p];
+  *mark = to > from ? on->col + on->w : on->col > 0 ? on->col - 1 : 0;
+  return to;
+}
+
 DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
   DAW_UI_HIT hit = {DAW_UI_HIT_NONE, -1, -1};
   if (lo->plus_col >= 0 && col >= lo->plus_col &&
@@ -984,7 +1019,8 @@ DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col) {
     if (rack && col < p->own_col) {
       return (DAW_UI_HIT){DAW_UI_HIT_PANEL, i, -1};
     }
-    if (!rack && row == p->row && col >= p->col + 1 && col <= p->col + 2) {
+    if (!rack && row == p->row && col >= p->col &&
+        col < p->col + DAW_UI_HANDLE_X) {
       return (DAW_UI_HIT){DAW_UI_HIT_POWER, i, -1};
     }
     if (row == p->row || p->folded) {

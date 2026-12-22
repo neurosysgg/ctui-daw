@@ -255,6 +255,8 @@ enum {
   DAW_SCREEN_DEV_RACK_KNOBS,   /* a rack's own knobs shown or hidden */
   DAW_SCREEN_DEV_PORT,         /* a MIDI Out's port picked (m4a) */
   DAW_SCREEN_DEV_AUDIO,        /* an External Instrument's input (m4c) */
+  DAW_SCREEN_DEV_LEFT,         /* a place back along its chain */
+  DAW_SCREEN_DEV_RIGHT,        /* ... on */
   DAW_SCREEN_DEV_SECTION = 64, /* + the type's group: folded or not */
   DAW_SCREEN_DEV_SPLIT = 128,  /* + an effect rack's DAW_RACK_SPLIT_MODE */
   /* + 0: an effect rack's modulators hear its own track; + 1 + i: track
@@ -693,6 +695,11 @@ typedef struct {
   DAW_PICKER pk;
   CTUI_POPMENU_ITEM pick_menu[DAW_UI_PICK_MAX];
   uint32_t focus_dev;
+  /* the device selected with none of its knobs focused (its title, its
+   * picture or its panel clicked, one folded; 0 none; a focused knob's
+   * is, without this), and its panel's column when last in view */
+  uint32_t dev_sel;
+  int dev_sel_col;
 
   /* the Arrangement (d3b): the view, the lanes shown, the cursor (the
    * insert marker on the selected track: what's under it is the clip
@@ -867,6 +874,9 @@ typedef struct {
     int on, moved, to, parent, row, alone;
   } tmove;
   uint32_t dev_drag;
+  /* the pointer of that drag, once it moved (dev_moved): the area's row,
+   * the screen's column */
+  int dev_moved, dev_row, dev_col;
   int br_typing; /* the browser's search taking the keys */
 
   /* the Mixer (d5a): shown in the Arrangement's place (Tab), its strips,

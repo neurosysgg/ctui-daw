@@ -471,6 +471,14 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     }
     if (hit.kind == DAW_UI_HIT_NONE || hit.kind == DAW_UI_HIT_PANEL) {
       s->focus = -1; /* off the knobs: none focused */
+      s->dev_sel = 0;
+    }
+    if (hit.panel >= 0 &&
+        (hit.kind == DAW_UI_HIT_PANEL || hit.kind == DAW_UI_HIT_TITLE ||
+         hit.kind == DAW_UI_HIT_GROUP || hit.kind == DAW_UI_HIT_PICTURE)) {
+      /* the device itself: what a load from the browser goes onto, what
+       * alt+<- -> moves */
+      daw_screen_select_device(s, s->lo.panel[hit.panel].dev);
     }
   }
   if (hit.kind == DAW_UI_HIT_TITLE || hit.kind == DAW_UI_HIT_GROUP) {
@@ -505,6 +513,9 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->click_ms = now;
     if (hit.kind == DAW_UI_HIT_TITLE) {
       s->dev_drag = d->id; /* dragged on: moved along its chain */
+      s->dev_moved = 0;
+      s->dev_row = r - s->area_row;
+      s->dev_col = col;
     }
     return 1;
   }
@@ -596,6 +607,7 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   case DAW_UI_HIT_CHAIN:
     daw_screen_show_chain(s, s->lo.panel[hit.panel].dev, hit.index);
     s->focus = -1;
+    s->dev_sel = 0;
     return 1;
   case DAW_UI_HIT_MUTE:
     daw_screen_mute(s, &s->lo.panel[hit.panel].dev->chains[hit.index]->mixer,
@@ -618,6 +630,7 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     DAW_DEVICE *rack = s->lo.panel[hit.panel].dev;
     daw_screen_show_chain(s, rack, (int)rack->n_chains + hit.index);
     s->focus = -1;
+    s->dev_sel = 0;
     return 1;
   }
   case DAW_UI_HIT_PAD: {
@@ -635,6 +648,7 @@ int daw_screen_on_mouse(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     s->pad_note = -1;
     daw_screen_show_chain(s, rack, k);
     s->focus = -1;
+    s->dev_sel = 0;
     if (hit.index <= 127) {
       daw_screen_preview(s, (uint8_t)hit.index);
     }

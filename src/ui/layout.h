@@ -51,6 +51,9 @@
  * its fold, its list's and its knobs' toggles a row each, its name upright
  * below them; a column after it before what's inside */
 #define DAW_UI_STRIP_W 2
+/* a device's handle, dragged to move it: this far along its title, past
+ * its switch (a folded one's and a rack's strip's at their foot) */
+#define DAW_UI_HANDLE_X 2
 enum {
   DAW_UI_STRIP_POWER,
   DAW_UI_STRIP_FOLD,
@@ -256,6 +259,14 @@ int daw_ui_rack_knobs(const DAW_DEVICE *rack);
 /* what's at the chain area's cell (row, col); the innermost panel; of the
  * handles sharing a track, the nearest */
 DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col);
+
+/* d's panel, -1 when it isn't laid out */
+int daw_ui_panel_of(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *d);
+/* c's device at index from dragged to column col: the index it'd take --
+ * the place of the device there, the nearest it can go to among its own
+ * kind; from: it stays --, and in *mark the column a line shows it at */
+size_t daw_ui_drop(const DAW_UI_LAYOUT *lo, const DAW_CHAIN *c, size_t from,
+                   int col, int *mark);
 
 /* a drum rack's pad on note: its chain's index, -1 none */
 int daw_ui_pad_chain(const DAW_DEVICE *rack, int note);

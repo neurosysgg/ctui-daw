@@ -1523,6 +1523,11 @@ static void test_moves(void) {
     DAW_TEST_ASSERT(daw_chain_add(c, ids[i]) != NULL, "%s added", ids[i]);
   }
   if (c->n_devices == 4) {
+    size_t lo, hi, lo2, hi2;
+    daw_edit_device_range(c, 3, &lo, &hi);
+    daw_edit_device_range(c, 1, &lo2, &hi2);
+    DAW_TEST_ASSERT(lo == 2 && hi == 3 && lo2 == 1 && hi2 == 1,
+                    "the effects' part, the instrument's own");
     daw_edit_begin(h, "d", 0);
     DAW_TEST_ASSERT(daw_edit_device_move(h, c, 3, 2) &&
                         !strcmp(c->devices[2]->type->id, "daw.delay"),

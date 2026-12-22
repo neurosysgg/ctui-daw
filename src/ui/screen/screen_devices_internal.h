@@ -51,7 +51,13 @@ void daw_screen_move_focus(SCREEN *s, int dir);
 void daw_screen_step_focus(SCREEN *s, int dir, int fine, int big);
 void daw_screen_begin_typing(SCREEN *s);
 void daw_screen_bypass(SCREEN *s, DAW_DEVICE *d);
+/* the focused knob's device (what takes s->focus as its slot) */
 DAW_DEVICE *daw_screen_focused(SCREEN *s);
+/* the device what acts on a whole one takes -- loads, moves, x, b --: the
+ * focused knob's, else the one clicked (dev_sel); NULL none */
+DAW_DEVICE *daw_screen_selected(SCREEN *s);
+/* d selected: a knob of its own focused stays, another's is let go */
+void daw_screen_select_device(SCREEN *s, const DAW_DEVICE *d);
 void daw_screen_remove_focused(SCREEN *s);
 void daw_screen_route_next(SCREEN *s, int tap);
 /* d's sidechain from track id (0 none), or the reason it can't (a loop)

@@ -164,6 +164,13 @@ void daw_screen_arm_selected(SCREEN *s);
 void daw_screen_begin_rename(SCREEN *s);
 void daw_screen_tracks_step(SCREEN *s, int dir);
 void daw_screen_device_step(SCREEN *s, int dir);
+/* the device dragged let go of where it was (Esc) */
+void daw_screen_device_drag_end(SCREEN *s);
+/* a device held at the devices' left or right end: they scroll */
+void daw_screen_device_drag_tick(SCREEN *s, long long now);
+/* where the device dragged would land: 0 where it is, else the line's
+ * column and its panel's rows (the layout's cells) */
+int daw_screen_device_drop(SCREEN *s, int *col, int *row, int *h);
 int daw_screen_device_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                            int col);
 int daw_screen_track_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r);

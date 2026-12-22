@@ -26,7 +26,7 @@ static DAW_DEVICE *device(SCREEN *s) {
 }
 
 DAW_DEVICE *daw_screen_params_target(SCREEN *s) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   if (d && d->type->plugin) {
     return d;
   }

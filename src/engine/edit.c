@@ -246,17 +246,30 @@ static int chain_part(const DAW_DEVICE *d) {
              : 2;
 }
 
+void daw_edit_device_range(const DAW_CHAIN *c, size_t at, size_t *lo,
+                           size_t *hi) {
+  *lo = *hi = at;
+  if (at >= c->n_devices) {
+    return;
+  }
+  const int part = chain_part(c->devices[at]);
+  while (*lo > 0 && chain_part(c->devices[*lo - 1]) == part) {
+    --*lo;
+  }
+  while (*hi + 1 < c->n_devices && chain_part(c->devices[*hi + 1]) == part) {
+    ++*hi;
+  }
+}
+
 int daw_edit_device_move(DAW_HISTORY *h, DAW_CHAIN *c, size_t from, size_t to) {
   if (from >= c->n_devices || to >= c->n_devices || from == to) {
     return 0;
   }
   DAW_DEVICE *d = c->devices[from];
-  const int part = chain_part(d);
-  const size_t lo = from < to ? from : to, hi = from < to ? to : from;
-  for (size_t i = lo; i <= hi; i++) {
-    if (chain_part(c->devices[i]) != part) {
-      return 0;
-    }
+  size_t lo, hi;
+  daw_edit_device_range(c, from, &lo, &hi);
+  if (to < lo || to > hi) {
+    return 0;
   }
   daw_edit_touch_array(h, &c->devices, &c->n_devices, NULL, sizeof *c->devices);
   if (from < to) {

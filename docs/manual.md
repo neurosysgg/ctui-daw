@@ -839,8 +839,21 @@ Typing searches names and vendors: every word has to match, and what matches is
 listed under its categories. Backspace takes a letter back, and Esc clears the
 search, then closes the picker. The menus' **Add** entries hold the same
 categories, built-ins only, plus an entry that opens the picker for the plugins. `b` or a click on the device's ● switches it on and off,
-and `x` removes it. `alt+←` `→` or dragging its title moves it along the chain,
-among its own kind. A device's panel is divided into sections by thin lines, each
+and `x` removes it.
+
+A click on a device's title, picture or panel selects it, with none of its knobs
+focused: its handle, the `⠿` by its name, lights up. A focused knob selects its
+device too. `b`, `x`, `g` and `w` act on the selected device, `a` adds after it, and
+a file from the browser goes onto it if it takes one.
+
+To rearrange devices, drag one by its `⠿` (or anywhere on its title). A line shows
+where it lands, the chain scrolls when you hold it at either end or turn the wheel,
+and Esc leaves it where it was. `alt+←` `→` move the selected device a place, as do
+**Move left** and **Move right** in its menu. A folded device's handle is at its foot, a
+rack's at the foot of its strip. A device moves inside its own chain, among its own
+kind: MIDI effects, then the instrument, then audio effects.
+
+A device's panel is divided into sections by thin lines, each
 named on the bottom edge. A double click on a title or a section folds it.
 
 ### Knobs
@@ -1233,16 +1246,18 @@ Space previews. Esc goes back to the devices.
 
 What Enter does depends on the file and what's selected:
 
-- **An audio file** goes into a focused Granular or Convolver; else on a selected
-  audio track as a clip; else on the picked pad; else into a sampler on a track of
-  its own.
-- **An SFZ** makes a track.
+- **An audio file** goes into the selected Granular or Convolver, in place of what it
+  had (a click on the device's picture selects it and opens the browser); else on a
+  selected audio track as a clip; else on the picked pad; else into the selected
+  Sampler; else into a Sampler on a track of its own.
+- **An SFZ** goes into the selected Sampler (not one on a drum rack's pad), else it
+  makes a track.
 - **A MIDI file** goes into the song at the cursor: one track's onto the selected
   MIDI track, more tracks as new ones, each with the Synth
   ([import.md](import.md#midi-files)). shift+Enter imports it as a project of its
   own instead, opened as a `.dawproject` is.
-- **A preset** goes on the focused device of its type, else it's added.
-- **A plugin** goes after the focused device, or an instrument on its own track.
+- **A preset** goes on the selected device of its type, else it's added.
+- **A plugin** goes after the selected device, or an instrument on its own track.
 - **A `.dawproject`, `.flp` or FL zip** is imported into a new folder under the
   projects folder and opened. With unsaved changes it asks once first.
 
@@ -1257,7 +1272,8 @@ results, `/` goes back to it, and Esc or `←` ends it.
 
 The Impulses place is `~/Documents/ctui-daw/Impulses`. Its `Factory/` folder is
 written at the first start, 17 generated responses, and `User/` is yours. Opening a
-file there makes a Convolver after the focused device.
+file there makes a Convolver after the selected device, or goes into it if it's a
+Convolver itself.
 
 ### Taking things from other projects
 
@@ -1268,7 +1284,7 @@ a track's devices or a rack's chains.
   clips, automation and takes, and a group with its tracks. It's one undo step. Sends
   follow returns by name. A sidechain whose source stayed behind is dropped, and you're
   told so.
-- Enter on a **device or rack** builds it after the one in focus.
+- Enter on a **device or rack** builds it after the one selected.
 
 From the command line: `ctui-daw take FOLDER FROM TRACK...`.
 

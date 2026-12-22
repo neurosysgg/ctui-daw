@@ -47,7 +47,7 @@ void daw_screen_load_track_preset_into(SCREEN *s, const char *path,
   }
   const int notes =
       t->kind == DAW_TRACK_MIDI && !daw_ui_has_instrument(&t->chain);
-  DAW_DEVICE *f = notes ? NULL : daw_screen_focused(s);
+  DAW_DEVICE *f = notes ? NULL : daw_screen_selected(s);
   size_t at = 0;
   int owner;
   DAW_CHAIN *c = f ? daw_project_find(s->p, f, &at, &owner) : NULL;
@@ -144,7 +144,7 @@ static void import_device(SCREEN *s, const char *dir, int track,
   char err[512], warn[2048], label[320];
   snprintf(label, sizeof label, "Load %.120s", name);
   daw_screen_edit(s, label);
-  DAW_DEVICE *f = daw_screen_focused(s), *d = NULL;
+  DAW_DEVICE *f = daw_screen_selected(s), *d = NULL;
   DAW_TRACK *tr = daw_screen_track(s);
   size_t at = 0;
   int owner, reused = 0;

@@ -81,6 +81,10 @@ int daw_edit_chain_added(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
 /* the rack's chain at index at taken out (the mappings onto what's in it
  * pruned); 0 if there's none */
 int daw_edit_chain_remove(DAW_HISTORY *h, DAW_DEVICE *rack, size_t at);
+/* where c's device at index at can move: *lo .. *hi, the indices of its own
+ * part of the chain around it */
+void daw_edit_device_range(const DAW_CHAIN *c, size_t at, size_t *lo,
+                           size_t *hi);
 /* c's device at index from moved to index to, inside its own part of the
  * chain (MIDI effects, the instrument, audio effects; the plan's order):
  * 1 moved, 0 not */

@@ -67,6 +67,7 @@ static void restored(SCREEN *s) {
   s->sel_id = s->p->n_tracks ? s->p->tracks[s->track]->id : 0;
   daw_screen_route(s);
   s->focus = -1;
+  s->dev_sel = 0;
   s->n_shown = 0;
   daw_screen_reinstall(s);
   daw_engine_loop(s->e, s->p->looping, s->p->loop[0], s->p->loop[1]);
@@ -234,6 +235,8 @@ int daw_screen_open_project(SCREEN *s, DAW_PROJECT *p, const char *title,
   s->n_shown = 0;
   s->focus = -1;
   s->focus_dev = 0;
+  s->dev_sel = 0;
+  s->dev_drag = 0;
   s->scroll = 0;
   s->track = 0;
   s->lane_take = -1;

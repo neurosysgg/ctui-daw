@@ -727,6 +727,46 @@ static void test_folding(void) {
   daw_project_free(p);
 }
 
+/* a device dragged along its chain: the place it'd take, the line there */
+static void test_drop(void) {
+  DAW_PROJECT *p = daw_project_new(48000);
+  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_MIDI, -1);
+  DAW_CHAIN *c = &t->chain;
+  daw_chain_add(c, "daw.arpeggiator");
+  daw_chain_add(c, "daw.synth");
+  daw_chain_add(c, "daw.eq3");
+  daw_chain_add(c, "daw.delay");
+  DAW_DEVICE *last = daw_chain_add(c, "daw.utility");
+  DAW_UI_LAYOUT lo;
+  daw_ui_layout(&lo, c, 3, NULL, NULL, 1, 0);
+  DAW_TEST_ASSERT(c->n_devices == 5 && daw_ui_panel_of(&lo, last) == 4 &&
+                      daw_ui_panel_of(&lo, NULL) == -1,
+                  "five devices, a panel each");
+  const DAW_UI_PANEL *eq = &lo.panel[2], *dl = &lo.panel[3], *ut = &lo.panel[4];
+  int mark = -1;
+  size_t to = daw_ui_drop(&lo, c, 2, dl->col + 3, &mark);
+  DAW_TEST_ASSERT(to == 3 && mark == dl->col + dl->w,
+                  "onto the next: its place, the line past it");
+  to = daw_ui_drop(&lo, c, 4, eq->col, &mark);
+  DAW_TEST_ASSERT(to == 2 && mark == eq->col - 1,
+                  "back onto the first effect: the line before it");
+  DAW_TEST_ASSERT(daw_ui_drop(&lo, c, 3, dl->col + 5, &mark) == 3,
+                  "over itself: it stays");
+  DAW_TEST_ASSERT(daw_ui_drop(&lo, c, 3, 0, &mark) == 2 && mark == eq->col - 1,
+                  "over the instrument: the first of its own kind");
+  DAW_TEST_ASSERT(daw_ui_drop(&lo, c, 2, lo.w + 50, &mark) == 4 &&
+                      mark == ut->col + ut->w,
+                  "past them all: the last");
+  DAW_TEST_ASSERT(daw_ui_drop(&lo, c, 0, lo.w, &mark) == 0 &&
+                      daw_ui_drop(&lo, c, 1, 0, &mark) == 1 &&
+                      daw_ui_drop(&lo, c, 9, 0, &mark) == 9,
+                  "the only one of its kind stays; none there: nothing");
+  DAW_UI_HIT h = daw_ui_hit(&lo, 0, eq->col + DAW_UI_HANDLE_X);
+  DAW_TEST_ASSERT(h.kind == DAW_UI_HIT_TITLE && h.panel == 2,
+                  "its handle: the title's hit, not its switch's");
+  daw_project_free(p);
+}
+
 /* d10d: an effect rack's split points are knobs only while it splits
  * into bands, one between each two */
 static int split_knobs(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *rack) {
@@ -4260,6 +4300,7 @@ int main(void) {
   test_layout();
   test_groups();
   test_folding();
+  test_drop();
   test_split_knobs();
   test_rack_mods();
   test_fm_view();

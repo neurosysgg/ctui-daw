@@ -41,6 +41,7 @@ void daw_screen_fold(SCREEN *s, DAW_DEVICE *d, int group) {
   }
   /* the focus on its first knob left, none folded away */
   s->focus = -1;
+  daw_screen_select_device(s, d); /* selected still, folded */
   s->focus_dev = d->folded ? 0 : d->id;
 }
 
@@ -52,6 +53,7 @@ void daw_screen_rack_view(SCREEN *s, DAW_DEVICE *rack, int knobs) {
     rack->show_list = daw_ui_rack_list(rack) ? -1 : 1;
   }
   s->focus = -1;
+  daw_screen_select_device(s, rack);
   s->focus_dev = knobs && rack->show_knobs > 0 ? rack->id : 0;
 }
 
@@ -300,6 +302,24 @@ void daw_screen_device_menu(SCREEN *s, DAW_DEVICE *dev, int row, int col) {
                                     .sub = s->menu_sub[6],
                                     .sub_count = sidechain_items(s, dev)};
     }
+    size_t at, lo, hi;
+    int owner;
+    const DAW_CHAIN *c = daw_project_find(s->p, dev, &at, &owner);
+    if (c) {
+      daw_edit_device_range(c, at, &lo, &hi);
+      if (at > lo) {
+        it[n++] = (CTUI_POPMENU_ITEM){.label = "Move left",
+                                      .keys = "alt+←",
+                                      .act = DAW_SCREEN_ACT_DEV,
+                                      .arg = DAW_SCREEN_DEV_LEFT};
+      }
+      if (at < hi) {
+        it[n++] = (CTUI_POPMENU_ITEM){.label = "Move right",
+                                      .keys = "alt+→",
+                                      .act = DAW_SCREEN_ACT_DEV,
+                                      .arg = DAW_SCREEN_DEV_RIGHT};
+      }
+    }
     it[n++] = (CTUI_POPMENU_ITEM){.label = "&Group into a rack",
                                   .keys = "g",
                                   .act = DAW_SCREEN_ACT_DEV,
@@ -388,7 +408,11 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
   if (dev && !daw_project_find(s->p, dev, &at, &owner)) {
     return; /* gone meanwhile */
   }
-  /* the device's first knob focused: what the keys' versions act on */
+  /* the device's first knob focused: what the keys' versions act on; one
+   * with none (folded) selected */
+  if (dev) {
+    daw_screen_select_device(s, dev);
+  }
   for (int i = 0; dev && i < s->lo.n_slots; i++) {
     if (s->lo.panel[s->lo.slot[i].panel].dev == dev) {
       s->focus = i;
@@ -411,6 +435,10 @@ void daw_screen_device_act(SCREEN *s, DAW_DEVICE *dev, int act) {
       daw_screen_done(s);
       daw_screen_reinstall(s);
     }
+    return;
+  case DAW_SCREEN_DEV_LEFT:
+  case DAW_SCREEN_DEV_RIGHT:
+    daw_screen_device_step(s, act == DAW_SCREEN_DEV_LEFT ? -1 : 1);
     return;
   case DAW_SCREEN_DEV_GROUP:
     daw_screen_group_focused(s);
@@ -508,7 +536,7 @@ static void device_to(SCREEN *s, DAW_DEVICE *d, DAW_CHAIN *c, size_t at,
 
 /* alt+<- ->: the focused device a place along its chain */
 void daw_screen_device_step(SCREEN *s, int dir) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   size_t at;
   int owner;
   DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
@@ -518,41 +546,97 @@ void daw_screen_device_step(SCREEN *s, int dir) {
   }
 }
 
-/* a device's title dragged: let go on another device of its chain, it
- * takes that place */
+int daw_screen_device_drop(SCREEN *s, int *col, int *row, int *h) {
+  DAW_DEVICE *d = s->dev_drag && s->dev_moved
+                      ? daw_project_device(s->p, s->dev_drag)
+                      : NULL;
+  size_t at;
+  int owner;
+  const DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
+  const int p = c ? daw_ui_panel_of(&s->lo, d) : -1;
+  if (p < 0 || s->dev_row < 0 || s->dev_row >= s->area_h) {
+    return 0;
+  }
+  *row = s->lo.panel[p].row;
+  *h = s->lo.panel[p].h;
+  return daw_ui_drop(&s->lo, c, at, s->dev_col - s->area_col + s->scroll,
+                     col) != at;
+}
+
+void daw_screen_device_drag_end(SCREEN *s) {
+  s->dev_drag = 0;
+  s->dev_moved = 0;
+  ctui_pointer_shape("default");
+}
+
+void daw_screen_device_drag_tick(SCREEN *s, long long now) {
+  if (!s->dev_drag || !s->dev_moved || s->dev_row < 0 ||
+      s->dev_row >= s->area_h) {
+    return;
+  }
+  const int dir = s->dev_col <= s->area_col + 1               ? -1
+                  : s->dev_col >= s->area_col + s->area_w - 2 ? 1
+                                                              : 0;
+  const int most = s->lo.w > s->area_w ? s->lo.w - s->area_w : 0;
+  const int to = s->scroll + dir * 2;
+  const int in = to < 0 ? 0 : to > most ? most : to;
+  if (dir && in != s->scroll) {
+    s->scroll = in;
+    s->moving_until = now + 100;
+  }
+}
+
+/* the pointer at (r, col); moved, its press is no click a second one doubles */
+static void dragged_to(SCREEN *s, int r, int col) {
+  if (r - s->area_row != s->dev_row || col != s->dev_col) {
+    s->dev_moved = 1;
+    s->click_ms = 0;
+  }
+  s->dev_row = r - s->area_row;
+  s->dev_col = col;
+}
+
+/* a device's handle (its title, a folded one) dragged: let go on another
+ * device of its chain, it takes that place; past its own kind, the last
+ * one there; off the devices, it stays. The wheel scrolls them meanwhile */
 int daw_screen_device_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
                            int col) {
+  if (m->action == CTUI_MOUSE_SCROLL_UP ||
+      m->action == CTUI_MOUSE_SCROLL_DOWN) {
+    s->scroll += m->action == CTUI_MOUSE_SCROLL_UP ? -4 : 4;
+    s->scroll = s->scroll < 0 ? 0 : s->scroll;
+    return 1;
+  }
+  if (m->action == CTUI_MOUSE_SCROLL) {
+    s->scroll += daw_screen_wheel_x(s, m, 4);
+    s->scroll = s->scroll < 0 ? 0 : s->scroll;
+    return 1;
+  }
   if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
+    dragged_to(s, r, col);
     ctui_pointer_shape("grabbing");
     return 1;
   }
   if (m->action != CTUI_MOUSE_RELEASE && m->button >= 0) {
     return 0;
   }
-  const uint32_t id = s->dev_drag;
-  s->dev_drag = 0;
-  ctui_pointer_shape("default");
-  DAW_DEVICE *d = daw_project_device(s->p, id);
-  const DAW_UI_HIT hit =
-      daw_ui_hit(&s->lo, r - s->area_row, col - s->area_col + s->scroll);
-  const DAW_DEVICE *on = hit.kind != DAW_UI_HIT_NONE && hit.panel >= 0
-                             ? s->lo.panel[hit.panel].dev
-                             : NULL;
-  size_t at, to;
-  int owner, owner2;
-  DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
-  if (c && on && on != d && !daw_screen_frozen(s, daw_screen_track(s))) {
-    if (daw_project_find(s->p, on, &to, &owner2) == c) {
-      device_to(s, d, c, at, to);
-    } else {
-      snprintf(s->msg, sizeof s->msg, "Devices move along their own chain.");
-    }
+  DAW_DEVICE *d = daw_project_device(s->p, s->dev_drag);
+  int mark, row, h;
+  size_t at;
+  int owner;
+  dragged_to(s, r, col);
+  if (d && daw_screen_device_drop(s, &mark, &row, &h) &&
+      !daw_screen_frozen(s, daw_screen_track(s))) {
+    DAW_CHAIN *c = daw_project_find(s->p, d, &at, &owner);
+    device_to(s, d, c, at,
+              daw_ui_drop(&s->lo, c, at, col - s->area_col + s->scroll, &mark));
   }
+  daw_screen_device_drag_end(s);
   return 1;
 }
 
 void daw_screen_remove_focused(SCREEN *s) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   size_t at;
   int owner;
   DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
@@ -593,12 +677,13 @@ void daw_screen_route_set(SCREEN *s, DAW_DEVICE *d, uint32_t id) {
  * then each track but its own, in order); with tap, the same source
  * post FX <-> post mixer */
 void daw_screen_route_next(SCREEN *s, int tap) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   uint32_t bus;
   DAW_ROUTE *r = d ? daw_ui_route(d, &bus) : NULL;
   if (!r) {
     snprintf(s->msg, sizeof s->msg, "%s",
-             d ? "This device has no sidechain." : "Focus a device's knob.");
+             d ? "This device has no sidechain."
+               : "Pick a device first (click it).");
     return;
   }
   char err[256] = "";
@@ -695,7 +780,7 @@ void daw_screen_picker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
 
 /* the focused device in a rack of its own (ctrl+G's): its macros then */
 void daw_screen_group_focused(SCREEN *s) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   size_t at;
   int owner;
   DAW_CHAIN *c = d ? daw_project_find(s->p, d, &at, &owner) : NULL;
@@ -706,7 +791,7 @@ void daw_screen_group_focused(SCREEN *s) {
   daw_screen_done(s);
   if (!r) {
     snprintf(s->msg, sizeof s->msg, "%s",
-             d ? "Out of memory." : "Focus a device's knob.");
+             d ? "Out of memory." : "Pick a device first (click it).");
     return;
   }
   s->focus_dev = d->id; /* its knob still: what 1-8 puts on a macro */
@@ -820,10 +905,10 @@ void daw_screen_range_set(SCREEN *s, const char *text) {
 }
 
 void daw_screen_begin_preset(SCREEN *s) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   if (!d) {
     snprintf(s->msg, sizeof s->msg,
-             "Focus a device's knob (a rack's own: the whole rack).");
+             "Pick a device first (click it; a rack: the whole rack).");
     return;
   }
   snprintf(s->text_in, sizeof s->text_in, "%s", d->type->name);
@@ -832,7 +917,7 @@ void daw_screen_begin_preset(SCREEN *s) {
 }
 
 void daw_screen_save_preset(SCREEN *s, const char *name) {
-  DAW_DEVICE *d = daw_screen_focused(s);
+  DAW_DEVICE *d = daw_screen_selected(s);
   char dir[2048], path[4096], err[512];
   if (!d) {
     return;

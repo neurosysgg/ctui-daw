@@ -2,6 +2,37 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 161: a device selected; the handle; a response changed in place (2026-12-22)
+
+From the user: changing a Convolver's impulse response made a second
+Convolver, and devices should be easy to rearrange.
+
+- The cause: a load goes onto the focused device, and only a knob could be
+  focused. A click on the Convolver's picture opened the browser without
+  focusing anything, so the response went to "none focused": a new one
+  after whatever knob was. The Granular's picture had it too.
+- A device can be selected with none of its knobs focused (`dev_sel`,
+  cleared when a knob's focused or the device leaves the layout): a click
+  on its title, picture, a group's name or its panel, a fold.
+  `daw_screen_selected()` is what acts on a whole device (loads, a, b, x,
+  g, w, k, alt+<- ->); `daw_screen_focused()` stays the knob's, since the
+  macros, MIDI learn and ranges index `slot[s->focus]` right after it. A
+  folded device and a rack with its knobs hidden could not be moved by the
+  keys before: they have no knob.
+- A selected Sampler takes the next sample or SFZ (one on a drum rack's pad
+  still by its pad). One just made by a load isn't selected, so loading
+  several in a row makes a track each, as before.
+- Moving was there (alt+<- ->, the title dragged) but nothing showed it: a
+  handle now (`⠿`, lit while selected; a folded one's and a rack's strip's
+  at their foot), a line where it would land (`daw_ui_drop`, clamped to its
+  own kind), scrolling at the ends and by the wheel, Esc, Move left / right
+  in its menu. A drag no longer counts as the first click of a double one
+  (grabbing it again at once folded it).
+- The title gave the handle a column: the switch's hit is the corner and
+  the switch, the name starts one further on.
+- tools/screens.py: irswap (two Convolvers on the build before, one now),
+  fxmove, sampswap; the other cases the same bar the handle.
+
 ## Session 160: undo is ctui's (2026-12-16)
 
 From ctui-ide, which wants the same undo for its text buffer.

@@ -51,6 +51,14 @@ bits); the whole sample's view shows no fades or markers.
   still on the timer
 - [ ] screens.py: a --udsp flag (MAKEFLAGS meanwhile)
 
+## Left by session 161 (devices selected and moved)
+
+- [ ] by hand: the handle dragged in kitty and in a window (the look's
+  pixels; the scroll at the ends of a long chain)
+- [ ] a device dragged into or out of a rack, or onto another track: it
+  moves inside its own chain only (its mappings, sidechains and automation
+  would have to come along)
+
 ## Settings and the start screen: built (notes/settings.md; HISTORY.md "Session 157", "Session 158")
 
 st1-st5: config.json written in place, File > Settings... (ctrl+,); the

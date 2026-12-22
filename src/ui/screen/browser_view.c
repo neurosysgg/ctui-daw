@@ -184,7 +184,7 @@ void daw_screen_load_preset(SCREEN *s, const char *path) {
   if (dot && dot != name) {
     *dot = '\0';
   }
-  DAW_DEVICE *f = daw_screen_focused(s), *d = NULL;
+  DAW_DEVICE *f = daw_screen_selected(s), *d = NULL;
   DAW_TRACK *tr = daw_screen_track(s);
   size_t at = 0;
   int owner;
@@ -285,27 +285,31 @@ static void map_run(DAW_JOB *j) {
   }
 }
 
-/* the file's envelope (SFZ's ampeg_*) onto the samplers playing k, on
- * the knobs not moved from their defaults meanwhile */
-static void envelope_onto(DAW_CHAIN *c, const DAW_KEYMAP *k) {
+/* the file's envelope (SFZ's ampeg_*) onto the sampler d, on the knobs
+ * not moved from their defaults */
+static void envelope_onto_one(DAW_DEVICE *d, const DAW_KEYMAP *k) {
   static const char *const KNOB[] = {"attack", "decay", "sustain", "release"};
   const float v[] = {k->attack * 1000.0f, k->decay * 1000.0f, k->sustain,
                      k->release * 1000.0f};
   const float asked[] = {k->attack, k->decay, k->sustain, k->release};
+  for (int e = 0; e < 4; e++) {
+    const int at = daw_param_index(d->type, KNOB[e]);
+    if (asked[e] >= 0.0f && at >= 0 &&
+        d->params[at] == d->type->params[at].def) {
+      d->params[at] = daw_param_clamp(&d->type->params[at], v[e]);
+    }
+  }
+}
+
+/* ... onto the samplers playing k */
+static void envelope_onto(DAW_CHAIN *c, const DAW_KEYMAP *k) {
   for (size_t i = 0; i < c->n_devices; i++) {
     DAW_DEVICE *d = c->devices[i];
     for (size_t r = 0; r < daw_rack_inner_n(d); r++) {
       envelope_onto(daw_rack_inner(d, r), k);
     }
-    if (d->data != k || d->type != &daw_sampler_type) {
-      continue;
-    }
-    for (int e = 0; e < 4; e++) {
-      const int at = daw_param_index(d->type, KNOB[e]);
-      if (asked[e] >= 0.0f && at >= 0 &&
-          d->params[at] == d->type->params[at].def) {
-        d->params[at] = daw_param_clamp(&d->type->params[at], v[e]);
-      }
+    if (d->data == k && d->type == &daw_sampler_type) {
+      envelope_onto_one(d, k);
     }
   }
 }
@@ -677,7 +681,7 @@ static void load_plugin(SCREEN *s, const char *cid, const char *name) {
   char label[320];
   snprintf(label, sizeof label, "Add %s", name);
   daw_screen_edit(s, label);
-  DAW_DEVICE *f = daw_screen_focused(s), *d = NULL;
+  DAW_DEVICE *f = daw_screen_selected(s), *d = NULL;
   DAW_TRACK *tr = daw_screen_track(s);
   DAW_TRACK *nt = NULL;
   size_t at = 0;
@@ -768,7 +772,7 @@ void daw_screen_plugins(SCREEN *s) {
  * (an undo step), or -- a file under the Impulses folder -- a new one
  * after the focused device, else at the track's end; 0 if it's neither */
 static int load_impulse(SCREEN *s, const char *path) {
-  DAW_DEVICE *f = daw_screen_focused(s);
+  DAW_DEVICE *f = daw_screen_selected(s);
   const int onto = f && f->type == &daw_convolver_type;
   char dir[4096];
   const size_t dl = daw_impulses_dir(dir, sizeof dir) ? strlen(dir) : 0;
@@ -820,7 +824,7 @@ static int load_impulse(SCREEN *s, const char *path) {
 /* an audio file onto the focused Granular, in its place (an undo step);
  * 0 with none focused */
 static int load_grains(SCREEN *s, const char *path) {
-  DAW_DEVICE *f = daw_screen_focused(s);
+  DAW_DEVICE *f = daw_screen_selected(s);
   if (!f || f->type != &daw_granular_type) {
     return 0;
   }
@@ -838,6 +842,42 @@ static int load_grains(SCREEN *s, const char *path) {
   snprintf(s->msg, sizeof s->msg, "%s on the Granular",
            daw_screen_base_name(path));
   return 1;
+}
+
+/* an audio file or an SFZ onto the selected Sampler, in its place (an undo
+ * step; its knobs as they were turned); 0 with none selected, or in a drum
+ * rack (its pads take samples: load_pad) */
+static int load_sampler(SCREEN *s, const char *path, int kind) {
+  DAW_DEVICE *f = daw_screen_selected(s);
+  if (!f || f->type != &daw_sampler_type || drum_rack(s)) {
+    return 0;
+  }
+  DAW_KEYMAP *k = map_of(s, path, kind);
+  if (!k) {
+    return 1;
+  }
+  char label[320];
+  snprintf(label, sizeof label, "Load %s", k->name);
+  daw_screen_edit(s, label);
+  daw_edit_touch(s->h, &f->data, sizeof f->data);
+  f->data = k;
+  if (!k->loading) { /* else once it's read (map_apply) */
+    daw_edit_touch_params(s->h, f);
+    envelope_onto_one(f, k);
+  }
+  daw_screen_done(s);
+  daw_screen_reinstall(s);
+  snprintf(s->msg, sizeof s->msg, "%s on the Sampler%s", k->name,
+           k->loading ? ", loading" : "");
+  return 1;
+}
+
+/* a Sampler made on a track of its own: not selected, so the next file
+ * makes another (a click on it, and the next goes onto it) */
+static void took_sampler(SCREEN *s, DAW_TRACK *t) {
+  s->focus = -1;
+  s->dev_sel = 0;
+  daw_screen_took(s, t);
 }
 
 /* a MIDI file into the song at the cursor (m6: ui/midifile.h) */
@@ -953,13 +993,16 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return;
   }
   if (len > 4 && !strcasecmp(path + len - 4, ".sfz")) {
+    if (load_sampler(s, path, MAP_SFZ)) {
+      return;
+    }
     DAW_KEYMAP *k = map_of(s, path, MAP_SFZ);
     daw_screen_edit(s, "Load an SFZ");
     int reused = 0;
     DAW_TRACK *t = k ? daw_screen_add_track(s, k->name, &reused) : NULL;
     if (t && daw_sampler_add(&t->chain, k) && loaded(s, t, reused)) {
       daw_screen_done(s);
-      daw_screen_took(s, t);
+      took_sampler(s, t);
       if (k->loading) {
         snprintf(s->msg, sizeof s->msg, "%s: loading", k->name);
       } else {
@@ -972,7 +1015,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
     return;
   }
   if (load_grains(s, path) || load_impulse(s, path) || load_clip(s, path) ||
-      load_pad(s, path)) {
+      load_pad(s, path) || load_sampler(s, path, MAP_SINGLE)) {
     return;
   }
   DAW_KEYMAP *k = map_of(s, path, MAP_SINGLE);
@@ -981,7 +1024,7 @@ void daw_screen_load_path(SCREEN *s, const char *path, int folder) {
   DAW_TRACK *t = k ? daw_screen_add_track(s, k->name, &reused) : NULL;
   if (t && daw_sampler_add(&t->chain, k) && loaded(s, t, reused)) {
     daw_screen_done(s);
-    daw_screen_took(s, t);
+    took_sampler(s, t);
     if (k->loading) {
       snprintf(s->msg, sizeof s->msg, "%s: loading", k->name);
     } else {

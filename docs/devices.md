@@ -33,7 +33,8 @@ any block size, on every build.
 
 An instrument takes notes and writes audio. Add one from `[+]` on an empty
 track, or `a`. **Sampler** isn't in that list: it comes from the browser, by
-loading a sample, an SFZ or a folder.
+loading a sample, an SFZ or a folder. Select a Sampler and the next sample or SFZ
+replaces its own.
 
 ### daw.synth: Synth
 
@@ -240,7 +241,7 @@ grains read is the formants) or by a division of the tempo. Pitch, pan and level
 can be sprayed. A grain's level follows its overlap, so density moves the
 texture and not the loudness. A filter and amp envelope follow; a second
 envelope and two LFOs reach the sound through an eight-row matrix. To give it a
-sample, focus it and press Enter on a file in the browser. A note's own expressions (MPE, saved with its clip) reach only its voice: its
+sample, select it (a click) and press Enter on a file in the browser. A note's own expressions (MPE, saved with its clip) reach only its voice: its
 pitch curve bends it, its pressure raises its level up to 6 dB and its timbre raises
 the filter's cutoff up to two octaves.
 
@@ -1041,7 +1042,7 @@ four channels as true stereo (LL, LR, RL, RR). Start, end, stretch, pitch, attac
 decay, fade out, reverse, feedback and tone shape the response, and changing them
 makes it again when a drag ends. Its loudness is normalised whatever the file's.
 Predelay, width, low and high cut, gain and dry / wet are live. Load a response
-from the browser onto a focused Convolver; `ctui-daw impulses` writes a factory
+from the browser onto a selected Convolver (a click on its picture opens it); `ctui-daw impulses` writes a factory
 set (see [config.md](config.md)).
 
 <!-- params daw.convolver -->

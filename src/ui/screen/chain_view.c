@@ -242,6 +242,17 @@ static int etched(SCREEN *s, const DAW_UI_PANEL *p) {
   return 1;
 }
 
+/* what d is dragged by, at (r, col): lit while it's selected, none on a
+ * frozen track */
+static void handle(SCREEN *s, CTUI_COMPOSITOR *c, int r, int col,
+                   const DAW_DEVICE *d) {
+  const DAW_TRACK *t = daw_screen_track(s);
+  if (!t || !t->frozen) {
+    area_put(s, c, r, col, "⠿",
+             d == daw_screen_selected(s) ? &s->accent : &s->dim);
+  }
+}
+
 /* a rack's strip (layout.h's DAW_UI_STRIP_*: the bracket, its switch,
  * fold, list and knobs toggles, its name upright) and its closing bracket */
 static void strip(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
@@ -272,6 +283,18 @@ static void strip(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *p) {
     str += ctui_utf8_decode(str, &cp);
     g[ctui_utf8_encode(cp, g)] = '\0';
     area_put(s, c, r, x, g, off ? &s->dim : &s->text);
+  }
+  handle(s, c, r1, x, p->dev);
+}
+
+/* where the device dragged would land: a line down the gap there */
+static void drop_mark(SCREEN *s, CTUI_COMPOSITOR *c) {
+  int col, row, h;
+  if (!daw_screen_device_drop(s, &col, &row, &h)) {
+    return;
+  }
+  for (int r = row; r < row + h; r++) {
+    area_put(s, c, r, col, "┃", &s->accent);
   }
 }
 
@@ -333,7 +356,13 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
   if (p->folded) { /* its name upright (d10a) */
     upright(s, c, r0 + 1, r1 - 1, c0 + 1, dn,
             dev_off(s, p->dev) ? &s->dim : &s->text);
+    handle(s, c, r1, c0 + 1, p->dev);
     return;
+  }
+  /* a rack's is on its strip: its own part's title starts after the corner */
+  const int name_x = c0 + DAW_UI_HANDLE_X + (rack ? 0 : 1);
+  if (!rack) {
+    handle(s, c, r0, c0 + DAW_UI_HANDLE_X, p->dev);
   }
   const DAW_ROUTE *r = daw_ui_route(p->dev, NULL);
   const DAW_TRACK *from = r ? daw_ui_track_by_id(s->p, r->track) : NULL;
@@ -342,7 +371,7 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
     char src[300];
     snprintf(src, sizeof src, "← %s%s", from->name,
              r->tap == DAW_TAP_POST_MIXER ? " (mixer)" : "");
-    if (ctui_utf8_width(dn) + ctui_utf8_width(src) + 3 <= p->w - 3) {
+    if (ctui_utf8_width(dn) + ctui_utf8_width(src) + 3 <= c1 - name_x) {
       snprintf(name, sizeof name, " %s %s ", dn, src);
     } else { /* too narrow: its source on the bottom edge */
       char edge[304];
@@ -366,9 +395,14 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
     area_text(s, c, r1, c0 + 1, edge, p->w - 2,
               dev_off(s, p->dev) || !p->dev->port ? &s->dim : &s->text, 0);
   }
-  area_text(s, c, r0, c0 + 2, name, p->w - 3,
+  area_text(s, c, r0, name_x, name, c1 - name_x,
             dev_off(s, p->dev) ? &s->dim : &s->text, 0);
   const int name_w = ctui_utf8_width(name);
+  for (int g = 1; !drawn && g < p->n_groups; g++) { /* a join at its end */
+    if (p->groups[g].col - DAW_UI_GROUP_GAP == name_x + name_w - 1) {
+      area_put(s, c, r0, name_x + name_w - 1, "┬", f);
+    }
+  }
   /* a plugin's latency, or that it crashed, at the top edge's end */
   if (p->dev->type->plugin) {
     char st[96];
@@ -396,7 +430,7 @@ static void frame(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_UI_PANEL *panel) {
     char st[32];
     daw_screen_ms_text(s, lat, st, sizeof st);
     const int w = ctui_utf8_width(st);
-    if (lat && c0 + 2 + name_w <= c1 - w) { /* beside the name */
+    if (lat && name_x + name_w <= c1 - w) { /* beside the name */
       area_text(s, c, r0, c1 - w, st, w, &s->dim, 0);
     } else if (lat && !p->n_groups && w <= p->w - 2) { /* or under it */
       area_text(s, c, r1, c1 - w, st, w, &s->dim, 0);
@@ -749,7 +783,7 @@ static void chain_map(SCREEN *s, uint32_t *m, int mw, int mh) {
   daw_ui_pal((const unsigned char[3]){0x80, 0x88, 0x98}, MIXER);
   unsigned char base[3];
   memcpy(base, daw_screen_track_rgb(s, s->track), 3);
-  DAW_DEVICE *focus = daw_screen_focused(s);
+  DAW_DEVICE *focus = daw_screen_selected(s);
   for (int i = 0; i < s->lo.n_panels; i++) {
     const DAW_UI_PANEL *p = &s->lo.panel[i];
     unsigned char col[3], face[3], knob[3];
@@ -831,6 +865,7 @@ void daw_screen_chain_view(SCREEN *s, CTUI_COMPOSITOR *c) {
     const int r = s->lo.h > 2 ? s->lo.h / 2 : 1;
     area_text(s, c, r, s->lo.plus_col, "[+]", DAW_UI_PLUS_W, &s->dim, 0);
   }
+  drop_mark(s, c);
   daw_screen_chain_glide_end(s);
   daw_screen_chain_glide_layer(
       s, c, s->area_h > 1 && s->lo.w > s->area_w ? s->area_h - 1 : s->area_h);
@@ -956,6 +991,15 @@ void daw_screen_move_focus(SCREEN *s, int dir) {
   }
   s->typing = 0;
   s->gesture++;
+  if (s->focus < 0 && s->dev_sel && dir > 0) { /* the selected one's first */
+    const DAW_DEVICE *d = daw_screen_selected(s);
+    for (int i = 0; d && i < n; i++) {
+      if (s->lo.panel[s->lo.slot[i].panel].dev == d) {
+        s->focus = i;
+        return;
+      }
+    }
+  }
   s->focus = s->focus < 0 ? (dir > 0 ? 0 : n - 1) : (s->focus + dir + n) % n;
 }
 
@@ -1009,6 +1053,23 @@ DAW_DEVICE *daw_screen_focused(SCREEN *s) {
     daw_screen_slot_info(s, s->focus, &d);
   }
   return d;
+}
+
+DAW_DEVICE *daw_screen_selected(SCREEN *s) {
+  if (s->focus >= 0) {
+    return daw_screen_focused(s);
+  }
+  return s->dev_sel ? daw_project_device(s->p, s->dev_sel) : NULL;
+}
+
+void daw_screen_select_device(SCREEN *s, const DAW_DEVICE *d) {
+  if (d && daw_screen_focused(s) == d) {
+    return;
+  }
+  s->focus = -1;
+  s->dev_sel = d ? d->id : 0;
+  const int p = daw_ui_panel_of(&s->lo, d);
+  s->dev_sel_col = p >= 0 ? s->lo.panel[p].col : -1; /* seen where it is */
 }
 
 int daw_screen_default_name(const DAW_TRACK *t) {
@@ -1105,7 +1166,7 @@ void daw_screen_pick_add(SCREEN *s, size_t k) {
   if (k < s->pk.n) {
     const DAW_PICK_ENTRY *e = &s->pk.e[k];
     daw_screen_add_device(s, e->type, e->instrument,
-                          after ? after : daw_screen_focused(s));
+                          after ? after : daw_screen_selected(s));
   }
 }
 

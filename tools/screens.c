@@ -236,6 +236,12 @@
  *            picture clicked, the browser at ~/Documents/ctui-daw/
  *            Impulses (written at start), Halls' Large Hall TS loaded
  *            onto it, undone
+ *   sampswap the starter project: a sample on a Sampler, its title clicked,
+ *            the next sample loaded onto it, undone
+ *   irswap   the fixture's Convolver: a response loaded, another device
+ * focused, the picture clicked again and the next response loaded in its place
+ *   fxmove   the fixture's devices moved: alt+<-, a handle dragged, let
+ *            go by Esc, a folded one by the keys
  *   granular  the starter project: a Granular on a new track, a sample
  *            from the browser onto it, its waveform on the panel
  *   wheel    the fixture's devices: the wheel over the pan knob (not
@@ -296,6 +302,7 @@
 #define ALT_F9 "\x1b[20;3~"
 #define CTRL_SHIFT_E "\x1b[101:69;6u"
 #define ALT_RIGHT "\x1b[1;3C"
+#define ALT_LEFT "\x1b[1;3D"
 #define ALT_DOWN "\x1b[1;3B"
 #define CTRL_ALT_T "\x1b[116;7u"
 #define ALT_UP "\x1b[1;3A"
@@ -783,6 +790,51 @@ static const CTUI_HARNESS_STEP convolver_steps[] = {
     /* undone: no response again */
     K(CTUI_HK_ESC), K("\x1a"), D, BYE};
 
+/* a Convolver's response changed: Large Hall loaded onto it; a knob of the
+ * instrument focused, then its picture clicked and the next one loaded --
+ * onto it, not a second Convolver */
+static const CTUI_HARNESS_STEP irswap_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"),
+    Q,
+    K(F6),
+    K("M"),
+    K("a"),
+    K("convolver"),
+    K(CTUI_HK_ENTER),
+    Q,
+    CLICK(0, 23, 27),
+    Q,
+    K(CTUI_HK_ENTER),
+    K(CTUI_HK_DOWN CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    Q,
+    K(CTUI_HK_DOWN CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    D,
+    CLICK(0, 41, 32),
+    D,
+    CLICK(0, 58, 27),
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    D,
+    BYE};
+
+/* devices moved along their chain: alt+<-, a handle dragged (the line where
+ * it'd land), Esc while dragging, one folded moved by the keys */
+static const CTUI_HARNESS_STEP fxmove_steps[] = {
+    CTUI_HS_UNTIL("fixture.utrk"), Q, K(F6), K("M"), K("a"), K("filter"),
+    K(CTUI_HK_ENTER), Q, K("a"), K("gate"), K(CTUI_HK_ENTER), D,
+    /* the Gate before the Filter; no further: the instrument's there */
+    K(ALT_LEFT), D, K(ALT_LEFT), D,
+    /* its handle dragged over the Filter (the line past it), Esc: it stays;
+     * again, let go there; undone */
+    K("\x1b[<0;24;24M"), K("\x1b[<32;88;28M"), D, K(CTUI_HK_ESC),
+    K("\x1b[<0;88;28m"), D, DRAG(24, 24, 88, 28), D, K("\x1a"), D,
+    /* dragged over the instrument: it stays first of the effects */
+    K("\x1b[<0;86;24M"), K("\x1b[<32;8;28M"), D, K("\x1b[<0;8;28m"), D,
+    /* the first folded (a double click on its title), moved by the keys */
+    CLICK(0, 28, 24), CLICK(0, 28, 24), D, K(ALT_RIGHT), D, BYE};
+
 /* daw.granular (searched among the instruments) on a new track, no sample yet;
  * the browser: Music, the sample onto it, its waveform on the panel */
 static const CTUI_HARNESS_STEP granular_steps[] = {
@@ -939,6 +991,31 @@ static const CTUI_HARNESS_STEP browser_steps[] = {
     K(CTUI_HK_ENTER), CTUI_HS_UNTIL("rooted"), D,
     /* back to the Arrangement; undone: the track empty again */
     K(CTUI_HK_ESC), K("\x1a"), D, BYE};
+
+/* a sample on a Sampler of its own; its title clicked, the next one goes
+ * onto it; undone: the first again */
+static const CTUI_HARNESS_STEP sampswap_steps[] = {
+    CTUI_HS_UNTIL("Layers"),
+    Q,
+    K(CTRL_SHIFT_T),
+    K("\x02"),
+    CTUI_HS_UNTIL("Music"),
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("hit.wav"),
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("rooted"),
+    D,
+    CLICK(0, 45, 24),
+    K(CTUI_HK_DOWN),
+    K(CTUI_HK_ENTER),
+    CTUI_HS_UNTIL("on the Sampler"),
+    Q,
+    D,
+    K("\x1a"),
+    D,
+    BYE};
 
 static const CTUI_HARNESS_STEP audio_steps[] = {
     CTUI_HS_UNTIL("Layers"), Q,
@@ -1824,6 +1901,9 @@ static const struct {
              {"settings", settings_steps, 1, 41, 200},
              {"keys", keys_steps, 1, 41, 200},
              {"convolver", convolver_steps, 1, 41, 200},
+             {"sampswap", sampswap_steps, 0, 41, 200},
+             {"irswap", irswap_steps, 1, 41, 200},
+             {"fxmove", fxmove_steps, 1, 41, 200},
              {"granular", granular_steps, 0, 41, 200},
              {"midirack", midirack_steps, 1, 41, 200},
              {"rackmod", rackmod_steps, 1, 41, 200},

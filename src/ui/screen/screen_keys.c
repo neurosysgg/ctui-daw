@@ -209,7 +209,8 @@ static int command(SCREEN *s, int act) {
     return daw_screen_quit(s);
   case DAW_ACT_PANE:
     s->pane = s->pane == PANE_ARRANGE ? PANE_DEVICES : PANE_ARRANGE;
-    if (s->pane == PANE_DEVICES && s->focus < 0 && s->detail != DETAIL_CLIP) {
+    if (s->pane == PANE_DEVICES && s->focus < 0 && !s->dev_sel &&
+        s->detail != DETAIL_CLIP) {
       daw_screen_move_focus(s, 1);
     }
     return 1;
@@ -303,6 +304,10 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   if (k->type == CTUI_KEY_ESC && daw_loader_has(s->loader, IMPORT_KEY)) {
     daw_loader_cancel(s->loader, IMPORT_KEY); /* u1f */
     snprintf(s->msg, sizeof s->msg, "Import stopped.");
+    return 1;
+  }
+  if (s->dev_drag && k->type == CTUI_KEY_ESC) {
+    daw_screen_device_drag_end(s);
     return 1;
   }
   if (s->help) {
@@ -509,7 +514,8 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
       s->learning = 0;
       return 1;
     }
-    s->focus = -1;          /* the knob let go */
+    s->focus = -1; /* the knob let go */
+    s->dev_sel = 0;
     s->pane = PANE_ARRANGE; /* back to the Arrangement */
     return 1;
   case CTUI_KEY_CHAR:
@@ -554,12 +560,8 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
   }
   switch (k->ch) {
   case 'b':
-    if (s->focus >= 0) {
-      DAW_DEVICE *d;
-      daw_screen_slot_info(s, s->focus, &d);
-      if (d) {
-        daw_screen_bypass(s, d);
-      }
+    if (daw_screen_selected(s)) {
+      daw_screen_bypass(s, daw_screen_selected(s));
     }
     return 1;
   case 'a':
@@ -575,21 +577,19 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_remove_focused(s);
     return 1;
   case 'k':
-  case 'K':
-    if (s->focus >= 0) {
-      DAW_DEVICE *d;
-      daw_screen_slot_info(s, s->focus, &d);
-      if (d && d->type->takes_audio && k->ch == 'K') {
-        daw_screen_open_audio_from(s, d); /* m4c's Audio From */
-        return 1;
-      }
-      if (d && d->type->sends_midi) {
-        daw_screen_open_ports(s, d); /* a MIDI Out's port (m4a) */
-        return 1;
-      }
+  case 'K': {
+    DAW_DEVICE *d = daw_screen_selected(s);
+    if (d && d->type->takes_audio && k->ch == 'K') {
+      daw_screen_open_audio_from(s, d); /* m4c's Audio From */
+      return 1;
+    }
+    if (d && d->type->sends_midi) {
+      daw_screen_open_ports(s, d); /* a MIDI Out's port (m4a) */
+      return 1;
     }
     daw_screen_route_next(s, k->ch == 'K');
     return 1;
+  }
   case 'g':
     daw_screen_group_focused(s);
     return 1;
@@ -603,10 +603,12 @@ int daw_screen_on_key(CTUI_WIDGET *self, CTUI_EVENT *ev) {
     daw_screen_begin_preset(s);
     return 1;
   case 'e': /* a plugin's own editor, FM's view, else an LFO's */
-    if (daw_screen_focused(s) && daw_screen_focused(s)->type->plugin) {
-      daw_screen_plugin_editor(s, daw_screen_focused(s));
+    if (daw_screen_selected(s) && daw_screen_selected(s)->type->plugin) {
+      daw_screen_plugin_editor(s, daw_screen_selected(s));
     } else if (daw_ui_fm_is(daw_screen_focused(s))) {
       daw_screen_fm_open_focused(s);
+    } else if (daw_ui_fm_is(daw_screen_selected(s))) {
+      daw_screen_fm_open(s, daw_screen_selected(s), -1, 0);
     } else {
       daw_screen_lfo_open_focused(s);
     }

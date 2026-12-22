@@ -5,15 +5,22 @@ comes back compared.
   winbits.py kit [PACKAGE.tar.gz...]
         build the kit (build/winbits/kit/, winbits-kit.zip): libm_bits.exe
         (tools/libm_bits.c: UCRT's libm, this machine's hashes in it),
-        ctui-daw.exe (make WIN=1) and the projects' packages with this
-        machine's renders' hashes, run.bat to run it all. Without packages:
-        DEFAULT_PACKAGES from ~/Music/ctui-daw
+        ctui-daw.exe (make WIN=1, vulkan-1.dll loaded at its first call: a
+        machine with no Vulkan hasn't got it, and it wouldn't start) and the
+        projects' packages with this machine's renders' hashes, run.bat to
+        run it all. Without packages: DEFAULT_PACKAGES from
+        ~/Music/ctui-daw, and tools/genproj.c's songs (our own synths,
+        which the user's projects leave to plugins)
   winbits.py wine
         the kit's programs under wine (our own prefix): libm_bits.exe, and
         each package unpacked, rendered and hashed as run.ps1 does
   winbits.py compare A B
         two libm_bits OUT files: per function, how many results differ and
         by how many ulps (the kit's reference is build/winbits/linux.bin)
+  winbits.py renders DIR
+        the renders brought back (work\\*.wav) against this machine's: how
+        many samples differ, the largest difference and the difference's
+        level under the song's
 
 The renders play without plugins on both sides (Windows hosts none yet):
 here VST3_PATH and the wine bridge are turned off and the scan's cache is
@@ -21,8 +28,11 @@ an empty one. A render's hash is SHA-256 over its data chunk: the float
 WAV's PEAK chunk holds the time it was written.
 """
 
+import array
 import collections
+import concurrent.futures
 import hashlib
+import math
 import os
 import pathlib
 import shutil
@@ -36,24 +46,30 @@ SRC = ROOT / "tools" / "libm_bits.c"
 OUT = ROOT / "build" / "winbits"
 FLAGS = ["-O2", "-fno-builtin", "-ffp-contract=off", "-std=c11", "-Wall"]
 WINEPREFIX = pathlib.Path.home() / ".cache" / "ctui-daw" / "winhost"
+VULKAN_DEF = next(
+    (WINEPREFIX.parent / "mingw" / "src").glob("Vulkan-Loader-*/loader/vulkan-1.def"),
+    None,
+)
 PROJECTS = pathlib.Path.home() / "Music" / "ctui-daw"
 # small ones, four with FLAC samples
 DEFAULT_PACKAGES = [
     "alien house.tar.gz",
     "178 mcdonalds DnB.tar.gz",
     "physically modelled riddim.tar.gz",
-    "gigi_style_135.tar.gz",
     "20260623 sound design.tar.gz",
     "future bass 140 ID.tar.gz",
     "neuro.SYS - BASSTI BATTLE SEISMIC CHARGE.tar.gz",
 ]
+
+JOBS = 4  # renders side by side, each on threads of its own
+GENRES = ["dubstep", "house", "dnb"]  # tools/genproj.c's
 
 RUN_BAT = r"""@echo off
 rem winbits: writes results.txt and results.bin beside this file.
 cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run.ps1"
 echo.
-echo Done: send back results.txt and results.bin.
+echo Done: send back results.txt, results.bin and the .wav files in work.
 pause
 """
 
@@ -96,7 +112,13 @@ foreach ($line in Get-Content -Encoding UTF8 expected.txt) {
 Say ''
 Say 'renders, without plugins (as on Linux for the reference):'
 New-Item -ItemType Directory -Force work | Out-Null
-$same = 0; $all = 0
+$v = (& .\ctui-daw.exe --version 2>&1) -join ' '
+if ($LASTEXITCODE -ne 0) {
+  Say ('ctui-daw.exe does not start (exit 0x{0:X8}): nothing rendered. {1}' -f $LASTEXITCODE, $v)
+  exit 1
+}
+Say $v
+$same = 0; $all = 0; $failed = 0
 foreach ($p in Get-ChildItem projects -Filter *.tar.gz | Sort-Object Name) {
   $name = $p.Name -replace '\.tar\.gz$', ''
   $dir = Join-Path 'work' $name
@@ -104,29 +126,32 @@ foreach ($p in Get-ChildItem projects -Filter *.tar.gz | Sort-Object Name) {
   if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
   if (Test-Path -LiteralPath $wav) { Remove-Item -LiteralPath $wav -Force }
   $u = (& .\ctui-daw.exe unpack $p.FullName $dir 2>&1) -join ' '
+  $ue = $LASTEXITCODE
   $r = (& .\ctui-daw.exe render $dir $wav --float 2>&1) -join ' '
+  $re = $LASTEXITCODE
   $h = DataHash $wav
   $all++
-  if ($h -eq $expect[$name]) { $same++; $v = 'same as Linux' }
+  if ($h -like 'no-*') { $failed++; $v = 'FAILED (not a comparison)' }
+  elseif ($h -eq $expect[$name]) { $same++; $v = 'same as Linux' }
   else { $v = 'DIFFERS from Linux' }
   Say "$name`t$h`t$v"
-  if ($h -like 'no-*') { Say "  unpack: $u"; Say "  render: $r" }
+  if ($h -like 'no-*') { Say "  unpack (exit $ue): $u"; Say "  render (exit $re): $r" }
 }
 Say ''
-Say "$same of $all renders the same bits as Linux."
+Say "$same of $all renders the same bits as Linux, $failed failed."
 Say "windows: $([Environment]::OSVersion.VersionString)"
 """
 
 README = """winbits: Windows' own C runtime (UCRT) against Linux's, bit for bit.
 
 1. Unzip this folder anywhere on the Windows machine (not under wine).
-   About 40 MB, and the renders take a few hundred MB more in work\\.
+   The renders take a few hundred MB more in work\\.
 2. Double-click run.bat (or run it from a cmd window). First the libm
    check (about a second: a line per function, "same as Linux (glibc)" or
    "DIFFERS"), then each project in projects\\ unpacked and rendered
    (a minute or so each): "same as Linux" or "DIFFERS from Linux".
-3. Send back results.txt and results.bin (about 13 MB) from this folder.
-   work\\ can go afterwards.
+3. Send back results.txt, results.bin (about 13 MB) and the .wav files in
+   work\\ from this folder. work\\ can go afterwards.
 
 Nothing is installed; nothing outside this folder is written but
 ctui-daw's own cache and config folders under your AppData, if it
@@ -210,6 +235,41 @@ def compare(a_path, b_path):
     print(f"\n{differ} of {len(a)} functions differ.")
 
 
+def samples(path):
+    """A float WAV's data chunk, as floats."""
+    b = pathlib.Path(path).read_bytes()
+    i = 12
+    while i + 8 <= len(b):
+        cid, n = b[i : i + 4], struct.unpack("<I", b[i + 4 : i + 8])[0]
+        if cid == b"data":
+            return array.array("f", b[i + 8 : i + 8 + n // 4 * 4])
+        i += 8 + n + (n & 1)
+    sys.exit(f"{path}: no data chunk")
+
+
+def renders(folder):
+    for a_path in sorted((OUT / "work").glob("*.wav")):
+        b_path = pathlib.Path(folder) / a_path.name
+        if not b_path.exists():
+            print(f"{a_path.stem}\tnot in {folder}")
+            continue
+        a, b = samples(a_path), samples(b_path)
+        if len(a) != len(b):
+            print(f"{a_path.stem}\tlengths differ: {len(a)}, {len(b)}")
+            continue
+        d = [y - x for x, y in zip(a, b, strict=True) if x != y]
+        if not d:
+            print(f"{a_path.stem}\tsame samples")
+            continue
+        under = 10 * math.log10(
+            sum(x * x for x in d) / (sum(x * x for x in a) or 1e-300)
+        )
+        print(
+            f"{a_path.stem}\t{100 * len(d) / len(a):.2f} % differ, at most "
+            f"{max(map(abs, d)):.3g}, {under:.1f} dB against the song"
+        )
+
+
 def no_plugins_env():
     """This machine's render as Windows' plays it: no plugins at all."""
     empty, cache = OUT / "no-vst3", OUT / "no-cache"
@@ -250,17 +310,34 @@ def libm_part(k):
 
 
 def render_part(k, packages):
-    run(["make", "-C", ROOT, f"-j{os.cpu_count()}", "WIN=1", "ctui-daw.exe"])
-    run(["make", "-C", ROOT, f"-j{os.cpu_count()}", "ctui-daw"])
-    shutil.copy(ROOT / "ctui-daw.exe", k / "ctui-daw.exe")
+    make = ["make", "-C", ROOT, f"-j{os.cpu_count()}"]
+    lib = OUT / "libvulkan-delay.a"
+    dlltool = "x86_64-w64-mingw32-dlltool"
+    run([dlltool, "-D", "vulkan-1.dll", "-d", VULKAN_DEF, "-y", lib])
+    (ROOT / "ctui-daw.exe").unlink(missing_ok=True)
+    libs = f"HOST_LIBS={lib} -ldelayimp -lgdi32"
+    run([*make, "WIN=1", libs, "ctui-daw.exe"])
+    # moved: `make WIN=1` would take this one for its own
+    shutil.move(ROOT / "ctui-daw.exe", k / "ctui-daw.exe")
+    run([*make, "ctui-daw", "build/bin/genproj"])
     (k / "projects").mkdir()
     work = OUT / "work"
     if work.exists():
         shutil.rmtree(work)
     work.mkdir()
     env = no_plugins_env()
-    lines = []
-    for pkg in packages:
+    if not packages:
+        gen = OUT / "gen"
+        if gen.exists():
+            shutil.rmtree(gen)
+        gen.mkdir()
+        run([ROOT / "build/bin/genproj", gen, *GENRES], stdout=subprocess.DEVNULL)
+        packages = list(DEFAULT_PACKAGES)
+        for g in GENRES:
+            packages.append(gen / f"genproj {g}.tar.gz")
+            run([ROOT / "ctui-daw", "pack", gen / g, packages[-1]], env=env)
+
+    def one(pkg):
         pkg = pathlib.Path(pkg)
         if not pkg.is_absolute():
             pkg = PROJECTS / pkg
@@ -269,7 +346,12 @@ def render_part(k, packages):
         run([ROOT / "ctui-daw", "unpack", pkg, work / name], env=env)
         wav = work / f"{name}.wav"
         run([ROOT / "ctui-daw", "render", work / name, wav, "--float"], env=env)
-        lines.append(f"{name}\t{data_hash(wav)}\n")
+        if not any(samples(wav)):
+            sys.exit(f"{name}: its render is silent, a comparison of nothing")
+        return f"{name}\t{data_hash(wav)}\n"
+
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        lines = list(pool.map(one, packages))
     (k / "expected.txt").write_text("".join(lines), encoding="utf-8")
 
 
@@ -280,7 +362,7 @@ def kit(packages):
         shutil.rmtree(k)
     k.mkdir()
     libm_part(k)
-    render_part(k, packages or DEFAULT_PACKAGES)
+    render_part(k, packages)
     (k / "run.bat").write_bytes(RUN_BAT.replace("\n", "\r\n").encode())
     (k / "run.ps1").write_bytes(RUN_PS1.replace("\n", "\r\n").encode("utf-8-sig"))
     (k / "README.txt").write_bytes(README.replace("\n", "\r\n").encode())
@@ -310,8 +392,8 @@ def wine():
     if work.exists():
         shutil.rmtree(work)
     work.mkdir()
-    same = 0
-    for pkg in sorted((k / "projects").glob("*.tar.gz")):
+
+    def one(pkg):
         name = pkg.name.removesuffix(".tar.gz")
         run(["wine", k / "ctui-daw.exe", "unpack", pkg, work / name], env=env)
         wav = work / f"{name}.wav"
@@ -319,9 +401,13 @@ def wine():
             ["wine", k / "ctui-daw.exe", "render", work / name, wav, "--float"], env=env
         )
         h = data_hash(wav) if wav.exists() else "no-file"
-        same += h == expect.get(name)
-        verdict = "same as Linux" if h == expect.get(name) else "DIFFERS from Linux"
-        print(f"{name}\t{h[:16]}\t{verdict}")
+        same = h == expect.get(name)
+        verdict = "same as Linux" if same else "DIFFERS from Linux"
+        print(f"{name}\t{h[:16]}\t{verdict}", flush=True)
+        return same
+
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        same = sum(pool.map(one, sorted((k / "projects").glob("*.tar.gz"))))
     print(f"{same} of {len(expect)} renders the same bits as Linux.")
 
 
@@ -331,6 +417,8 @@ def main():
         kit(args[1:])
     elif args == ["wine"]:
         wine()
+    elif len(args) == 2 and args[0] == "renders":
+        renders(args[1])
     elif len(args) == 3 and args[0] == "compare":
         compare(args[1], args[2])
     else:

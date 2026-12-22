@@ -369,6 +369,36 @@ harness run on the VM's real UCRT first -- if it agrees as wine does, the
 engine's libm stays; if not, the functions that differ get our own
 implementation, the same on every platform.
 
+### The bits on the real UCRT (2026-12-22)
+
+The kit on the user's VM (Windows 10.0.19044, a Ryzen 7 5800X on both
+sides). The first run measured no render: ctui-daw.exe never started
+(no output, no file; the VM's display is QXL, and with vulkan-1.dll hidden
+wine fails the same silent way). The kit's exe now loads Vulkan at its first
+call, and a render that fails is counted apart from one that differs.
+
+libm, 262144 inputs each: 24 of 25 functions differ from glibc's (fmod
+doesn't), nearly all by 1 ulp: exp2 and exp2f on 38 % of inputs (2 ulps at
+most; under wine they agreed on every one), hypot 16 %, expm1 9 %, log1p 5 %,
+tan, atan, log10 4 %, sin, cos 3 %, powf 0.08 %.
+
+The renders, without plugins: the user's six the same bits; of genproj's
+three (our synths; the user's projects have none of them) house the same,
+dnb 3.87 % of samples apart by at most 6.0e-7 (-146.6 dB against the song),
+dubstep 10.32 %, 7.0e-7 (-142.1 dB).
+
+Which function: each nudged by an ulp at its measured rate on Linux
+(LD_PRELOAD), genproj's three rendered. Only powf and cosf move anything;
+the doubles, exp2 too, don't outlive the rounding to float (in these songs:
+not a proof). On the audio's path they were called from three places:
+automation.c's daw_mixer_db_gain and external.c's gain (powf), and c-µdsp's
+fx/gain.c, the pans (cosf, sinf; sincosf in the Linux build).
+
+So the engine's libm stays but for those, which are c-µdsp's own arithmetic
+now (udsp_db_gain, udsp_pan_gains over udsp_sin_pi). Nudged again, no
+function moves genproj's songs; no sinf, cosf or sincosf is left in the
+program, and c-µdsp's one powf lays out the spectrum's bars.
+
 ### w1 built (2026-12-03)
 
 The platform layer is src/os/ (`daw_os_*`; os.h, thread.h, os_posix.c,

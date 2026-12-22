@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "control.h"
+#include "fx/gain.h"
 
 #define PI 3.14159265358979323846
 
@@ -22,7 +23,7 @@ const DAW_PARAM_INFO *daw_mixer_param(uint32_t param) {
 }
 
 float daw_mixer_db_gain(float db) {
-  return db <= -60.0f ? 0.0f : powf(10.0f, db / 20.0f);
+  return db <= -60.0f ? 0.0f : udsp_db_gain(db);
 }
 
 float daw_mixer_gain_db(float gain) {

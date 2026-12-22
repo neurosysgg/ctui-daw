@@ -1,8 +1,7 @@
 #include "external.h"
 
-#include <math.h>
-
 #include "engine/midisend.h"
+#include "fx/gain.h"
 #include "synth/smooth.h"
 
 enum { EX_CHANNEL, EX_GAIN, EX_LATENCY, EX_PARAMS };
@@ -33,7 +32,7 @@ static void ex_set(void *st, uint32_t index, float value) {
   if (index == EX_CHANNEL) {
     daw_midisend_channel(&x->send, value);
   } else if (index == EX_GAIN) {
-    udsp_smooth_to(&x->gain, powf(10.0f, value / 20.0f));
+    udsp_smooth_to(&x->gain, udsp_db_gain(value));
   } else if (index == EX_LATENCY) {
     const double f = (double)value * x->send.rate / 1000.0;
     x->latency = f > 0 ? (uint32_t)(f + 0.5) : 0;

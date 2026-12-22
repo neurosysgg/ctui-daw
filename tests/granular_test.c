@@ -22,7 +22,7 @@
 #define LEN (RATE * 2)
 
 /* granular_test's render (FNV-1a of its floats), as the synth's */
-#define GRANULAR_RENDER_HASH 0x8b9cbeeabd0d76c3ull
+#define GRANULAR_RENDER_HASH 0x82b11d588402f195ull
 
 static const DAW_DEVICE_TYPE *T;
 static DAW_PROJECT *P;

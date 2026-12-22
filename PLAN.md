@@ -102,14 +102,15 @@ step a build on the user's Windows VM (notes/roadmap.md "Windows": the
 code, the calls, w0-w5; w0's measure in "w0 measured": what to shim, and
 the goldens held under wine):
 
-- [ ] the bits on the real UCRT: wine's libm differs from glibc's by an
-  ulp (sin, cos, tan, log10, hypot...), the renders didn't move under wine
-  (7 of 7 of the user's projects the same bits, the codecs real). The kit is
-  ready for the user's VM: `tools/winbits.py kit` (build/winbits/
-  winbits-kit.zip: run.bat there, results.txt and results.bin back;
-  `tools/winbits.py compare build/winbits/linux.bin results.bin`). Its
-  run.ps1 hasn't run anywhere yet (no PowerShell here or in wine). Decides
-  whether the engine needs libm functions of its own
+- [ ] the kit once more on the user's VM (`tools/winbits.py kit`, rebuilt
+  2026-12-22): the first real run had 7 of 9 renders the same bits, the
+  gains that moved the other two are our own arithmetic since (HISTORY.md
+  "Session 162"); 9 of 9 expected. Not covered by it: the granular, the
+  devices no song in the kit plays
+- [ ] ctui-daw.exe links vulkan-1.dll: on a machine without Vulkan nothing
+  starts, a render neither (the kit's loads it at its first call:
+  tools/winbits.py). The same for the real build, and a message when the
+  window can't open (with w5)
 - [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM; MMCSS for the realtime
   threads; then play and latency in place of cli_win.c's)
 - [ ] w4 plugins (the helper on Windows: spawn, pipes, shared memory,

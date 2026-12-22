@@ -2,6 +2,33 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 162: the bits on the real Windows; the gains' own arithmetic (2026-12-22)
+
+tools/winbits.py's kit run on the user's VM (notes/roadmap.md "The bits on
+the real UCRT" has the figures).
+
+- The first run said 0 of 7 and had measured nothing: ctui-daw.exe links
+  vulkan-1.dll, the VM has none, so it never started, and run.ps1 called a
+  missing file a difference. Now: the kit's exe loads Vulkan at its first
+  call (dlltool's delay import library, the kit's link only), run.ps1 stops
+  when the program doesn't start and counts failures apart, a silent
+  reference is refused (gigi_style_135 was one: all its sound is plugins'),
+  genproj's three songs are in it (our synths, which the user's projects
+  have none of), `renders` measures the WAVs brought back, four renders at
+  a time.
+- The second: 24 of 25 libm functions differ, 7 of 9 renders the same bits,
+  genproj's dnb and dubstep apart by 7e-7 at most (-142 dB).
+- Each function nudged by an ulp on Linux at its measured rate: only powf
+  and cosf reach the audio. The mixer lanes' dB, the External Instrument's
+  gain and the pans are c-µdsp's own arithmetic now (udsp_db_gain,
+  udsp_pan_gains); nudged again, nothing moves.
+- A deliberate change of bits on Linux: granular_test's golden regenerated
+  (its pan spray; 2.28 % of samples, 1.2e-7 at most, -150.6 dB). The kit's
+  songs: 3 of 9 the same, the rest within 2.5e-6 (-123 dB or less).
+- The suites of several builds run side by side need a TEST_OUT each: they
+  share build/test-out/ and overwrite one another's results.
+- Lint's 4 "new" cppcheck findings are session 160's, not touched.
+
 ## Session 161: a device selected; the handle; a response changed in place (2026-12-22)
 
 From the user: changing a Convolver's impulse response made a second

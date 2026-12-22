@@ -55,7 +55,7 @@ int64_t daw_cli_bar_tick(const DAW_PROJECT *p, int64_t bar);
  * (out untouched) when A is under 1 or B before A */
 int daw_cli_bar_range(const DAW_PROJECT *p, int a, int b, int64_t out[2]);
 
-/* cli_play.c (Windows, until its audio: cli_win.c) */
+/* cli_play.c */
 int daw_cli_cmd_play(int argc, char **argv);
 int daw_cli_cmd_latency(int argc, char **argv);
 

@@ -292,7 +292,7 @@ static int cmd_receive(const char *file, const char *port, double idle,
 }
 
 int daw_cli_cmd_sysex(int argc, char **argv) {
-  const char *driver = "pipewire";
+  const char *driver = DAW_DRIVER_DEFAULT;
   double gap = daw_screen_config_number("sysex_gap_ms", SYSEX_GAP_MS);
   double idle = 3.0;
   const char *pos[3] = {NULL, NULL, NULL};

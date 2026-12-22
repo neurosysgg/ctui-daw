@@ -1,3 +1,5 @@
+# (a rule for one file comes before all: below)
+.DEFAULT_GOAL = all
 CC = cc
 # `make COV=1 coverage`: the suites built with clang's source-based
 # coverage, objects and test binaries of their own (build-cov/), run, and
@@ -28,7 +30,8 @@ endif
 # `make WIN=1`: Windows (x86-64, UCRT), cross-built: clang targeting
 # mingw-w64, static, the codecs from tools/win-deps.sh's prefix; objects in
 # build-win*/, the suites as .exe run under wine (a prefix of our own).
-# No PipeWire (w3 brings Windows' audio); the window Win32's (w2)
+# Audio through WASAPI, MIDI through WinMM (src/io/*_win.c); the window
+# Win32's (w2)
 WIN ?=
 PKG_CONFIG = pkg-config
 ifneq ($(WIN),)
@@ -82,12 +85,11 @@ ifeq ($(WIN),)
 ARCH_LDFLAGS = -Wl,-z,x86-64-v3
 endif
 endif
-# Windows: stat's and lseek's 64-bit sizes; files binary unless asked
-# (mingw's binmode.o), WaitOnAddress's library (os_win.c's futex)
+# Windows: stat's and lseek's 64-bit sizes; WaitOnAddress's library
+# (os_win.c's futex), COM's, MMCSS's and WinMM's (src/io/*_win.c)
 ifneq ($(WIN),)
 CFLAGS += -D_FILE_OFFSET_BITS=64
-LIBS += -static -lsynchronization \
-  $(shell $(firstword $(CC)) $(wordlist 2,9,$(CC)) -print-file-name=binmode.o)
+LIBS += -static -lsynchronization -lole32 -lavrt -lwinmm
 endif
 
 # `make SAN=1 test`: ASan + UBSan, objects of their own
@@ -137,14 +139,14 @@ endif
 ENGINE_SRC = $(wildcard src/engine/*.c src/engine/*/*.c)
 IMPORT_SRC = $(wildcard src/import/*.c src/import/*/*.c)
 IO_SRC = $(wildcard src/io/*.c src/io/*/*.c)
-# Windows: no PipeWire (w3: WASAPI, ASIO), no wine bridge, and no plugin
-# helper started yet (w4): vst3host_none.c in vst3host.c's place. Elsewhere
-# that stand-in isn't built
+# Windows: WASAPI and WinMM (*_win.c) for PipeWire, no wine bridge, and no
+# plugin helper started yet (w4): vst3host_none.c in vst3host.c's place.
+# Elsewhere that stand-in isn't built
 ifneq ($(WIN),)
 IO_SRC := $(filter-out src/io/pw.c src/io/pw_midi.c src/io/plugins/wine.c \
   src/io/plugins/vst3host.c,$(IO_SRC))
 else
-IO_SRC := $(filter-out src/io/plugins/vst3host_none.c,$(IO_SRC))
+IO_SRC := $(filter-out src/io/plugins/vst3host_none.c src/io/%_win.c,$(IO_SRC))
 endif
 UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*/*.c)
 # the screen's logic (keys, layout: no ctui, in the suites) and the
@@ -154,11 +156,11 @@ SCREEN_SRC = $(wildcard src/ui/screen/*.c)
 # the command line (src/cli/: main and the commands): only the binary
 # links it
 CLI_SRC = $(wildcard src/cli/*.c)
-# Windows, until its audio (w3): cli_win.c in cli_play.c's place
+# the terminal under `play`: cli_tty.c POSIX's, cli_tty_win.c Windows'
 ifneq ($(WIN),)
-CLI_SRC := $(filter-out src/cli/cli_play.c,$(CLI_SRC))
+CLI_SRC := $(filter-out src/cli/cli_tty.c,$(CLI_SRC))
 else
-CLI_SRC := $(filter-out src/cli/cli_win.c,$(CLI_SRC))
+CLI_SRC := $(filter-out src/cli/cli_tty_win.c,$(CLI_SRC))
 endif
 CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
   $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
@@ -251,11 +253,15 @@ SCREEN_CFLAGS = -I$(CTUI_DIR)/src
 
 TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
 # Windows: the suites are .exe (the linker names them so), run under wine
-# in a prefix of our own; those over the plugin helper wait for w4, the
-# driver's (PipeWire's cases) for w3
+# in a prefix of our own; those over the plugin helper wait for w4, and
+# driver_test.c is PipeWire's (Windows': wasapi_test.c)
 EXE = $(if $(WIN),.exe)
 ifneq ($(WIN),)
 TESTS := $(filter-out vst3_test bridge_test plugins_test driver_test,$(TESTS))
+else
+TESTS := $(filter-out wasapi_test,$(TESTS))
+endif
+ifneq ($(WIN),)
 # (no debugger: a crash ends the suite instead of waiting in winedbg)
 export TEST_WRAP = env WINEPREFIX=$(or $(WINHOST_PREFIX),$(HOME)/.cache/ctui-daw/winhost) \
   WINEDEBUG=-all WINEDLLOVERRIDES=winedbg.exe=d wine
@@ -491,8 +497,8 @@ boundary:
 	@! grep -rnE --include='*.[ch]' '#include *"os/' src/engine | grep -v '"os/thread.h"' \
 	  || { echo "src/engine/ may include os/thread.h only (no files)"; exit 1; }
 	@! grep -rlE --include='*.[ch]' '#include *<windows\.h>' src \
-	  | grep -vE '^src/os/os_win\.c$$|^src/vst3/[a-z_]+_win\.c$$' \
-	  || { echo "windows.h only in src/os/os_win.c (its names clash with ours)"; exit 1; }
+	  | grep -vE '^src/os/os_win\.c$$|^src/(vst3|io|cli)/[a-z_]+_win\.c$$|^src/io/wasapi_internal\.h$$' \
+	  || { echo "windows.h only in a _win.c file (its names clash with ours)"; exit 1; }
 	@! grep -rlE --include='*.[ch]' --exclude-dir=vst3 '#include *[<"](vst3_c_api|vst3/)' src \
 	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
 	@for f in $$(grep -rlE '#include "[a-z_/]+_internal\.h"' src tests tools); do \
@@ -572,6 +578,11 @@ test-x: $(addprefix $(BUILD)/test/,$(TESTS))
 # the PipeWire cases, against a PipeWire of the test's own
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
 	tools/pw-private.sh $(MAKE) test T=driver
+
+# the WASAPI driver and WinMM under wine (`make WIN=1 test-wasapi`), on a
+# PipeWire, its Pulse server and a session manager of their own
+test-wasapi: $(addprefix $(BUILD)/test/,$(addsuffix $(EXE),$(TESTS)))
+	tools/pulse-private.sh $(MAKE) WIN=1 test T=wasapi
 
 # Windows plugins measured under wine (tools/winhost/:
 # notes/vst-replace.md): the VST3 and VST2 hosts and the suites' plugin
@@ -714,5 +725,5 @@ clean:
 
 FORCE:
 
-.PHONY: FORCE docs docs-check install uninstall dist fuzz all test test-pw test-wine test-x dirt winhost boundary format clean screens check lint coverage \
+.PHONY: FORCE docs docs-check install uninstall dist fuzz all test test-pw test-wasapi test-wine test-x dirt winhost boundary format clean screens check lint coverage \
 	genproj bench

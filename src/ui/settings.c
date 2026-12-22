@@ -45,8 +45,13 @@ const DAW_SETTING daw_settings[] = {
      .kind = DAW_SET_CHOICE,
      .when = DAW_SET_RESTART,
      .unit = "",
+#ifdef _WIN32 /* io/driver.h's names */
+     .def_text = "wasapi",
+     .choices = {"wasapi", "wasapi-exclusive", "null"}},
+#else
      .def_text = "pipewire",
      .choices = {"pipewire", "null"}},
+#endif
     {.key = "quantum",
      .label = "Buffer size",
      .help = "Frames a cycle: lower is less latency, more load (--quantum "

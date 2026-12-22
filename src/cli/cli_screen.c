@@ -11,15 +11,12 @@
 #include "import/project.h"
 #include "import/sample_load.h"
 #include "io/config.h"
+#include "io/driver.h"
 #include "os/os.h"
 #include "ui/screen/screen.h"
 
 int daw_cli_cmd_screen(int argc, char **argv) {
-#ifdef _WIN32
-  const char *driver = "null", *song = NULL; /* until Windows' audio (w3) */
-#else
-  const char *driver = "pipewire", *song = NULL;
-#endif
+  const char *driver = DAW_DRIVER_DEFAULT, *song = NULL;
   /* config.json's defaults (the Settings view's Audio and Look), the
    * flags over them */
   const DAW_CONFIG *cfg = daw_config_user();

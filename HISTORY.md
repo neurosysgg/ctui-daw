@@ -2,6 +2,32 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 163: w3, Windows' audio and MIDI: WASAPI, WinMM, play and latency (2026-12-22)
+
+What's built and measured: notes/roadmap.md "w3 built". ASIO skipped for
+v0.3 (the user's call: its licence), to be reconsidered.
+
+Found on the way:
+
+- Every plain open() on Windows wrote and read in text mode: mingw's
+  binmode.o, linked for this since w1, is empty for the UCRT.
+  config_test's .bak had CR LF, and zip.c reads through one. os_win.c sets
+  the mode before main now.
+- `make WIN=1` alone built the resource file only: its rule came before
+  `all`. .DEFAULT_GOAL says it.
+- wine's WinMM answers 0 ports to a thread asking while another's first call
+  loads it (6 of 6 runs of a probe; none once warmed): the suite's MIDI was
+  skipped in half its runs. daw_win_midi_new() asks once before its thread
+  starts, and the suite fails when the kernel has a Midi Through it doesn't
+  list.
+- tools/win-screen.sh passes --driver null: Windows' default driver is
+  WASAPI now, and wine's sound is the desktop's.
+
+Checks: the suites under ASan, TSan, SSE2, clang and plain (65 each), the
+Windows ones under wine (62), `make WIN=1 test-wasapi` (34 assertions);
+screens.py the same bar bandslp's load figure. Lint: the 4 cppcheck findings
+known since session 160, none new. The real Windows not tried yet.
+
 ## Session 162: the bits on the real Windows; the gains' own arithmetic (2026-12-22)
 
 tools/winbits.py's kit run on the user's VM (notes/roadmap.md "The bits on

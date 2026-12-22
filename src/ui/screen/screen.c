@@ -1365,7 +1365,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
   s.px.on = gfx == CTUI_GFX_KITTY;
   if (s.live && strcmp(driver, "null") && realtime + 1 < threads) {
     snprintf(s.msg, sizeof s.msg,
-             "%u of %u worker threads realtime: rtkit's limits? Expect "
+             "%u of %u worker threads realtime: the system's limits? Expect "
              "dropouts on big projects.",
              realtime, threads - 1);
     ctui_logf(E_WRN, "[DAW:LIVE] %s", s.msg);

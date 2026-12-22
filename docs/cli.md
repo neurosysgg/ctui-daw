@@ -37,7 +37,7 @@ ctui-daw [SONG] [--driver pipewire|null] [--quantum N] [-w | --ctui-host]
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output |
+| `--driver` | `pipewire` | the audio driver. `null` paces cycles by the clock and drops the output. Windows has `wasapi` (its default) and `wasapi-exclusive` (the output device to itself) instead of `pipewire` |
 | `--quantum N` | 256 | frames a cycle asked of the graph while playing, 16 to 8192 |
 | `-w`, `--window` | off | a window of its own on the GPU (Vulkan), with its own frame: one it opens itself on Wayland, else the desktop's ctui-host's ([ctui-wm](https://github.com/neurosysgg/ctui-wm)) when there's one; the terminal when neither can be had |
 | `--ctui-host` | off | `-w`, but ctui-host's window first (the compositor's frame round it) |

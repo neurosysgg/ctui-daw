@@ -136,7 +136,9 @@ build/cov/html/).
 A change to rendering also under SSE2 and clang (in `make check`); a
 change to the PipeWire driver `make test-pw` (a PipeWire of its own:
 never the desktop's -- `ctui-daw play` against the real one makes
-sound, and is the user's to run); a change to the plugins' editors or
+sound, and is the user's to run); a change to Windows' drivers
+(src/io/*_win.c) `make WIN=1 test-wasapi` (a Pulse server of its own; wine's
+sound is otherwise the desktop's); a change to the plugins' editors or
 the helper (src/vst3/) `make test-x` (an X server of its own: never the
 desktop's display -- a plugin's window is opened by hand only under
 tools/x-private.sh, its config dirs scratch: LSP writes its settings on

@@ -10,7 +10,7 @@
 /* An audio driver: a thread of its own (realtime where the system gives
  * it) calling `process` for every cycle with the frames to fill and the
  * inputs' frames of the same cycle. The engine (src/engine/engine.h)
- * sits behind process; the driver knows nothing of it. Two kinds:
+ * sits behind process; the driver knows nothing of it. The kinds:
  *
  * - "pipewire" (pw.c): one node with output and input ports (a
  *   pw_filter, duplex: what's played and what's captured in the same
@@ -19,13 +19,25 @@
  *   it asks the graph for `quantum` frames a cycle (node.latency), and
  *   when idle gives that back (the desktop's 1024), so the DAW only
  *   holds the graph at a small quantum while it plays or records;
+ * - "wasapi" and "wasapi-exclusive" (wasapi_win.c): Windows' own, shared
+ *   with its other programs or not; the default output followed, a quantum
+ *   that's a whole number of the device's periods, the same one idle;
  * - "null" (here): cycles paced by the clock, the output dropped, one
  *   source that's always silent -- the tests and a headless run.
  *
  * The thread flushes denormals to zero (FTZ / DAZ) before the first
- * cycle. MIDI in (midi_in: PipeWire's, every MIDI source the system has
- * linked to a node of the driver's) comes with each cycle, at its frames
- * in it. */
+ * cycle. MIDI in (midi_in: every MIDI source the system has: PipeWire's
+ * linked to a node of the driver's, WinMM's opened) comes with each cycle,
+ * at its frames in it. */
+
+/* the one without another asked for, and the names --driver takes */
+#ifdef _WIN32
+#define DAW_DRIVER_DEFAULT "wasapi"
+#define DAW_DRIVER_NAMES "wasapi|wasapi-exclusive|null"
+#else
+#define DAW_DRIVER_DEFAULT "pipewire"
+#define DAW_DRIVER_NAMES "pipewire|null"
+#endif
 
 /* MIDI events a cycle carries at most */
 #define DAW_DRIVER_MIDI 256
@@ -88,6 +100,9 @@ typedef struct {
    * microphone to the input slots (each slot's source; 0 unlinked) */
   uint32_t out_latency;
   uint32_t in_latency[DAW_DRIVER_INPUTS];
+  /* how long after its frame in the cycle a MIDI message leaves (WinMM's
+   * wait a cycle, for an even time; PipeWire's go in their own) */
+  uint32_t midi_out_latency;
   /* the driver's own state, for a message: "streaming", "paused",
    * "error: ..." */
   char state[96];
@@ -114,7 +129,7 @@ typedef struct {
 
 typedef struct DAW_DRIVER DAW_DRIVER;
 
-/* kind "pipewire" or "null"; NULL with the reason in err. Idle (the
+/* kind one of DAW_DRIVER_NAMES; NULL with the reason in err. Idle (the
  * desktop's quantum) until daw_driver_active. */
 DAW_DRIVER *daw_driver_open(const char *kind, const DAW_DRIVER_CONFIG *cfg,
                             char *err, size_t errlen);
@@ -167,10 +182,9 @@ void daw_driver_rt_thread(void);
  * p3): threads in all, the driver's own among
  * them, every worker made by the driver and realtime at its thread's
  * priority where the system gives it (PipeWire's module-rt: directly or
- * through rtkit), denormals flushed -- *realtime of them got it (NULL:
- * not told).
- * NULL for threads < 2 or out of memory. Freed (daw_pool_free) once the
- * engine's done with it, after daw_driver_close. */
+ * through rtkit; Windows' MMCSS), denormals flushed -- *realtime of them got it
+ * (NULL: not told). NULL for threads < 2 or out of memory. Freed
+ * (daw_pool_free) once the engine's done with it, after daw_driver_close. */
 struct DAW_POOL;
 struct DAW_POOL *daw_driver_pool(DAW_DRIVER *d, unsigned threads,
                                  unsigned *realtime);
@@ -202,5 +216,7 @@ typedef struct {
 
 extern const DAW_DRIVER_KIND daw_driver_null;
 extern const DAW_DRIVER_KIND daw_driver_pipewire;
+extern const DAW_DRIVER_KIND daw_driver_wasapi;
+extern const DAW_DRIVER_KIND daw_driver_wasapi_exclusive;
 
 #endif

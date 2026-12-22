@@ -472,6 +472,49 @@ wine's caption, DPI, the console window a double click opens -- w5's), and
 the window's contents while Windows moves or resizes it (its modal loop:
 they follow when it's let go).
 
+### w3 built (2026-12-22): WASAPI and WinMM; ASIO skipped for now
+
+`wasapi` (shared, Windows' default driver) and `wasapi-exclusive`
+(src/io/wasapi_win.c, _open_win.c, _rt_win.c); MIDI through WinMM and the
+MMCSS threads apart from them (winmm_win.c, win_internal.h), so an ASIO
+driver takes both as they are.
+
+- Two threads: a realtime one runs the cycles on the output's event, a
+  control one owns COM and hands it what's open as a set replaced whole.
+  Without an output the cycles run by the clock and it's looked for once a
+  second; the default output is followed.
+- Shared: IAudioClient3's small periods when the mixer runs at the project's
+  rate and the quantum fits them, else the engine's 10 ms with Windows'
+  converter; a cycle is a whole number of periods. Exclusive: the device's
+  own buffer, the first of float, 32, 24 and 16 bits it takes at the
+  project's rate, refused otherwise. One stream throughout, idle too: a
+  change of period would cut what still rings.
+- Inputs: shared streams, one a device, read by the output's cycles through
+  a ring.
+- MIDI in is timed as it arrives and placed a cycle later at its frame. MIDI
+  out is sent by a thread a port when due, a cycle on
+  (DAW_DRIVER_INFO.midi_out_latency, taken off the engine's delay); a
+  SysEx's pieces are put together and sent whole.
+- `play` and `latency` are cli_play.c's on both systems, the terminal in
+  cli_tty.c / cli_tty_win.c.
+
+Measured under wine on a Pulse server of its own (tools/pulse-private.sh):
+no xruns at 256; `latency` over the sink's monitor 1792 frames reported and
+1792 measured at 256, 4320 and 3824 at 1440 (a period over). A CC and a note
+240 frames apart came back 234 to 240 apart.
+
+**ASIO's licence.** Since October 2025 the SDK is GPLv3 or Steinberg's own
+agreement (royalty-free, signed by the licensee). GPLv3: MIT code may be
+combined with it, but a build with ASIO in it is then distributed under
+GPLv3. The agreement: signed by the user, its terms on the SDK's files to be
+read before any go into a public repo.
+
+Skipped for v0.3 (the user's call, 2026-12-22), to be reconsidered. The
+user's idea for then: bring your own SDK, a build flag naming its folder
+(`make WIN=1 ASIO_SDK=DIR`, say), so neither the repo nor our builds carry
+any of it; whoever builds with it has the SDK's terms to keep. To check
+then: what those terms say of our driver's own source calling it.
+
 ## Project info (v0.3, beside Windows; decided 2026-12-04; built, session 143)
 
 The user's: FL's project info window -- the common tags, set per song.

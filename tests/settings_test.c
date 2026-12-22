@@ -6,6 +6,7 @@
  * the values' text. */
 
 #include "daw_test.h"
+#include "io/driver.h"
 #include "ui/settings.h"
 
 static int row(const char *key) {
@@ -161,7 +162,7 @@ static void test_parse(void) {
                       !strcmp(st.v[dr].text, "null"),
                   "a choice by its name, case ignored");
   DAW_TEST_ASSERT(!daw_settings_parse(&st, dr, "jack", err, sizeof err) &&
-                      strstr(err, "pipewire"),
+                      strstr(err, DAW_DRIVER_DEFAULT),
                   "one that isn't says which there are: %s", err);
   const int p = row("projects");
   DAW_TEST_ASSERT(daw_settings_parse(&st, p, "~/Songs", err, sizeof err) &&

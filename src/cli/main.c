@@ -12,6 +12,7 @@
 #include "import/impulses.h"
 #include "import/project.h"
 #include "import/smf/smf.h"
+#include "io/driver.h"
 #include "io/plugins/plugins.h"
 
 /* ctui-daw's command line: the screen (d2b), or a song rendered, shown
@@ -19,7 +20,7 @@
 
 static void usage_to(FILE *f) {
   fputs(
-      "usage: ctui-daw [SONG] [--driver pipewire|null] [--quantum N]\n"
+      "usage: ctui-daw [SONG] [--driver " DAW_DRIVER_NAMES "] [--quantum N]\n"
       "                [-w | --window | --ctui-host | --terminal]\n"
       "       ctui-daw --version | -V\n"
       "       ctui-daw --help | -h\n"
@@ -63,7 +64,8 @@ static void usage_to(FILE *f) {
       "                       editor, until its window's closed)\n"
       "       ctui-daw plugins --try NAME|CID  (one played offline: a note\n"
       "                       or a test signal, its times and levels)\n"
-      "       ctui-daw play SONG [--driver pipewire|null] [--quantum N]\n"
+      "       ctui-daw play SONG [--driver " DAW_DRIVER_NAMES
+      "] [--quantum N]\n"
       "                     [--loop BAR-BAR] [--metronome] [--seconds S]\n"
       "                     [--threads N] [--ahead MS] [--stats]\n"
       "       ctui-daw impulses  (the factory impulse responses, where\n"

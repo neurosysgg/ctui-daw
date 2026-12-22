@@ -21,7 +21,7 @@ that doesn't parse isn't written.
 | `browser` | object | none | `{"places": [{"name": "...", "path": "..."}]}`, extra places in the browser. `~` is home; without a name, the folder's. At most 16 places in all |
 | `theme` | string | `default` | a theme: the look and the DAW's own colours ([Themes](#themes)) |
 | `look` | string or object | see below | how the panels are drawn, over the theme's |
-| `driver` | string | `pipewire` | the audio driver the screen starts with: `pipewire` or `null`. `--driver` overrides it |
+| `driver` | string | `pipewire` | the audio driver the screen starts with: `pipewire` or `null` (Windows: `wasapi`, its default, `wasapi-exclusive` or `null`). `--driver` overrides it |
 | `quantum` | number | 256 | frames a cycle the screen asks for, 16 to 8192. `--quantum` overrides it |
 | `window` | true / false | false | start in a window of its own, as `-w`. `--terminal` overrides it |
 | `desktop_scaling` | true / false | true | in a window of its own (`-w`), the text at the desktop's scale for the screen; false draws it at 100 %, more of it fitting. View → Desktop scaling changes it for the session |

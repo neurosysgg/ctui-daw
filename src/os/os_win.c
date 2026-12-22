@@ -5,6 +5,7 @@
 #include "thread.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <io.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,13 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+/* open() and fopen() give bytes as they are unless asked for text: the C
+ * runtime's default turns every LF written into CR LF. Before main (mingw's
+ * binmode.o, meant for this, is empty for the UCRT) */
+__attribute__((constructor)) static void files_binary(void) {
+  _set_fmode(_O_BINARY);
+}
 
 /* the longest path CreateDirectory takes as it is (MAX_PATH less an 8.3
  * name) */

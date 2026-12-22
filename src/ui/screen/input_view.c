@@ -141,7 +141,8 @@ void daw_screen_patch(SCREEN *s) {
 }
 
 /* what the hardware's held back by on top of the song's latency: the
- * graph's output latency, as the driver reports it now -- and an
+ * graph's output latency, as the driver reports it now, less what the
+ * driver holds MIDI back by itself -- and an
  * External Instrument's input latency moved: the song again (m4c) */
 void daw_screen_midi_delay(SCREEN *s) {
   if (!s->d) {
@@ -149,7 +150,9 @@ void daw_screen_midi_delay(SCREEN *s) {
   }
   DAW_DRIVER_INFO info;
   daw_driver_info(s->d, &info);
-  daw_engine_midi_delay(s->e, info.out_latency);
+  daw_engine_midi_delay(s->e, info.out_latency > info.midi_out_latency
+                                  ? info.out_latency - info.midi_out_latency
+                                  : 0);
   if (all_in_latencies(s)) {
     daw_screen_reinstall(s);
   }

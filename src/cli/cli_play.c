@@ -1,17 +1,14 @@
 #define _GNU_SOURCE
 
 #include "cli_internal.h"
+#include "cli_tty.h"
 
 #include <math.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
-#include <termios.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "analysis/analyze.h"
 #include "engine/engine.h"
@@ -75,39 +72,11 @@ static uint32_t stats_at(double q) {
   return STATS_US;
 }
 
-static double cpu_s(void) {
-  struct rusage ru;
-  getrusage(RUSAGE_SELF, &ru);
-  return (double)ru.ru_utime.tv_sec + (double)ru.ru_stime.tv_sec +
-         (double)(ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1e6;
-}
-
 static volatile sig_atomic_t quit;
 
 static void on_signal(int sig) {
   (void)sig;
   quit = 1;
-}
-
-static struct termios saved_tty;
-static int raw_tty;
-
-static void tty_raw(void) {
-  struct termios t;
-  if (!isatty(0) || tcgetattr(0, &saved_tty) != 0) {
-    return;
-  }
-  t = saved_tty;
-  t.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
-  t.c_cc[VMIN] = 0;
-  t.c_cc[VTIME] = 0;
-  raw_tty = tcsetattr(0, TCSANOW, &t) == 0;
-}
-
-static void tty_restore(void) {
-  if (raw_tty) {
-    tcsetattr(0, TCSANOW, &saved_tty);
-  }
 }
 
 static float db(float a) { return udsp_analyze_dbfs(a); }
@@ -141,7 +110,7 @@ static void status(const DAW_PROJECT *p, const DAW_ENGINE_STATE *st,
 }
 
 int daw_cli_cmd_play(int argc, char **argv) {
-  const char *driver = "pipewire";
+  const char *driver = DAW_DRIVER_DEFAULT;
   uint32_t quantum = 256;
   int loop_from = 0, loop_to = 0, metronome = 0, threads = -1, want_stats = 0;
   int ahead_ms = -1;
@@ -251,7 +220,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
     }
   }
 
-  const double cpu0 = cpu_s();
+  const double cpu0 = daw_cli_cpu_s();
   int64_t loop[2] = {0, p->length};
   int looping = daw_cli_bar_range(p, loop_from, loop_to, loop);
   if (looping) {
@@ -260,8 +229,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
   daw_engine_metronome(e, metronome);
   signal(SIGINT, on_signal);
   signal(SIGTERM, on_signal);
-  tty_raw();
-  if (raw_tty) {
+  if (daw_cli_tty_raw()) {
     fputs("space play/stop  0 start  , . a bar back/on  l loop  m click  "
           "q quit\n",
           stderr);
@@ -272,16 +240,10 @@ int daw_cli_cmd_play(int argc, char **argv) {
   struct timespec t0;
   clock_gettime(CLOCK_MONOTONIC, &t0);
   DAW_ENGINE_STATE st = {0};
-  const int tty = isatty(2);
+  const int tty = daw_cli_tty_err();
   int printed = -1;
   while (!quit) {
-    struct pollfd pfd = {0, POLLIN, 0};
-    char key = 0;
-    if (raw_tty && poll(&pfd, 1, 50) > 0 && read(0, &key, 1) != 1) {
-      key = 0;
-    } else if (!raw_tty) {
-      poll(NULL, 0, 50);
-    }
+    const char key = daw_cli_tty_key(50);
     daw_engine_collect(e);
     const uint32_t threads_was = st.threads;
     daw_engine_state(e, &st);
@@ -340,7 +302,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
   if (tty) {
     fputc('\n', stderr);
   }
-  tty_restore();
+  daw_cli_tty_restore();
   if (pool && threads < 0 && st.threads) {
     daw_live_hint_save(song, quantum, st.threads); /* where it starts next */
   }
@@ -349,7 +311,7 @@ int daw_cli_cmd_play(int argc, char **argv) {
   clock_gettime(CLOCK_MONOTONIC, &t1);
   const double wall =
       (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
-  const double cpu = cpu_s() - cpu0;
+  const double cpu = daw_cli_cpu_s() - cpu0;
   DAW_DRIVER_INFO di;
   daw_driver_info(d, &di);
   daw_driver_close(d);
@@ -386,7 +348,7 @@ static void sleep_ms(int ms) {
 }
 
 int daw_cli_cmd_latency(int argc, char **argv) {
-  const char *driver = "pipewire", *input = NULL;
+  const char *driver = DAW_DRIVER_DEFAULT, *input = NULL;
   uint32_t quantum = 256;
   for (int i = 0; i < argc; i++) {
     if (strcmp(argv[i], "--driver") == 0 && i + 1 < argc) {

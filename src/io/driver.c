@@ -26,16 +26,17 @@ DAW_DRIVER *daw_driver_open(const char *kind, const DAW_DRIVER_CONFIG *cfg,
   const DAW_DRIVER_KIND *k = NULL;
   if (strcmp(kind, "null") == 0) {
     k = &daw_driver_null;
-#ifndef _WIN32
+#ifdef _WIN32
+  } else if (strcmp(kind, "wasapi") == 0) {
+    k = &daw_driver_wasapi;
+  } else if (strcmp(kind, "wasapi-exclusive") == 0) {
+    k = &daw_driver_wasapi_exclusive;
+#else
   } else if (strcmp(kind, "pipewire") == 0) {
     k = &daw_driver_pipewire;
 #endif
   } else {
-#ifdef _WIN32
-    snprintf(err, errlen, "no driver \"%s\" (null)", kind);
-#else
-    snprintf(err, errlen, "no driver \"%s\" (pipewire, null)", kind);
-#endif
+    snprintf(err, errlen, "no driver \"%s\" (%s)", kind, DAW_DRIVER_NAMES);
     return NULL;
   }
   DAW_DRIVER *d = calloc(1, sizeof(*d));

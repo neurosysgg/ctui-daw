@@ -23,7 +23,9 @@ export WINEPREFIX="${WINHOST_PREFIX:-$HOME/.cache/ctui-daw/winhost}"
 export WINEDEBUG=-all WINEDLLOVERRIDES=winedbg.exe=d
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 cd "$here"
-wine ./ctui-daw.exe >"$out.log" 2>&1 &
+# no sound unless asked for: wine's is the desktop's Pulse server, bar under
+# tools/pulse-private.sh (WIN_SCREEN_DRIVER=wasapi there)
+wine ./ctui-daw.exe --driver "${WIN_SCREEN_DRIVER:-null}" >"$out.log" 2>&1 &
 pid=$!
 sleep "${WIN_SCREEN_START:-10}"
 # x-private's runtime dir: the one that wrote our display's name

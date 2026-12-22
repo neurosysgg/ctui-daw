@@ -78,7 +78,8 @@ keeps its own.
 - `src/ui/*.c` and `arrange/` include no ctui;
 - only `src/vst3/` includes VST3;
 - `src/engine/` includes nothing of `src/os/` but `os/thread.h`;
-- `windows.h` is included only in `src/os/os_win.c` and `src/vst3/*_win.c`;
+- `windows.h` is included only in `src/os/os_win.c` and the `*_win.c` files of `src/io/`,
+  `src/cli/` and `src/vst3/`;
 - an `X_internal.h` is included only from its own directory.
 
 ## Tests
@@ -96,6 +97,7 @@ TEST_JOBS=1 make test  # one at a time
 | Command | What |
 | --- | --- |
 | `make test-pw` | the PipeWire driver's cases, on a PipeWire of their own (`tools/pw-private.sh`) |
+| `make WIN=1 test-wasapi` | Windows' drivers (WASAPI, WinMM) under wine, on a Pulse server of their own (`tools/pulse-private.sh`); the MIDI through the kernel's "Midi Through" |
 | `make test-x` | the plugins' editors, on a headless X server (`tools/x-private.sh`) |
 | `make test-wine` | the Windows helper under wine, in a prefix of its own (`~/.cache/ctui-daw/winhost`, or `WINHOST_PREFIX`); needs mingw |
 | `tools/screens.py [--rev REV] [--rev-cases] [CASE...]` | the screens as text, REV's build (HEAD) against the checkout's, diffed. The cases are in `tools/screens.c`, the checkout's for both (`--rev-cases`: REV's own for its side) |
@@ -110,7 +112,8 @@ guarded test. A new device gets a render test, a new importer a golden or a roun
 trip.
 
 Never run the screen or `ctui-daw play` against your desktop's PipeWire from a
-test: `make test-pw` is what's safe.
+test: `make test-pw` is what's safe. The same for `ctui-daw.exe` under wine, whose
+sound is the desktop's Pulse server: `tools/pulse-private.sh CMD`.
 
 ### tools/plugin_null.py
 
@@ -327,6 +330,10 @@ src/io/                  files and devices
   driver.c               drivers, the null one
   pw.c                   PipeWire
   pw_midi.c              MIDI in
+  wasapi_win.c           Windows' WASAPI: the driver, the endpoints kept up
+  wasapi_open_win.c      its endpoints opened: formats, periods
+  wasapi_rt_win.c        its realtime thread
+  winmm_win.c            Windows' MIDI in and out, the realtime threads (MMCSS)
   streamer.c             streaming's reader
   recorder.c             recording's writer
   latency.c              the round trip measured
@@ -472,7 +479,7 @@ src/cli/                 the command line
   cli_play.c             play, latency
   cli_screen.c           the screen
   cli_sysex.c            sysex: ports, send, receive
-  cli_win.c              in cli_play.c's place on Windows, until it has audio
+  cli_tty.c              the terminal under play (cli_tty_win.c: Windows' console)
   cli_plugins.c          plugins
 tests/                   *_test.c, data/, vst3/plugin.c (a plugin of the suites')
 tools/                   the scripts above, fl_convert.py (a folder of FL projects),

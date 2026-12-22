@@ -111,8 +111,17 @@ the goldens held under wine):
   starts, a render neither (the kit's loads it at its first call:
   tools/winbits.py). The same for the real build, and a message when the
   window can't open (with w5)
-- [ ] w3 audio and MIDI (WASAPI, ASIO; WinMM; MMCSS for the realtime
-  threads; then play and latency in place of cli_win.c's)
+- [ ] w3's rest (WASAPI, WinMM, MMCSS, play and latency are built:
+  notes/roadmap.md "w3 built"):
+  - ASIO: skipped for v0.3 (the user's call, 2026-12-22), reconsidered
+    later: maybe a build flag taking an SDK the builder brings
+    (notes/roadmap.md "w3 built")
+  - on the VM, by hand: WASAPI on Microsoft's own (wine gives no exclusive
+    format, no small periods to tell apart, no realtime): both kinds, the
+    default output changed, a device unplugged and back, the workers
+    realtime, `latency` over a cable, a synth
+  - an input on another clock than the output's slips a few frames when it
+    has drifted a period or two (no resampler)
 - [ ] w4 plugins (the helper on Windows: spawn, pipes, shared memory,
   LoadLibrary; the scan, the editors)
 - [ ] w5 the build, and the user's VM by hand (the console window a

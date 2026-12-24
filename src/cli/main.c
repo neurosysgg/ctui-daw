@@ -189,7 +189,7 @@ static int run(int argc, char **argv) {
   return daw_cli_cmd_screen(argc - 1, argv + 1);
 }
 
-int main(int argc, char **argv) {
+static int command(int argc, char **argv) {
   if (argc == 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-V"))) {
     printf("ctui-daw %s\n", DAW_VERSION);
     return 0;
@@ -208,4 +208,15 @@ int main(int argc, char **argv) {
   int r = run(argc, argv);
   daw_plugins_fini();
   return r;
+}
+
+int main(int argc, char **argv) {
+#ifdef _WIN32
+  daw_cli_gui_begin();
+  const int r = command(argc, argv);
+  daw_cli_gui_end(r);
+  return r;
+#else
+  return command(argc, argv);
+#endif
 }

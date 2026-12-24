@@ -2,6 +2,25 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 165: w5, the package for Windows (2026-12-24)
+
+What's built: notes/roadmap.md "w5 built". `make WIN=1 dist-win` makes the
+zip; docs/windows.md is its README.txt.
+
+- A probe that found "no window" where the message box should be was the
+  probe's: a shell's closed descriptors aren't what Explorer gives a program.
+  Started detached, without handles, the box is there.
+- windows.md's folders, menus and versions checked against the code: the
+  manifest's UTF-8 code page asks for Windows 10 1903 (not 1803, the
+  high-resolution timer's).
+- winbits.py's kit takes the normal ctui-daw.exe now, its own late Vulkan
+  gone.
+
+Checks: 65 suites under ASan, TSan, SSE2, clang and plain (8977
+assertions), 65 under wine (8965), test-x under WIN=1 (81), test-wine (63).
+Lint: the 4 cppcheck findings known since session 160, none new. The real
+Windows not tried yet.
+
 ## Session 164: w4, plugins on Windows: the helper, the scan, the editors (2026-12-24)
 
 What's built and measured: notes/roadmap.md "w4 built".

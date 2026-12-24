@@ -99,6 +99,7 @@ TEST_JOBS=1 make test  # one at a time
 | `make test-pw` | the PipeWire driver's cases, on a PipeWire of their own (`tools/pw-private.sh`) |
 | `make WIN=1 test-wasapi` | Windows' drivers (WASAPI, WinMM) under wine, on a Pulse server of their own (`tools/pulse-private.sh`); the MIDI through the kernel's "Midi Through" |
 | `make test-x` | the plugins' editors, on a headless X server (`tools/x-private.sh`); `make WIN=1 test-x`: the Windows program's, under wine there |
+| `make WIN=1 dist-win` | the zip for Windows (`tools/dist-win.sh`): `ctui-daw.exe` the windowed program, `ctui-daw.com` the console's, the helper, presets, docs and the licences of what's linked in; the symbols stay in `build-win/dist/symbols/` |
 | `make test-wine` | the Windows helper under wine, in a prefix of its own (`~/.cache/ctui-daw/winhost`, or `WINHOST_PREFIX`); needs mingw |
 | `tools/screens.py [--rev REV] [--rev-cases] [CASE...]` | the screens as text, REV's build (HEAD) against the checkout's, diffed. The cases are in `tools/screens.c`, the checkout's for both (`--rev-cases`: REV's own for its side) |
 | `make COV=1 coverage [T=NAME] [SCREENS=1]` | what the suites reach, per module; HTML in `build/cov/html/` |
@@ -490,7 +491,8 @@ tools/                   the scripts above, fl_convert.py (a folder of FL projec
                          a PipeWire client), coverage.py (`make COV=1
                          coverage`'s report), winbits.py with libm_bits.c
                          (Windows' bits against Linux's), win-deps.sh (the
-                         codecs cross-built for `WIN=1`), win-screen.sh with
+                         codecs cross-built for `WIN=1`), dist-win.sh (the
+                         package), win-screen.sh with
                          winsend.c (ctui-daw.exe driven under wine)
 vendor/                  ctui, c-µdsp, vst3_c_api (submodules), minimp3
 presets/                 factory presets

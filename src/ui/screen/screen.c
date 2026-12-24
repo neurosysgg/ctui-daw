@@ -1293,7 +1293,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
    * frame), else ctui-host's over the link; --ctui-host the other way
    * round -- else the terminal */
   int rows = 0, cols = 0;
-  char host_why[256] = "";
+  char host_why[256] = "", own_why[256] = "";
   CTUI_HOSTWIN *hw = NULL;
   const char *pane = getenv(CTUI_HOSTWIN_TERM_ENV);
   if ((pane && *pane) || window) {
@@ -1306,10 +1306,17 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     }
 #ifdef DAW_OWN_WINDOW
     if (!hw && window) {
-      char t[300], why[256];
+      char t[300];
       snprintf(t, sizeof t, "%s - ctui-daw", s.title);
-      s.window = ctui_host_open(t, "ctui-daw", 1600, 1000, &rows, &cols, why,
-                                sizeof why);
+#ifdef _WIN32
+      if (!daw_os_has_library("vulkan-1.dll")) {
+        snprintf(own_why, sizeof own_why,
+                 "Windows has no Vulkan here (vulkan-1.dll): the graphics "
+                 "card's driver brings it");
+      } else
+#endif
+        s.window = ctui_host_open(t, "ctui-daw", 1600, 1000, &rows, &cols,
+                                  own_why, sizeof own_why);
       if (s.window) {
         /* the menu bar its header bar: before the first frame, so the
          * compositor's never shows */
@@ -1324,7 +1331,7 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
         ctui_logf(E_INF, "[DAW:SCREEN] a window of its own: %dx%d\n", cols,
                   rows);
       } else {
-        ctui_logf(E_WRN, "[DAW:SCREEN] no window of its own: %s\n", why);
+        ctui_logf(E_WRN, "[DAW:SCREEN] no window of its own: %s\n", own_why);
       }
     }
 #endif
@@ -1341,6 +1348,15 @@ int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
     }
   }
   int hosted = hw || s.window;
+#ifdef _WIN32
+  if (!hosted) { /* no terminal to fall back on */
+    fprintf(stderr,
+            "ctui-daw's window couldn't be opened: %s.\n\nIt needs Vulkan: "
+            "README.txt beside the program says how to get it, in a virtual "
+            "machine too.\n",
+            own_why[0] ? own_why : "this build has none");
+  }
+#endif
   if (!hosted && ctui_init(E_WRN | E_ERR, &gfx) != 0) {
     daw_driver_close(s.d);
     daw_engine_free(s.e);

@@ -68,4 +68,11 @@ int daw_cli_cmd_plugins(int argc, char **argv);
 /* cli_sysex.c: sysex ports / send FILE PORT / receive FILE PORT (m5b) */
 int daw_cli_cmd_sysex(int argc, char **argv);
 
+#ifdef _WIN32
+/* the windowed program without a stderr (cli_gui_win.c): kept from begin,
+ * shown in a box at end when status isn't 0. Nothing in a console's */
+void daw_cli_gui_begin(void);
+void daw_cli_gui_end(int status);
+#endif
+
 #endif

@@ -52,7 +52,8 @@ without touching the file. Details are in [docs/formats.md](docs/formats.md).
 
 ## Requirements
 
-- Linux on x86-64.
+- Linux on x86-64. A Windows build is in the works for the next release:
+  [docs/windows.md](docs/windows.md).
 - PipeWire. The build needs libpipewire 1.0 or newer; UMP MIDI input needs 1.1
   (`src/io/pw_midi.c`), and older libraries read plain MIDI 1.0 events only.
 - A CPU with AVX2 for the default build (x86-64-v3). On an older CPU, glibc

@@ -5,10 +5,9 @@ comes back compared.
   winbits.py kit [PACKAGE.tar.gz...]
         build the kit (build/winbits/kit/, winbits-kit.zip): libm_bits.exe
         (tools/libm_bits.c: UCRT's libm, this machine's hashes in it),
-        ctui-daw.exe (make WIN=1, vulkan-1.dll loaded at its first call: a
-        machine with no Vulkan hasn't got it, and it wouldn't start) and the
-        projects' packages with this machine's renders' hashes, run.bat to
-        run it all. Without packages: DEFAULT_PACKAGES from
+        ctui-daw.exe (make WIN=1) and the projects' packages with this
+        machine's renders' hashes, run.bat to run it all. Without
+        packages: DEFAULT_PACKAGES from
         ~/Music/ctui-daw, and tools/genproj.c's songs (our own synths,
         which the user's projects leave to plugins)
   winbits.py wine
@@ -46,10 +45,6 @@ SRC = ROOT / "tools" / "libm_bits.c"
 OUT = ROOT / "build" / "winbits"
 FLAGS = ["-O2", "-fno-builtin", "-ffp-contract=off", "-std=c11", "-Wall"]
 WINEPREFIX = pathlib.Path.home() / ".cache" / "ctui-daw" / "winhost"
-VULKAN_DEF = next(
-    (WINEPREFIX.parent / "mingw" / "src").glob("Vulkan-Loader-*/loader/vulkan-1.def"),
-    None,
-)
 PROJECTS = pathlib.Path.home() / "Music" / "ctui-daw"
 # small ones, four with FLAC samples
 DEFAULT_PACKAGES = [
@@ -311,14 +306,8 @@ def libm_part(k):
 
 def render_part(k, packages):
     make = ["make", "-C", ROOT, f"-j{os.cpu_count()}"]
-    lib = OUT / "libvulkan-delay.a"
-    dlltool = "x86_64-w64-mingw32-dlltool"
-    run([dlltool, "-D", "vulkan-1.dll", "-d", VULKAN_DEF, "-y", lib])
-    (ROOT / "ctui-daw.exe").unlink(missing_ok=True)
-    libs = f"HOST_LIBS={lib} -ldelayimp -lgdi32"
-    run([*make, "WIN=1", libs, "ctui-daw.exe"])
-    # moved: `make WIN=1` would take this one for its own
-    shutil.move(ROOT / "ctui-daw.exe", k / "ctui-daw.exe")
+    run([*make, "WIN=1", "ctui-daw.exe"])
+    shutil.copy(ROOT / "ctui-daw.exe", k / "ctui-daw.exe")
     run([*make, "ctui-daw", "build/bin/genproj"])
     (k / "projects").mkdir()
     work = OUT / "work"

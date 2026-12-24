@@ -112,6 +112,10 @@ int daw_os_wake_wait(DAW_OS_WAKE *w, int ms);
  * Windows its event's HANDLE */
 intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *w);
 
+/* whether the system has the library name (Windows: a DLL, loaded and kept:
+ * one of ours linked to load at its first call; POSIX links its own: 1) */
+int daw_os_has_library(const char *name);
+
 /* memory aligned to align (a power of two), size any: free it with
  * daw_os_aligned_free, never free() (Windows' needs its own) */
 void *daw_os_aligned_alloc(size_t align, size_t size);

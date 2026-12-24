@@ -405,6 +405,13 @@ int daw_os_wake_wait(DAW_OS_WAKE *w, int ms) {
 
 intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *w) { return (intptr_t)w->ev; }
 
+int daw_os_has_library(const char *name) {
+  wchar_t *w = wide(name);
+  const HMODULE m = w ? LoadLibraryW(w) : NULL;
+  free(w);
+  return m != NULL;
+}
+
 void *daw_os_aligned_alloc(size_t align, size_t size) {
   return _aligned_malloc(size ? size : 1, align);
 }

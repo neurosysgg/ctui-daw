@@ -157,6 +157,11 @@ int daw_os_wake_wait(DAW_OS_WAKE *w, int ms) {
 
 intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *w) { return w->fd; }
 
+int daw_os_has_library(const char *name) {
+  (void)name;
+  return 1;
+}
+
 void *daw_os_aligned_alloc(size_t align, size_t size) {
   return aligned_alloc(align, (size + align - 1) & ~(align - 1));
 }

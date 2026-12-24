@@ -107,10 +107,6 @@ the goldens held under wine):
   gains that moved the other two are our own arithmetic since (HISTORY.md
   "Session 162"); 9 of 9 expected. Not covered by it: the granular, the
   devices no song in the kit plays
-- [ ] ctui-daw.exe links vulkan-1.dll: on a machine without Vulkan nothing
-  starts, a render neither (the kit's loads it at its first call:
-  tools/winbits.py). The same for the real build, and a message when the
-  window can't open (with w5)
 - [ ] w3's rest (WASAPI, WinMM, MMCSS, play and latency are built:
   notes/roadmap.md "w3 built"):
   - ASIO: skipped for v0.3 (the user's call, 2026-12-22), reconsidered
@@ -130,10 +126,14 @@ the goldens held under wine):
     blocks (wine's timers say nothing of Windows')
   - an editor's window isn't owned by ours (a plugin that hangs would hold
     our input up): it can end up behind. To be tried, and decided, there
-- [ ] w5 the build, and the user's VM by hand (the console window a
-  double click opens: a GUI program, or FreeConsole when started bare; w2's
-  window there: its frame without wine's caption, DPI, a move or resize's
-  contents -- notes/roadmap.md "w2 built")
+- [ ] w5's rest (the package is built, `make WIN=1 dist-win`:
+  notes/roadmap.md "w5 built"), on the VM by hand:
+  - the package: a double click opens no console, `ctui-daw render` in a
+    shell prints and is waited for, the message without Vulkan, the
+    lavapipe steps of docs/windows.md
+  - w2's window: its frame without wine's caption, DPI, the contents while
+    it's moved or resized (notes/roadmap.md "w2 built")
+  - before a release: libsndfile's LGPL and the static link
 
 Beside it in v0.3: project info, built (HISTORY.md "Session 143").
 Left from it: the projects view and the library by tags reading it

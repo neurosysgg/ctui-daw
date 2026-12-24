@@ -159,7 +159,7 @@ CLI_SRC = $(wildcard src/cli/*.c)
 ifneq ($(WIN),)
 CLI_SRC := $(filter-out src/cli/cli_tty.c,$(CLI_SRC))
 else
-CLI_SRC := $(filter-out src/cli/cli_tty_win.c,$(CLI_SRC))
+CLI_SRC := $(filter-out src/cli/%_win.c,$(CLI_SRC))
 endif
 CTUI_SRC = $(wildcard $(CTUI_DIR)/src/*.c $(CTUI_DIR)/src/core/*.c \
   $(CTUI_DIR)/src/widgets/*.c $(CTUI_DIR)/src/json/*.c \
@@ -180,14 +180,17 @@ LIB_OBJ = $(call obj,$(LIB_SRC))
 # src/engine/ may include)
 LIB_OBJ += $(BUILD)/obj/ctui/undo/undo.o
 UDSP_OBJ = $(patsubst $(UDSP_DIR)/src/%.c,$(BUILD)/obj/udsp/%.o,$(UDSP_SRC))
+WINDRES = x86_64-w64-mingw32-windres -I src/os -DDAW_VERSION_NUM=$(shell \
+  sed -n 's/^\#define DAW_VERSION "\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\).*/\1,\2,\3,0/p' src/version.h)
 # Windows: the manifest (UTF-8 as the code page, long paths) in every
 # program, the suites too
 ifneq ($(WIN),)
 WIN_RES = $(BUILD)/obj/src/os/ctui-daw.res.o
 LIB_OBJ += $(WIN_RES)
-$(WIN_RES): src/os/ctui-daw.rc src/os/ctui-daw.manifest
+$(WIN_RES): src/os/ctui-daw.rc src/os/ctui-daw.manifest src/os/ctui-daw.ico \
+  src/version.h
 	@mkdir -p $(dir $@)
-	x86_64-w64-mingw32-windres -I src/os -o $@ $<
+	$(WINDRES) -o $@ $<
 endif
 SCREEN_OBJ = $(call obj,$(SCREEN_SRC))
 CLI_OBJ = $(call obj,$(CLI_SRC))
@@ -224,7 +227,13 @@ HOST_CTUI_SRC = $(addprefix $(CTUI_DIR)/src/,vk/vk.c vk/ttf.c vk/present.c \
   vk/host.c win/win32.c)
 HOST_OBJ = $(patsubst $(CTUI_DIR)/src/%.c,$(BUILD)/obj/ctui/%.o,$(HOST_CTUI_SRC))
 HOST_INC = -I$(HOST_GEN) -I$(HOST_GEN)/vk -isystem $(WIN_DEPS)/include
-HOST_LIBS = -L$(WIN_DEPS)/lib -lvulkan-1 -lgdi32
+# Vulkan's DLL loaded at its first call: a machine without one still runs
+# the command line, and the screen says what's missing
+VULKAN_DELAY = $(BUILD)/libvulkan-delay.a
+$(VULKAN_DELAY): $(wildcard $(WIN_DEPS)/src/Vulkan-Loader-*/loader/vulkan-1.def)
+	@mkdir -p $(dir $@)
+	x86_64-w64-mingw32-dlltool -D vulkan-1.dll -d $< -y $@
+HOST_LIBS = $(VULKAN_DELAY) -ldelayimp -lgdi32
 else
 WL_PROTOCOLS := $(shell pkg-config --variable=pkgdatadir wayland-protocols)
 HOST_XML = $(addprefix $(WL_PROTOCOLS)/,stable/xdg-shell/xdg-shell.xml \
@@ -286,9 +295,17 @@ ifneq ($(WIN),)
 # Windows: the command line and the screen in a window of its own, and the
 # plugins' helper, the one the wine bridge uses too (below)
 all: ctui-daw.exe ctui-daw-vst3.exe
-ctui-daw.exe: $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) $(UDSP_OBJ) \
-  $(HOST_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBS) $(HOST_LIBS)
+WIN_OBJ = $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) $(UDSP_OBJ) $(HOST_OBJ)
+ctui-daw.exe: $(WIN_OBJ) $(VULKAN_DELAY)
+	$(CC) $(CFLAGS) -o $@ $(WIN_OBJ) $(LIBS) $(HOST_LIBS)
+# the same as a windowed program: no console opens with it (cli_gui_win.c).
+# The package's ctui-daw.exe; the one above is its ctui-daw.com
+$(BUILD)/bin/ctui-daw-gui.exe: $(WIN_OBJ) $(VULKAN_DELAY)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -mwindows -o $@ $(WIN_OBJ) $(LIBS) $(HOST_LIBS)
+# the zip for Windows, of what's in the tree
+dist-win: ctui-daw.exe $(BUILD)/bin/ctui-daw-gui.exe ctui-daw-vst3.exe
+	tools/dist-win.sh $(BUILD)/bin/ctui-daw-gui.exe
 else
 all: ctui-daw ctui-daw-vst3
 endif
@@ -633,9 +650,10 @@ $(WIN_OUT)/ctui-daw-vst3.exe: $(WIN_HELPER_SRC) $(wildcard src/vst3/*.h) \
 	  -I$(CTUI_DIR)/src -o $@ $(WIN_HELPER_SRC) $(WIN_OUT)/manifest.o \
 	  -lole32 -lavrt -lgdi32
 # UTF-8 as its code page, as ctui-daw.exe's: a bundle's path comes in it
-$(WIN_OUT)/manifest.o: src/os/ctui-daw.rc src/os/ctui-daw.manifest
+$(WIN_OUT)/manifest.o: src/os/ctui-daw.rc src/os/ctui-daw.manifest \
+  src/os/ctui-daw.ico src/version.h
 	@mkdir -p $(dir $@)
-	x86_64-w64-mingw32-windres -I src/os -o $@ $<
+	$(WINDRES) -o $@ $<
 # beside ctui-daw, where io/plugins/wine.c looks for it
 ctui-daw-vst3.exe: $(WIN_OUT)/ctui-daw-vst3.exe
 	cp $< $@
@@ -751,5 +769,5 @@ clean:
 
 FORCE:
 
-.PHONY: FORCE docs docs-check install uninstall dist fuzz all test test-pw test-wasapi test-wine test-x dirt winhost boundary format clean screens check lint coverage \
+.PHONY: FORCE docs docs-check install uninstall dist dist-win fuzz all test test-pw test-wasapi test-wine test-x dirt winhost boundary format clean screens check lint coverage \
 	genproj bench

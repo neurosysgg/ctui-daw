@@ -1,2 +1,30 @@
-/* the manifest as the program's resource (RT_MANIFEST, id 1) */
+/* the programs' resources: the icon (1, ctui's window looks for it; made
+ * from ctui-daw.svg), the manifest (RT_MANIFEST, id 1), the version
+ * (DAW_VERSION_NUM the Makefile's, from version.h) */
+#include "../version.h"
+
+1 ICON "ctui-daw.ico"
 1 24 "ctui-daw.manifest"
+
+1 VERSIONINFO
+FILEVERSION DAW_VERSION_NUM
+PRODUCTVERSION DAW_VERSION_NUM
+FILEOS 0x4
+FILETYPE 0x1
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "040904B0"
+    {
+      VALUE "ProductName", "ctui-daw"
+      VALUE "FileDescription", "ctui-daw"
+      VALUE "ProductVersion", DAW_VERSION
+      VALUE "FileVersion", DAW_VERSION
+      VALUE "LegalCopyright", "Copyright (c) 2026 neuro.SYS, MIT License"
+    }
+  }
+  BLOCK "VarFileInfo"
+  {
+    VALUE "Translation", 0x409, 0x4B0
+  }
+}

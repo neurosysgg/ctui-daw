@@ -545,6 +545,37 @@ and state sizes. A parameter's text 0.22-0.29 ms (n), 0.06-0.08 (b): wine's
 pipes. A plugin that hangs live is late after 5.4 ms, the block 5.3. The
 winhost prefix's plugins all scan (48 s, beside other work).
 
+### w5 built (2026-12-24): the package
+
+`make WIN=1 dist-win` (tools/dist-win.sh): ctui-daw-VERSION-windows-x64.zip,
+5.7 MB, unpacked anywhere and run. A zip, no installer: nothing needs
+registering, and an unsigned installer is asked about just the same.
+
+- **Two programs of the same objects**, 6.2 MB each: ctui-daw.exe linked as
+  a windowed program (no console opens with it) and ctui-daw.com as a
+  console's. A shell looks for .com before .exe, so `ctui-daw render ...`
+  prints and is waited for. One windowed program with AttachConsole isn't:
+  the shell wouldn't wait. FreeConsole in a console program flashes one.
+- Without a stderr (cli_gui_win.c) what's said there goes to a temp file,
+  shown in a message box when the program ends in an error.
+- **vulkan-1.dll loads at its first call** (a delay import library from the
+  loader's .def). The screen looks for the DLL before opening its window (a
+  delay load that fails is an exception) and says what's missing.
+- An icon (src/os/ctui-daw.svg, the .ico made from it by hand: rsvg-convert,
+  magick), a version resource.
+- Shaders and the font were in the program already. The licences of what's
+  linked in are in licenses/; libsndfile's LGPL, linked statically, is met by
+  the public source and build: worth a second look before a release.
+- Not signed.
+
+Under wine, from a folder with a space and a u-umlaut in its name: the
+window opens; started detached with no handles, without vulkan-1.dll and
+with no driver, the box says which; a render without plugins is Linux's file
+byte for byte.
+
+A VM without a GPU driver needs the Vulkan runtime and lavapipe
+(docs/windows.md); those steps haven't been tried on Windows.
+
 ## Project info (v0.3, beside Windows; decided 2026-12-04; built, session 143)
 
 The user's: FL's project info window -- the common tags, set per song.

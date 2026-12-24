@@ -5,6 +5,12 @@ project's working log, session by session, is [HISTORY.md](HISTORY.md).
 
 ## Unreleased
 
+### New
+
+- **Windows.** ctui-daw runs on Windows 10 (1903 or newer) and 11: a zip to
+  unpack, nothing to install, with Windows' sound (WASAPI) and MIDI, and VST3
+  plugins with their own editors. See [docs/windows.md](docs/windows.md).
+
 ## 0.2.1-beta (2026-12-06)
 
 The sample editor: an audio clip's fades, start and end, cropping, Tonal warping

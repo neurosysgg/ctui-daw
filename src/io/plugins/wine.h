@@ -26,8 +26,8 @@
 #include <stddef.h>
 
 #ifdef _WIN32
-/* Windows runs its plugins itself (w4), never under wine: no prefix, no
- * module that wants one (wine.c isn't built) */
+/* Windows runs its plugins itself (vst3link_win.c), never under wine: no
+ * prefix, no module that wants one (wine.c isn't built) */
 static inline int daw_wine_prefix(char *out, size_t cap) {
   (void)out;
   (void)cap;

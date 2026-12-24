@@ -139,14 +139,13 @@ endif
 ENGINE_SRC = $(wildcard src/engine/*.c src/engine/*/*.c)
 IMPORT_SRC = $(wildcard src/import/*.c src/import/*/*.c)
 IO_SRC = $(wildcard src/io/*.c src/io/*/*.c)
-# Windows: WASAPI and WinMM (*_win.c) for PipeWire, no wine bridge, and no
-# plugin helper started yet (w4): vst3host_none.c in vst3host.c's place.
-# Elsewhere that stand-in isn't built
+# Windows: WASAPI and WinMM (*_win.c) for PipeWire, no wine bridge, and the
+# plugins' helper reached through Windows' own (vst3link_win.c)
 ifneq ($(WIN),)
 IO_SRC := $(filter-out src/io/pw.c src/io/pw_midi.c src/io/plugins/wine.c \
-  src/io/plugins/vst3host.c,$(IO_SRC))
+  src/io/plugins/vst3link_posix.c,$(IO_SRC))
 else
-IO_SRC := $(filter-out src/io/plugins/vst3host_none.c src/io/%_win.c,$(IO_SRC))
+IO_SRC := $(filter-out src/io/%_win.c,$(IO_SRC))
 endif
 UDSP_SRC = $(wildcard $(UDSP_DIR)/src/*/*.c)
 # the screen's logic (keys, layout: no ctui, in the suites) and the
@@ -253,11 +252,11 @@ SCREEN_CFLAGS = -I$(CTUI_DIR)/src
 
 TESTS = $(patsubst tests/%.c,%,$(wildcard tests/*_test.c))
 # Windows: the suites are .exe (the linker names them so), run under wine
-# in a prefix of our own; those over the plugin helper wait for w4, and
-# driver_test.c is PipeWire's (Windows': wasapi_test.c)
+# in a prefix of our own; driver_test.c is PipeWire's (Windows':
+# wasapi_test.c)
 EXE = $(if $(WIN),.exe)
 ifneq ($(WIN),)
-TESTS := $(filter-out vst3_test bridge_test plugins_test driver_test,$(TESTS))
+TESTS := $(filter-out driver_test,$(TESTS))
 else
 TESTS := $(filter-out wasapi_test,$(TESTS))
 endif
@@ -269,7 +268,13 @@ endif
 
 # ctui-daw-vst3, the process a VST3 plugin lives in (src/vst3/: the only
 # code that includes the VST3 header or loads a plugin), over ctui's JSON
+# (Windows: what the suites scan with in their own process; the helper's
+# built below, WIN_HELPER_SRC)
+ifneq ($(WIN),)
+VST3_SRC = $(addprefix src/vst3/,scan.c host.c lists.c instance.c module_win.c)
+else
 VST3_SRC = $(filter-out src/vst3/main.c src/vst3/%_win.c,$(wildcard src/vst3/*.c))
+endif
 VST3_OBJ = $(call obj,$(VST3_SRC))
 VST3_CFLAGS = -isystem $(VST3_DIR) $(SCREEN_CFLAGS)
 OS_OBJ = $(call obj,$(OS_SRC))
@@ -278,9 +283,9 @@ HELPER_OBJ = $(BUILD)/obj/src/vst3/main.o $(VST3_OBJ) $(OS_OBJ) \
   $(BUILD)/obj/src/engine/bridge.o
 
 ifneq ($(WIN),)
-# Windows: the command line and the screen in a window of its own, no
-# helper yet (w4)
-all: ctui-daw.exe
+# Windows: the command line and the screen in a window of its own, and the
+# plugins' helper, the one the wine bridge uses too (below)
+all: ctui-daw.exe ctui-daw-vst3.exe
 ctui-daw.exe: $(CLI_OBJ) $(LIB_OBJ) $(SCREEN_OBJ) $(CTUI_OBJ) $(UDSP_OBJ) \
   $(HOST_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS) $(HOST_LIBS)
@@ -423,28 +428,42 @@ $(BUILD)/test/%$(EXE): tests/%.c tests/daw_test.h tests/rt_guard.c $(LIB_OBJ) \
 	  $(CTUI_LIB) $(RT_WRAP) $(LIBS)
 # the suites' VST3 plugin (tests/vst3/plugin.c) as bundles: itself, and
 # one crashing and one hanging as they're scanned
+ifneq ($(WIN),)
+VST3_ARCH = x86_64-win
+VST3_EXT = vst3
+VST3_LDFLAGS = -static -luser32
+VST3_HELPER = $(BUILD)/bin/ctui-daw-vst3.exe
+$(VST3_HELPER): build/winhost/ctui-daw-vst3.exe
+	@mkdir -p $(dir $@)
+	cp $< $@
+else
 VST3_ARCH = $(shell uname -m)-linux
+VST3_EXT = so
+VST3_LDFLAGS = -fPIC
+VST3_HELPER = $(BUILD)/bin/ctui-daw-vst3
+endif
 VST3_TEST = $(BUILD)/test/vst3
 VST3_BUNDLES = $(foreach b,test crash hang,\
-  $(VST3_TEST)/ctui-daw-$(b).vst3/Contents/$(VST3_ARCH)/ctui-daw-$(b).so)
-$(VST3_TEST)/ctui-daw-test.vst3/%.so: VARIANT =
-$(VST3_TEST)/ctui-daw-crash.vst3/%.so: VARIANT = -DDAW_TEST_PLUGIN_CRASH
-$(VST3_TEST)/ctui-daw-hang.vst3/%.so: VARIANT = -DDAW_TEST_PLUGIN_HANG
+  $(VST3_TEST)/ctui-daw-$(b).vst3/Contents/$(VST3_ARCH)/ctui-daw-$(b).$(VST3_EXT))
+$(VST3_TEST)/ctui-daw-test.vst3/%.$(VST3_EXT): VARIANT =
+$(VST3_TEST)/ctui-daw-crash.vst3/%.$(VST3_EXT): VARIANT = -DDAW_TEST_PLUGIN_CRASH
+$(VST3_TEST)/ctui-daw-hang.vst3/%.$(VST3_EXT): VARIANT = -DDAW_TEST_PLUGIN_HANG
 $(VST3_BUNDLES): tests/vst3/plugin.c
 	@mkdir -p $(dir $@)
-	$(CC) -std=c11 -Wall -Wextra -O2 -g -fPIC -shared $(VARIANT) \
-	  -isystem $(VST3_DIR) -o $@ $< -lm
+	$(CC) -std=c11 -Wall -Wextra -O2 -g -shared $(VARIANT) \
+	  -isystem $(VST3_DIR) -o $@ $< $(VST3_LDFLAGS) -lm
 # the suites over the plugin: its bundles and the helper built first
-VST3_SUITES = $(BUILD)/test/vst3_test $(BUILD)/test/bridge_test \
-  $(BUILD)/test/plugins_test
-$(VST3_SUITES): $(BUILD)/test/%: tests/%.c tests/daw_test.h tests/rt_guard.c \
+VST3_SUITES = $(patsubst %,$(BUILD)/test/%$(EXE),vst3_test bridge_test \
+  plugins_test)
+$(VST3_SUITES): $(BUILD)/test/%$(EXE): tests/%.c tests/daw_test.h \
+  tests/test_proc.h tests/rt_guard.c \
   $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) $(VST3_BUNDLES) \
-  $(BUILD)/bin/ctui-daw-vst3
+  $(VST3_HELPER)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(VST3_CFLAGS) -Itests -DVST3_TEST='"../$(VST3_TEST)"' \
-	  -DVST3_HELPER='"../$(BUILD)/bin/ctui-daw-vst3"' -o $@ $< \
+	  -DVST3_HELPER='"../$(VST3_HELPER)"' -o $@ $< \
 	  tests/rt_guard.c $(LIB_OBJ) $(VST3_OBJ) $(UDSP_OBJ) $(CTUI_LIB) \
-	  $(RT_WRAP) $(LIBS) -ldl -lxcb
+	  $(RT_WRAP) $(LIBS) $(if $(WIN),,-ldl -lxcb)
 
 # its zips are made with ctui's deflate (tests/zip_write.h)
 ZIP_SUITES = $(patsubst %,$(BUILD)/test/%$(EXE),dawproject_test plugins_test \
@@ -497,7 +516,7 @@ boundary:
 	@! grep -rnE --include='*.[ch]' '#include *"os/' src/engine | grep -v '"os/thread.h"' \
 	  || { echo "src/engine/ may include os/thread.h only (no files)"; exit 1; }
 	@! grep -rlE --include='*.[ch]' '#include *<windows\.h>' src \
-	  | grep -vE '^src/os/os_win\.c$$|^src/(vst3|io|cli)/[a-z_]+_win\.c$$|^src/io/wasapi_internal\.h$$' \
+	  | grep -vE '^src/os/os_win\.c$$|^src/(vst3|io|io/plugins|cli)/[a-z_0-9]+_win\.c$$|^src/io/wasapi_internal\.h$$' \
 	  || { echo "windows.h only in a _win.c file (its names clash with ours)"; exit 1; }
 	@! grep -rlE --include='*.[ch]' --exclude-dir=vst3 '#include *[<"](vst3_c_api|vst3/)' src \
 	  || { echo "only src/vst3/ (the helper) may include VST3"; exit 1; }
@@ -571,9 +590,10 @@ bench: genproj
 	$(BUILD)/bin/dawbench $(BENCH_DIR)/dubstep $(BENCH_DIR)/house \
 	  $(BENCH_DIR)/dnb --block $(or $(BLOCK),256)
 
-# the plugins' editors, on an X server of the suites' own
-test-x: $(addprefix $(BUILD)/test/,$(TESTS))
-	tools/x-private.sh $(MAKE) test T=bridge
+# the plugins' editors, on an X server of the suites' own (WIN=1: the
+# Windows helper's windows, under wine there)
+test-x: $(addprefix $(BUILD)/test/,$(addsuffix $(EXE),$(TESTS)))
+	tools/x-private.sh $(MAKE) WIN=$(WIN) test T=bridge
 
 # the PipeWire cases, against a PipeWire of the test's own
 test-pw: $(addprefix $(BUILD)/test/,$(TESTS))
@@ -602,14 +622,20 @@ $(WIN_OUT)/vst3host.exe: tools/winhost/vst3host.c src/vst3/host.c \
 	$(WIN_CC) $(WIN_FLAGS) -Isrc -o $@ $(filter %.c,$^) -lpsapi -lm
 # the plugin helper for Windows plugins (io/plugins/wine.h: the bridge under wine)
 WIN_HELPER_SRC = src/vst3/main_win.c src/vst3/hosting_win.c \
+  src/vst3/editor_win.c \
   src/vst3/module_win.c src/vst3/hostcore.c src/vst3/scan.c src/vst3/host.c \
   src/vst3/lists.c src/vst3/instance.c src/engine/bridge.c \
   tools/winhost/json_lite.c
 $(WIN_OUT)/ctui-daw-vst3.exe: $(WIN_HELPER_SRC) $(wildcard src/vst3/*.h) \
-  tools/winhost/inc/json/json.h
+  tools/winhost/inc/json/json.h $(WIN_OUT)/manifest.o
 	@mkdir -p $(dir $@)
 	$(WIN_CC) $(WIN_FLAGS) -pthread -Itools/winhost/inc -Isrc \
-	  -I$(CTUI_DIR)/src -o $@ $(WIN_HELPER_SRC)
+	  -I$(CTUI_DIR)/src -o $@ $(WIN_HELPER_SRC) $(WIN_OUT)/manifest.o \
+	  -lole32 -lavrt -lgdi32
+# UTF-8 as its code page, as ctui-daw.exe's: a bundle's path comes in it
+$(WIN_OUT)/manifest.o: src/os/ctui-daw.rc src/os/ctui-daw.manifest
+	@mkdir -p $(dir $@)
+	x86_64-w64-mingw32-windres -I src/os -o $@ $<
 # beside ctui-daw, where io/plugins/wine.c looks for it
 ctui-daw-vst3.exe: $(WIN_OUT)/ctui-daw-vst3.exe
 	cp $< $@

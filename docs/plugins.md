@@ -16,12 +16,15 @@ so a crash takes down that plugin and not the program.
 follows. Folders are searched four levels deep. Anything named `.vst3` counts, a
 bundle or a bare module.
 
+On Windows the folders are `%LOCALAPPDATA%\Programs\Common\VST3` and
+`%COMMONPROGRAMFILES%\VST3`, and `VST3_PATH` is separated by semicolons.
+
 `ctui-daw plugins` lists what's there.
 
 ## The helper
 
 `ctui-daw-vst3` is found beside `ctui-daw`, then in `../lib/ctui-daw/`, or from
-`CTUI_DAW_VST3`. Without it there's no plugin hosting. It's the only code that
+`CTUI_DAW_VST3` (on Windows `ctui-daw-vst3.exe`). Without it there's no plugin hosting. It's the only code that
 includes VST3's headers or loads a plugin.
 
 Each instance is a `ctui-daw-vst3 host` process, sharing a memory block with the
@@ -113,6 +116,9 @@ plugin's own window. `e` again or the window's close button closes it.
 The window is an X11 one of the helper's, through XWayland on Wayland. It needs an
 X display (`DISPLAY`). A plugin without an X11 view has no editor here. Windows
 plugins under wine have no editor.
+
+On Windows it's a window of the helper's too, apart from the program's own: it can
+end up behind it, and has a taskbar button to bring it back.
 
 What's moved in the editor comes back as a knob would: into the project, one undo
 step per gesture, recorded to automation while armed. A preset the plugin loads

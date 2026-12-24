@@ -16,10 +16,14 @@
 /* the bundle's directory for this machine: VST3's "x86_64-linux",
  * "aarch64-linux", ...; Windows' "x86_64-win" */
 #ifdef _WIN32
+#define MODULE_EXT ".vst3"
+#define PATH_SEPS ";"
 static void arch_dir(char *out, size_t cap) {
   snprintf(out, cap, "x86_64-win");
 }
 #else
+#define MODULE_EXT ".so"
+#define PATH_SEPS ":"
 static void arch_dir(char *out, size_t cap) {
   struct utsname u;
   const char *m = uname(&u) == 0 ? u.machine : "x86_64";
@@ -32,7 +36,11 @@ static void arch_dir(char *out, size_t cap) {
 
 static int ends_with(const char *s, size_t n, const char *tail) {
   size_t t = strlen(tail);
+#ifdef _WIN32
+  return n > t && strncasecmp(s + n - t, tail, t) == 0; /* as its files */
+#else
   return n > t && strncmp(s + n - t, tail, t) == 0;
+#endif
 }
 
 int daw_vst3_bundle_so(const char *path, char *out, size_t cap) {
@@ -51,7 +59,8 @@ int daw_vst3_bundle_so(const char *path, char *out, size_t cap) {
       (int)sizeof dir) {
     return 0;
   }
-  /* NAME.so for NAME.vst3, as the SDK's module loader looks */
+  /* NAME.so (Windows: NAME.vst3) for NAME.vst3, as the SDK's module loader
+   * looks */
   size_t n = strlen(path);
   while (n > 1 && path[n - 1] == '/') {
     n--;
@@ -61,16 +70,17 @@ int daw_vst3_bundle_so(const char *path, char *out, size_t cap) {
     b--;
   }
   size_t len = n - b - (ends_with(path, n, ".vst3") ? 5 : 0);
-  if (snprintf(out, cap, "%s/%.*s.so", dir, (int)len, path + b) < (int)cap &&
+  if (snprintf(out, cap, "%s/%.*s" MODULE_EXT, dir, (int)len, path + b) <
+          (int)cap &&
       stat(out, &st) == 0 && S_ISREG(st.st_mode)) {
     return 1;
   }
-  /* else the only .so there (a bundle renamed) */
+  /* else the only module there (a bundle renamed) */
   DAW_OS_DIR *d = daw_os_opendir(dir);
   int found = 0;
   const DAW_OS_DIRENT *e;
   while (d && (e = daw_os_readdir(d))) {
-    if (ends_with(e->d_name, strlen(e->d_name), ".so")) {
+    if (ends_with(e->d_name, strlen(e->d_name), MODULE_EXT)) {
       found++;
       if (snprintf(out, cap, "%s/%s", dir, e->d_name) >= (int)cap) {
         found = 2;
@@ -125,14 +135,31 @@ char **daw_vst3_search_paths(void) {
   const char *env = getenv("VST3_PATH");
   if (env) {
     char *copy = strdup(env), *save = NULL;
-    for (char *p = copy ? strtok_r(copy, ":", &save) : NULL; p;
-         p = strtok_r(NULL, ":", &save)) {
+    for (char *p = copy ? strtok_r(copy, PATH_SEPS, &save) : NULL; p;
+         p = strtok_r(NULL, PATH_SEPS, &save)) {
       add(&l, p);
     }
     free(copy);
     wine_dir(&l);
     return done(&l);
   }
+#ifdef _WIN32
+  /* the SDK's two: the user's own, the machine's */
+  static const char *const DIRS[][2] = {
+      {"LOCALAPPDATA", "/Programs/Common/VST3"},
+      {"COMMONPROGRAMFILES", "/VST3"}};
+  for (size_t i = 0; i < sizeof DIRS / sizeof *DIRS; i++) {
+    const char *base = getenv(DIRS[i][0]);
+    char p[4096];
+    if (base && *base &&
+        snprintf(p, sizeof p, "%s%s", base, DIRS[i][1]) < (int)sizeof p) {
+      for (char *c = p; *c; c++) {
+        *c = *c == '\\' ? '/' : *c;
+      }
+      add(&l, p);
+    }
+  }
+#else
   const char *home = daw_os_home();
   if (home && *home) {
     char p[4096];
@@ -141,6 +168,7 @@ char **daw_vst3_search_paths(void) {
   }
   add(&l, "/usr/lib/vst3");
   add(&l, "/usr/local/lib/vst3");
+#endif
   wine_dir(&l);
   return done(&l);
 }

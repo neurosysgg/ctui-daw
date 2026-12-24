@@ -10,7 +10,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/utime.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -171,10 +170,23 @@ int daw_os_set_mtime(const char *path, int64_t sec) {
   if (!w) {
     return -1;
   }
-  struct __utimbuf64 t = {.actime = sec, .modtime = sec};
-  const int r = _wutime64(w, &t);
+  /* the attributes' right alone: _wutime64 asks to write the file, which a
+   * program or a DLL that's running refuses */
+  const HANDLE h =
+      CreateFileW(w, FILE_WRITE_ATTRIBUTES,
+                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                  OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
   free(w);
-  return r;
+  const uint64_t n = (uint64_t)sec * 10000000 + 116444736000000000ULL;
+  const FILETIME t = {(DWORD)n, (DWORD)(n >> 32)};
+  const BOOL ok = h != INVALID_HANDLE_VALUE && SetFileTime(h, NULL, &t, &t);
+  if (!ok) {
+    set_errno(GetLastError());
+  }
+  if (h != INVALID_HANDLE_VALUE) {
+    CloseHandle(h);
+  }
+  return ok ? 0 : -1;
 }
 
 int daw_os_fsync(int fd) { return _commit(fd); }

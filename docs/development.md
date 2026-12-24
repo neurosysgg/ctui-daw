@@ -79,7 +79,7 @@ keeps its own.
 - only `src/vst3/` includes VST3;
 - `src/engine/` includes nothing of `src/os/` but `os/thread.h`;
 - `windows.h` is included only in `src/os/os_win.c` and the `*_win.c` files of `src/io/`,
-  `src/cli/` and `src/vst3/`;
+  `src/io/plugins/`, `src/cli/` and `src/vst3/`;
 - an `X_internal.h` is included only from its own directory.
 
 ## Tests
@@ -98,7 +98,7 @@ TEST_JOBS=1 make test  # one at a time
 | --- | --- |
 | `make test-pw` | the PipeWire driver's cases, on a PipeWire of their own (`tools/pw-private.sh`) |
 | `make WIN=1 test-wasapi` | Windows' drivers (WASAPI, WinMM) under wine, on a Pulse server of their own (`tools/pulse-private.sh`); the MIDI through the kernel's "Midi Through" |
-| `make test-x` | the plugins' editors, on a headless X server (`tools/x-private.sh`) |
+| `make test-x` | the plugins' editors, on a headless X server (`tools/x-private.sh`); `make WIN=1 test-x`: the Windows program's, under wine there |
 | `make test-wine` | the Windows helper under wine, in a prefix of its own (`~/.cache/ctui-daw/winhost`, or `WINHOST_PREFIX`); needs mingw |
 | `tools/screens.py [--rev REV] [--rev-cases] [CASE...]` | the screens as text, REV's build (HEAD) against the checkout's, diffed. The cases are in `tools/screens.c`, the checkout's for both (`--rev-cases`: REV's own for its side) |
 | `make COV=1 coverage [T=NAME] [SCREENS=1]` | what the suites reach, per module; HTML in `build/cov/html/` |
@@ -350,7 +350,8 @@ src/io/                  files and devices
     vst3scan.c           scans, cached
     vst3dev.c            a class as a device type
     vst3host.c           an instance's helper
-    vst3host_none.c      in its place where there's no helper yet (Windows)
+    vst3link_posix.c     its process, shared block, wakes and channel on Linux
+    vst3link_win.c       the same on Windows
     vstpreset.c          .vstpreset
     wine.c               the helper under wine
     vst3proto.h, vst3proto_kinds.h   the control socket's messages
@@ -471,7 +472,7 @@ src/vst3/                ctui-daw-vst3: the only code that includes VST3
   hosting.c              `host`: its threads and socket
   editor.c               a plugin's window
   runloop.c              VST3's IRunLoop
-  main_win.c, hosting_win.c, module_win.c   the same for Windows
+  main_win.c, hosting_win.c, module_win.c, editor_win.c   the same for Windows
 src/cli/                 the command line
   main.c                 usage, dispatch
   cli_project.c          save, import, tree, pack, unpack, take, library, map

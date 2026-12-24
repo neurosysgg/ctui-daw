@@ -1,4 +1,4 @@
-/* module.h under wine (the Windows helper, hosting_win.c): a bundle's
+/* module.h on Windows (hosting_win.c), under wine or not: a bundle's
  * DLL -- BUNDLE/Contents/x86_64-win/NAME.vst3, or BUNDLE itself when
  * it's a file -- loaded, its InitDll called, its factory taken. */
 
@@ -8,6 +8,24 @@
 #include <string.h>
 
 #include "module.h"
+
+/* a bundle renamed (its first n bytes the path): the only module there is
+ * it, as daw_vst3_bundle_so finds it */
+static void only_module(DAW_VST3_MODULE *m, const char *bundle, size_t n) {
+  char p[4096];
+  WIN32_FIND_DATAA f;
+  snprintf(p, sizeof p, "%.*s/Contents/x86_64-win/*.vst3", (int)n, bundle);
+  HANDLE d = FindFirstFileA(p, &f);
+  if (d != INVALID_HANDLE_VALUE) {
+    char name[MAX_PATH];
+    snprintf(name, sizeof name, "%s", f.cFileName);
+    if (!FindNextFileA(d, &f)) {
+      snprintf(m->so, sizeof m->so, "%.*s/Contents/x86_64-win/%s", (int)n,
+               bundle, name);
+    }
+    FindClose(d);
+  }
+}
 
 int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,
                          size_t cap) {
@@ -28,10 +46,20 @@ int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,
     }
     snprintf(m->so, sizeof m->so, "%.*s/Contents/x86_64-win/%.*s", (int)n,
              bundle, (int)(n - b), bundle + b);
+    if (GetFileAttributesA(m->so) == INVALID_FILE_ATTRIBUTES) {
+      only_module(m, bundle, n);
+    }
   } else {
     snprintf(m->so, sizeof m->so, "%s", bundle);
   }
-  HMODULE h = LoadLibraryA(m->so);
+  /* whole and with '\\', what the loader asks for to look beside the
+   * module for the DLLs it needs */
+  char full[4096];
+  const DWORD len = GetFullPathNameA(m->so, sizeof full, full, NULL);
+  if (len && len < sizeof full) {
+    snprintf(m->so, sizeof m->so, "%s", full);
+  }
+  HMODULE h = LoadLibraryExA(m->so, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (!h) {
     snprintf(err, cap, "LoadLibrary %s: error %lu", m->so, GetLastError());
     return 0;

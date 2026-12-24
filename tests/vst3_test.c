@@ -5,7 +5,6 @@
 
 #define _GNU_SOURCE
 
-#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -17,11 +16,24 @@
 #include "io/plugins/vst3scan.h"
 #include "vst3/host.h"
 #include "vst3/lists.h"
+#ifndef _WIN32
 #include "vst3/runloop.h"
+#endif
 #include "vst3/scan.h"
 #include "json/json.h"
 
+#ifdef _WIN32
+#define ARCH_SO(name) "/Contents/x86_64-win/" name ".vst3"
+#else
 #define ARCH_SO(name) "/Contents/x86_64-linux/" name ".so"
+#endif
+/* a helper's silence that's a hang: past what it takes to start (wine's, on a
+ * busy machine, over half a second) */
+#ifdef _WIN32
+#define SCAN_MS 1500
+#else
+#define SCAN_MS 500
+#endif
 #define TEST_BUNDLE VST3_TEST "/ctui-daw-test.vst3"
 #define CRASH_BUNDLE VST3_TEST "/ctui-daw-crash.vst3"
 #define HANG_BUNDLE VST3_TEST "/ctui-daw-hang.vst3"
@@ -216,6 +228,7 @@ static void check_test_bundle(const DAW_VST3_BUNDLE *b, const char *how) {
 }
 
 /* a timer handler counting its ticks and its references */
+#ifndef _WIN32 /* the Linux run loop */
 typedef struct {
   struct Steinberg_Linux_ITimerHandler h;
   int ticks, refs;
@@ -294,6 +307,8 @@ static void test_run_loop(void) {
                   "reset: everything let go (before a module's unloaded)");
 }
 
+#endif
+
 static void test_scan_here(void) {
   CTUI_BUF b = {0};
   int ok = daw_vst3_scan(TEST_BUNDLE, &b, NULL, NULL);
@@ -347,19 +362,33 @@ static void test_find(void) {
   DAW_TEST_ASSERT(n == 3, "found in the folders under one (%d)", n);
   daw_vst3_list_free(found);
 
+#ifdef _WIN32
+  setenv("VST3_PATH", "/a;/b", 1);
+#else
   setenv("VST3_PATH", "/a:/b", 1);
+#endif
   char **paths = daw_vst3_search_paths();
   DAW_TEST_ASSERT(paths && strcmp(paths[0], "/a") == 0 &&
                       strcmp(paths[1], "/b") == 0 && !paths[2],
                   "$VST3_PATH's folders");
   daw_vst3_list_free(paths);
   unsetenv("VST3_PATH");
+#ifdef _WIN32
+  setenv("LOCALAPPDATA", "C:\\u\\Local", 1);
+  setenv("COMMONPROGRAMFILES", "C:\\Common Files", 1);
+  paths = daw_vst3_search_paths();
+  DAW_TEST_ASSERT(
+      paths && strcmp(paths[0], "C:/u/Local/Programs/Common/VST3") == 0 &&
+          strcmp(paths[1], "C:/Common Files/VST3") == 0 && !paths[2],
+      "else the SDK's two");
+#else
   setenv("HOME", "/home/x", 1);
   paths = daw_vst3_search_paths();
   DAW_TEST_ASSERT(paths && strcmp(paths[0], "/home/x/.vst3") == 0 &&
                       strcmp(paths[1], "/usr/lib/vst3") == 0 &&
                       strcmp(paths[2], "/usr/local/lib/vst3") == 0,
                   "else the SDK's three");
+#endif
   daw_vst3_list_free(paths);
 }
 
@@ -378,7 +407,7 @@ static void test_scan_child(void) {
   snprintf(cache, sizeof cache, "%s/cache/ctui-daw/vst3.json", dir);
   const char *bundles[] = {TEST_BUNDLE, CRASH_BUNDLE, HANG_BUNDLE,
                            VST3_TEST "/none.vst3", NULL};
-  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, cache, 500, 0};
+  DAW_VST3_SCAN_OPTS o = {VST3_HELPER, cache, SCAN_MS, 0};
   DAW_VST3_PLUGINS p;
   uint32_t scanned = 0;
   DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &o, &scanned) &&
@@ -426,19 +455,17 @@ static void test_scan_child(void) {
 
   /* a module changed: scanned again, the rest as they were */
   const char *so = TEST_BUNDLE ARCH_SO("ctui-daw-test");
-  struct timespec times[2] = {{0, UTIME_OMIT}, {12345, 0}};
-  struct stat before;
-  stat(so, &before);
-  utimensat(AT_FDCWD, so, times, 0);
+  struct timespec before = {0, 0};
+  daw_os_mtime(so, &before);
+  daw_os_set_mtime(so, 12345);
   DAW_TEST_ASSERT(
       daw_vst3_scan_bundles(&p, bundles, &o, &scanned) && scanned == 2 &&
           bundle_at(&p, TEST_BUNDLE) && !bundle_at(&p, TEST_BUNDLE)->error,
       "a module changed: it and the timed out one scanned (%u)", scanned);
   daw_vst3_plugins_free(&p);
-  times[1] = before.st_mtim;
-  utimensat(AT_FDCWD, so, times, 0);
+  daw_os_set_mtime(so, before.tv_sec);
 
-  DAW_VST3_SCAN_OPTS bad = {VST3_TEST "/no-helper", NULL, 500, 0};
+  DAW_VST3_SCAN_OPTS bad = {VST3_TEST "/no-helper", NULL, SCAN_MS, 0};
   DAW_TEST_ASSERT(daw_vst3_scan_bundles(&p, bundles, &bad, &scanned) &&
                       bundle_at(&p, TEST_BUNDLE) &&
                       strstr(bundle_at(&p, TEST_BUNDLE)->error, "couldn't"),
@@ -537,7 +564,9 @@ int main(void) {
   }
   test_strings();
   test_stream();
+#ifndef _WIN32
   test_run_loop();
+#endif
   test_scan_here();
   test_find();
   test_scan_child();

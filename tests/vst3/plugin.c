@@ -57,9 +57,9 @@ typedef unsigned useconds_t;
  *   it, the figure said at once, no restart asked for -- or, 2, asked
  *   for at its timer's next tick (Serum 2's way).
  *
- * The gain's controller has an editor (d6d): an X11 view drawing
- * nothing that, attached, asks its frame for the run loop, ticks a timer
- * on it and resizes itself to 320 x 200 (its first size 200 x 100);
+ * The gain's controller has an editor (d6d): an X11 (Windows: HWND) view
+ * drawing nothing that, attached, asks its frame for the run loop, ticks a
+ * timer on it and resizes itself to 320 x 200 (its first size 200 x 100);
  * ticking, it moves its Gain as a hand would (tick 5), resizes itself
  * to 360 x 240 (10) and loads a "preset" (15: the values changed);
  * what a host's window, run loop and resizeView are tested with.
@@ -714,6 +714,9 @@ typedef struct {
   struct Steinberg_IPlugFrame *frame;
   struct Steinberg_Linux_IRunLoop *loop;
   int w, h, ticks;
+#if defined(_WIN32)
+  HWND win; /* a child of the host's window, its timer the ticks */
+#endif
 } VIEW;
 
 static Steinberg_tresult view_qi(VIEW *v, const Steinberg_TUID iid,
@@ -749,10 +752,43 @@ static Steinberg_uint32 pv_rel(void *s) {
 
 static Steinberg_tresult pv_platform(void *s, Steinberg_FIDString type) {
   (void)s;
-  return type && !strcmp(type, Steinberg_kPlatformTypeX11EmbedWindowID)
-             ? Steinberg_kResultOk
-             : Steinberg_kResultFalse;
+#if defined(_WIN32)
+  const char *ours = Steinberg_kPlatformTypeHWND;
+#else
+  const char *ours = Steinberg_kPlatformTypeX11EmbedWindowID;
+#endif
+  return type && !strcmp(type, ours) ? Steinberg_kResultOk
+                                     : Steinberg_kResultFalse;
 }
+
+#if defined(_WIN32)
+static void tm_tick(void *s);
+
+/* WM_APP + 7: a message loop of the plugin's own, as a dialog of its runs
+ * one, until WM_APP + 8 (its window's text "in" meanwhile) */
+static LRESULT CALLBACK view_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+  if (m == WM_APP + 7) {
+    MSG msg;
+    SetWindowTextA(w, "in");
+    while (GetMessageA(&msg, NULL, 0, 0) > 0 && msg.message != WM_APP + 8) {
+      DispatchMessageA(&msg);
+    }
+    SetWindowTextA(w, "");
+    return 0;
+  }
+  return DefWindowProcA(w, m, wp, lp);
+}
+
+static void CALLBACK view_timer(HWND w, UINT m, UINT_PTR id, DWORD t) {
+  (void)m;
+  (void)id;
+  (void)t;
+  VIEW *v = (VIEW *)GetWindowLongPtrA(w, GWLP_USERDATA);
+  if (v) {
+    tm_tick(&v->timer);
+  }
+}
+#endif
 
 static Steinberg_tresult pv_attached(void *s, void *parent,
                                      Steinberg_FIDString type) {
@@ -760,6 +796,16 @@ static Steinberg_tresult pv_attached(void *s, void *parent,
   if (!parent || pv_platform(s, type) != Steinberg_kResultOk || !v->frame) {
     return Steinberg_kResultFalse;
   }
+#if defined(_WIN32)
+  v->win = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 320,
+                           200, parent, NULL, NULL, NULL);
+  if (!v->win) {
+    return Steinberg_kResultFalse;
+  }
+  SetWindowLongPtrA(v->win, GWLP_USERDATA, (LONG_PTR)v);
+  SetWindowLongPtrA(v->win, GWLP_WNDPROC, (LONG_PTR)view_proc);
+  SetTimer(v->win, 1, 20, view_timer);
+#endif
   void *loop = NULL;
   if (v->frame->lpVtbl->queryInterface(v->frame, Steinberg_Linux_IRunLoop_iid,
                                        &loop) == Steinberg_kResultOk) {
@@ -772,6 +818,12 @@ static Steinberg_tresult pv_attached(void *s, void *parent,
 
 static Steinberg_tresult pv_removed(void *s) {
   VIEW *v = SELF(VIEW, view, s);
+#if defined(_WIN32)
+  if (v->win) {
+    DestroyWindow(v->win); /* its timer with it */
+    v->win = NULL;
+  }
+#endif
   if (v->loop) {
     v->loop->lpVtbl->unregisterTimer(v->loop, &v->timer);
     v->loop->lpVtbl->release(v->loop);

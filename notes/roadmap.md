@@ -515,6 +515,36 @@ user's idea for then: bring your own SDK, a build flag naming its folder
 any of it; whoever builds with it has the SDK's terms to keep. To check
 then: what those terms say of our driver's own source calling it.
 
+### w4 built (2026-12-24): the plugins' helper, the scan, the editors
+
+`ctui-daw-vst3.exe`, the wine bridge's helper, beside ctui-daw.exe (`make
+WIN=1` builds both; mingw's gcc for the helper, as `make winhost`). The DAW's
+side is src/io/plugins/vst3link_win.c, behind the same vst3link.h as Linux's.
+
+- The block is a file mapping, a block's wakes two events, the control
+  channel a pipe each way (one duplex pipe would have the helper's blocked
+  read hold up its writes), our ends overlapped so a read waits for a while
+  and stays pending. The helper inherits those five handles and no others.
+- A nap is bounded by a high-resolution timer, not the wait's own timeout
+  (the system's tick, up to 15.6 ms, is past a block's deadline).
+- The helpers are in a job that ends with the DAW, however it ends. No
+  crash dialogs.
+- The helper's block thread is MMCSS "Pro Audio", as the DAW's own.
+- Searched: %LOCALAPPDATA%/Programs/Common/VST3, %COMMONPROGRAMFILES%/VST3,
+  or VST3_PATH's (';').
+- The editor (src/vst3/editor_win.c): a window of the helper's, not owned by
+  the DAW's -- an owner in another process ties the two's input together, and
+  a plugin that hangs would hold the DAW up. So it can end up behind ours.
+  Per-monitor DPI, the scale told to the plugin (IPlugViewContentScaleSupport).
+  Under the wine bridge there's still none.
+
+Measured under wine, ctui-daw.exe hosting (n) against ctui-daw's wine bridge
+(b), 93 blocks of 1024 (`plugins --try`): Dirt 1.181 ms a block (n), 1.152
+(b); Phase Plant 0.061, 0.061; Carve EQ 0.133, 0.132; the same peaks, latency
+and state sizes. A parameter's text 0.22-0.29 ms (n), 0.06-0.08 (b): wine's
+pipes. A plugin that hangs live is late after 5.4 ms, the block 5.3. The
+winhost prefix's plugins all scan (48 s, beside other work).
+
 ## Project info (v0.3, beside Windows; decided 2026-12-04; built, session 143)
 
 The user's: FL's project info window -- the common tags, set per song.

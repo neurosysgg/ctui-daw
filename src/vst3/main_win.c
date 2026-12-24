@@ -1,7 +1,8 @@
-/* ctui-daw-vst3.exe: main.c's helper built for Windows, run under wine
- * (io/plugins/wine.h): `scan BUNDLE`, what a Windows bundle holds, as the Linux
- * helper's JSON; `host BUNDLE CID`, one instance played through the
- * bridge (hosting_win.c). BUNDLE a wine path (Z:\...). */
+/* ctui-daw-vst3.exe: main.c's helper built for Windows -- beside a
+ * Windows ctui-daw, or run under wine by a Linux one (io/plugins/wine.h; BUNDLE
+ * a wine path, Z:\..., then): `scan BUNDLE`, what a bundle holds, as the
+ * Linux helper's JSON; `host BUNDLE CID FDS`, one instance played through
+ * the bridge (hosting_win.c). */
 
 #include <windows.h>
 
@@ -15,8 +16,9 @@
 
 static void usage(void) {
   fputs("usage: ctui-daw-vst3.exe scan BUNDLE      (its classes as JSON)\n"
-        "       ctui-daw-vst3.exe host BUNDLE CID PID:BLOCK,IN,OUT,ASKED,DONE\n"
-        "         (one instance: the DAW's descriptors, io/plugins/wine.h)\n",
+        "       ctui-daw-vst3.exe host BUNDLE CID h:BLOCK,IN,OUT,ASKED,DONE\n"
+        "         (one instance: the DAW's handles; PID:... its descriptors,\n"
+        "         under wine)\n",
         stderr);
 }
 
@@ -64,7 +66,7 @@ int main(int argc, char **argv) {
     return o.failed ? 1 : ok ? 0 : 2;
   }
   if (argc == 5 && strcmp(argv[1], "host") == 0) {
-    return daw_vst3_host_wine(argv[2], argv[3], argv[4]);
+    return daw_vst3_host_win(argv[2], argv[3], argv[4]);
   }
   usage();
   return 1;

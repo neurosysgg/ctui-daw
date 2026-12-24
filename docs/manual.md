@@ -1300,8 +1300,8 @@ and `s` saves it as a preset with what varies on macros. From the command line:
 
 ## Plugins
 
-ctui-daw hosts VST3 plugins, Linux ones natively and Windows ones under wine. For
-setup, see [plugins.md](plugins.md).
+ctui-daw hosts VST3 plugins: on Linux, Linux ones natively and Windows ones under
+wine; on Windows, Windows ones. For setup, see [plugins.md](plugins.md).
 
 Each plugin instance runs in a helper process of its own, `ctui-daw-vst3`. A plugin
 that crashes or hangs takes only itself down.

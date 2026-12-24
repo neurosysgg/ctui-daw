@@ -17,15 +17,17 @@
 
 #define _GNU_SOURCE
 
+#include "test_proc.h"
+
 #include <math.h>
-#include <signal.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+#ifndef _WIN32
 #include <xcb/xcb.h>
+#endif
 
 #include "daw_test.h"
 #include "engine/bridge.h"
@@ -35,7 +37,7 @@
 #include "engine/stream.h"
 #include "io/plugins/vst3dev.h"
 #include "io/plugins/vst3host.h"
-#include "io/plugins/vst3proto.h"
+#include "io/plugins/vst3proto_kinds.h"
 #include "io/plugins/vst3scan.h"
 #include "rt_guard.h"
 
@@ -368,7 +370,7 @@ static void test_behind(void) {
   unsetenv("DAW_TEST_PLUGIN_SLOW");
   b = daw_bridge_of(st);
   if (b) {
-    kill(daw_vst3_bridge_pid(b), SIGKILL);
+    daw_test_kill(daw_vst3_bridge_pid(b));
     r = 0;
     for (int i = 0; i < 5000 && !(r = daw_vst3_bridge_settle(b)); i++) {
       usleep(1000);
@@ -428,7 +430,7 @@ static void test_inflight(void) {
   free(s1);
   free(s2);
 
-  kill(daw_vst3_bridge_pid(b), SIGSTOP);
+  daw_test_hold(daw_vst3_bridge_pid(b));
   double t0 = secs();
   t[0] = 0;
   int r = daw_vst3_bridge_text(b, gain_t, 0, 0.5f, t, sizeof t);
@@ -452,7 +454,7 @@ static void test_inflight(void) {
                   "stuck past a moment: no stale text, asks fail at once "
                   "(%.1f ms)",
                   (secs() - t0) * 1e3);
-  kill(daw_vst3_bridge_pid(b), SIGCONT);
+  daw_test_go_on(daw_vst3_bridge_pid(b));
   for (int i = 0;
        i < 200 && !daw_vst3_bridge_text(b, gain_t, 0, 0.5f, t, sizeof t); i++) {
     daw_vst3_bridge_events(b, ev, 4); /* the tick's: replies read */
@@ -1028,7 +1030,7 @@ static void test_failures(void) {
   st = inst(gain_t, &offline, NULL, 1);
   b = daw_bridge_of(st);
   if (b) {
-    kill(daw_vst3_bridge_pid(b), SIGKILL);
+    daw_test_kill(daw_vst3_bridge_pid(b));
     usleep(20000);
   }
   memcpy(io, in, sizeof io);
@@ -1112,6 +1114,7 @@ static void test_controller(void) {
   drop(gain_t, st);
 }
 
+#ifndef _WIN32 /* a Windows plugin has its messages: no run loop */
 /* the run loop on the host's context (setHostContext's IRunLoop, what
  * Serum 2 runs everything on): served by the helper, no editor open --
  * the sine's timer ticks, its Ticks says so */
@@ -1135,6 +1138,7 @@ static void test_run_loop(void) {
                   plain[3]);
   drop(sine_t, st);
 }
+#endif
 
 /* d9c: the plugin's latency changed (restartComponent's kLatencyChanged,
  * asked from its process()): the helper restarts its processing, the
@@ -1219,6 +1223,7 @@ static void test_latency_state(void) {
   drop(sine_t, st);
 }
 
+#ifndef _WIN32
 /* the editor where there's no display: refused, said why */
 static void test_no_display(void) {
   if (!gain_t || getenv("DAW_TEST_X")) {
@@ -1251,6 +1256,7 @@ static xcb_atom_t atom(xcb_connection_t *x, const char *name) {
   free(r);
   return a;
 }
+#endif
 
 /* the events until one of kind came, 3 s at most */
 static int wait_event(DAW_BRIDGE *b, uint32_t kind) {
@@ -1267,6 +1273,109 @@ static int wait_event(DAW_BRIDGE *b, uint32_t kind) {
   return 0;
 }
 
+#ifdef _WIN32
+/* the window's inside w x h within 1.5 s */
+static int window_is(HWND win, int w, int h, RECT *r) {
+  for (int i = 0; i < 150; i++) {
+    if (GetClientRect(win, r) && r->right == w && r->bottom == h) {
+      return 1;
+    }
+    usleep(10000);
+  }
+  return 0;
+}
+
+static void test_editor(void) {
+  if (!gain_t || !getenv("DAW_TEST_X")) {
+    return;
+  }
+  void *st = inst(gain_t, &offline, NULL, 1);
+  DAW_BRIDGE *b = daw_bridge_of(st);
+  char err[256];
+  int w = 0, h = 0;
+  uint32_t id = 0;
+  DAW_TEST_ASSERT(b &&
+                      daw_vst3_bridge_editor(b, 1, "Gain - Test", &w, &h, &id,
+                                             err, sizeof err) &&
+                      daw_vst3_bridge_editor_shown(b),
+                  "its editor shown (%s)", err);
+  HWND win = (HWND)(uintptr_t)id;
+  char cls[64] = "", title[64] = "";
+  GetClassNameA(win, cls, sizeof cls);
+  GetWindowTextA(win, title, sizeof title);
+  DAW_TEST_ASSERT(w == 320 && h == 200 && IsWindowVisible(win) &&
+                      !strcmp(cls, "ctui-daw-vst3") && GetWindow(win, GW_CHILD),
+                  "its size the plugin's resize (%d x %d), the plugin's "
+                  "window in it (%s)",
+                  w, h, cls);
+  /* its timer's fifth tick a gesture, the tenth a resize, the fifteenth
+   * a preset of its own */
+  int begun = 0, ended = 0, restart = 0;
+  double last = -1;
+  for (int i = 0; b && i < 200 && !restart; i++) {
+    DAW_VST3_EVENT ev[16];
+    const int n = daw_vst3_bridge_events(b, ev, 16);
+    for (int k = 0; k < n; k++) {
+      begun += ev[k].kind == DAW_VST3_EV_BEGIN && ev[k].id == 0;
+      ended += ev[k].kind == DAW_VST3_EV_END && begun;
+      last = ev[k].kind == DAW_VST3_EV_PERFORM && ev[k].id == 0 ? ev[k].value
+                                                                : last;
+      restart |= ev[k].kind == DAW_VST3_EV_RESTART && (ev[k].id & 4);
+    }
+    usleep(10000);
+  }
+  DAW_TEST_ASSERT(begun == 1 && ended == 1 && fabs(last - 0.35) < 1e-9 &&
+                      restart,
+                  "an edit in its editor told: begun, 0.35, ended (%d %d %g), "
+                  "then a preset",
+                  begun, ended, last);
+  RECT r = {0, 0, 0, 0};
+  DAW_TEST_ASSERT(window_is(win, 360, 240, &r),
+                  "resized by the plugin once shown: the window follows "
+                  "(%ld x %ld)",
+                  r.right, r.bottom);
+  /* the plugin in a message loop of its own (a dialog's): requests are
+   * answered from inside it, none lost */
+  const HWND view = GetWindow(win, GW_CHILD);
+  PostMessageW(view, WM_APP + 7, 0, 0);
+  char in[8] = "";
+  for (int i = 0; i < 200 && strcmp(in, "in"); i++) {
+    usleep(5000);
+    GetWindowTextA(view, in, sizeof in);
+    if (!in[0]) { /* another process's control: asked, not looked up */
+      SendMessageTimeoutA(view, WM_GETTEXT, sizeof in, (LPARAM)in, SMTO_NORMAL,
+                          100, NULL);
+    }
+  }
+  float plain[5];
+  const int answered = b && daw_vst3_bridge_get_params(b, gain_t, plain);
+  DAW_TEST_ASSERT(!strcmp(in, "in") && answered,
+                  "the plugin in a loop of its own (\"%s\"): a request "
+                  "answered from in it (%d)",
+                  in, answered);
+  PostMessageW(view, WM_APP + 8, 0, 0);
+  PostMessageW(win, WM_CLOSE, 0, 0);
+  DAW_TEST_ASSERT(b && wait_event(b, DAW_VST3_EV_CLOSED) &&
+                      !daw_vst3_bridge_editor_shown(b) && !IsWindow(win),
+                  "closed by its close button: the DAW told");
+  DAW_TEST_ASSERT(b &&
+                      daw_vst3_bridge_editor(b, 1, "again", NULL, NULL, NULL,
+                                             err, sizeof err) &&
+                      daw_vst3_bridge_editor(b, 0, NULL, NULL, NULL, NULL, err,
+                                             sizeof err) &&
+                      !daw_vst3_bridge_editor_shown(b),
+                  "shown again, closed by the DAW");
+  drop(gain_t, st);
+  st = inst(sine_t, &offline, NULL, 1);
+  b = daw_bridge_of(st);
+  DAW_TEST_ASSERT(b &&
+                      !daw_vst3_bridge_editor(b, 1, "s", NULL, NULL, NULL, err,
+                                              sizeof err) &&
+                      strstr(err, "no editor"),
+                  "a plugin without an editor: said so (%s)", err);
+  drop(sine_t, st);
+}
+#else
 static void test_editor(void) {
   if (!gain_t || !getenv("DAW_TEST_X")) {
     return;
@@ -1393,6 +1502,8 @@ static void test_editor(void) {
   drop(sine_t, st);
 }
 
+#endif
+
 /* the block scribbled on: a plugin's stray write reaches it, it's mapped in the
  * plugin's process. No helper here: the answer's the wake's */
 static void scribble_wake(DAW_BRIDGE *b) {
@@ -1417,9 +1528,8 @@ static DAW_BRIDGE *scribble_open(void *user, const DAW_SETUP *s,
 
 static void test_scribbled(void) {
   const size_t size = daw_bridge_shm_size(FRAMES);
-  DAW_BRIDGE_SHM *shm = mmap(NULL, size, PROT_READ | PROT_WRITE,
-                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  memset(shm, 0, sizeof *shm);
+  DAW_BRIDGE_SHM *shm = daw_os_aligned_alloc(64, size);
+  memset(shm, 0, size);
   shm->max_block = FRAMES;
   shm->n_in = shm->n_out = 1;
   shm->in_ch[0] = shm->out_ch[0] = 2;
@@ -1457,7 +1567,7 @@ static void test_scribbled(void) {
                       io[FRAMES * 2 - 2] == 0.25f,
                   "a scribbled block: its layout not believed, the audio read "
                   "where the host put it");
-  munmap(shm, size);
+  daw_os_aligned_free(shm);
 }
 
 int main(void) {
@@ -1507,10 +1617,14 @@ int main(void) {
   test_failures();
   test_realtime();
   test_controller();
+#ifdef _WIN32
+  test_latency_offline();
+#else
   test_run_loop();
+  test_no_display();
+#endif
   test_latency_restart();
   test_latency_state();
-  test_no_display();
   test_editor();
   if (gain_t) {
     daw_device_type_remove(gain_t);

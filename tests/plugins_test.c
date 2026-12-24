@@ -8,13 +8,13 @@
 
 #define _GNU_SOURCE
 
+#include "test_proc.h"
+
 #include <inttypes.h>
 #include <math.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -44,13 +44,22 @@ static char dir[] = "/tmp/ctui-daw-plugins-XXXXXX";
 /* a folder of plugins holding the test bundle only (its crashing and
  * hanging builds are vst3_test's), the cache and the helper set */
 static void env(void) {
-  char path[600], to[4096];
+  char path[600];
   snprintf(path, sizeof path, "%s/vst3", dir);
-  mkdir(path, 0755);
+  daw_os_mkdir(path, 0755);
+#ifdef _WIN32 /* no links to count on: its module copied */
+  snprintf(path, sizeof path, "%s/vst3/ctui-daw-test.vst3", dir);
+  if (!CopyFileA(TEST_BUNDLE "/Contents/x86_64-win/ctui-daw-test.vst3", path,
+                 FALSE)) {
+    printf("  no bundle to copy\n");
+  }
+#else
+  char to[4096];
   snprintf(path, sizeof path, "%s/vst3/ctui-daw-test.vst3", dir);
   if (!realpath(TEST_BUNDLE, to) || symlink(to, path) != 0) {
     printf("  no bundle to link\n");
   }
+#endif
   snprintf(path, sizeof path, "%s/vst3", dir);
   setenv("VST3_PATH", path, 1);
   snprintf(path, sizeof path, "%s/cache", dir);
@@ -335,7 +344,7 @@ static void test_restart(void) {
                   "running, no latency");
   void *st = (void *)daw_plan_state(pl, d->id);
   int pid = daw_vst3_bridge_pid(daw_bridge_of(st));
-  kill(pid, SIGKILL);
+  daw_test_kill(pid);
   for (int i = 0;
        i < 200 && daw_plugins_status(d, pl, NULL) != DAW_PLUGIN_CRASHED; i++) {
     nanosleep(&(struct timespec){0, 5000000}, NULL);

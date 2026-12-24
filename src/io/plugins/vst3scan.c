@@ -3,29 +3,18 @@
 #include "vst3scan.h"
 #include "io/installed.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#ifndef _WIN32
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#endif
 
 #include "os/os.h"
 #include "vst3_bundle.h"
+#include "vst3link.h"
 #include "wine.h"
 #include "json/json.h"
-
-#ifndef _WIN32
-extern char **environ;
-#endif
 
 #define CACHE_FORMAT "vst3-cache"
 #define CACHE_VERSION 1
@@ -252,14 +241,6 @@ const DAW_VST3_CLASS *daw_vst3_class(const DAW_VST3_PLUGINS *p, const char *cid,
 
 /* --- the helper run ------------------------------------------------------- */
 
-#ifndef _WIN32
-static int64_t now_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-#endif
-
 /* an error scan for a bundle the helper didn't scan */
 static char *error_scan(const char *bundle, const char *why) {
   CTUI_BUF b = {0};
@@ -274,8 +255,6 @@ static char *error_scan(const char *bundle, const char *why) {
   return b.s;
 }
 
-/* the helper's scan of a bundle (its stdout), or an error scan saying
- * how it ended: a crash, a timeout, a failed start */
 /* a Windows bundle, with a wine prefix to run it in */
 static int wine_bundle(const char *bundle) {
   char so[4096], prefix[4096];
@@ -284,99 +263,15 @@ static int wine_bundle(const char *bundle) {
          daw_wine_module(bundle, NULL, 0);
 }
 
-#ifdef _WIN32
-/* the helper isn't started on Windows yet (w4) */
+/* the helper's scan of a bundle (its stdout), or an error scan saying
+ * how it ended: a crash, a timeout, a failed start */
 static char *run_scan(const char *helper, const char *bundle,
                       unsigned timeout_ms, int *timed) {
-  (void)helper;
-  (void)timeout_ms;
-  *timed = 0;
-  return error_scan(bundle, "no plugin helper on Windows yet");
+  char why[512];
+  char *out =
+      daw_vst3_link_scan(helper, bundle, timeout_ms, timed, why, sizeof why);
+  return out ? out : error_scan(bundle, why);
 }
-#else
-static char *run_scan(const char *helper, const char *bundle,
-                      unsigned timeout_ms, int *timed) {
-  int fd[2];
-  if (pipe2(fd, O_CLOEXEC) != 0) {
-    return error_scan(bundle, "no pipe");
-  }
-  posix_spawn_file_actions_t fa;
-  posix_spawn_file_actions_init(&fa);
-  posix_spawn_file_actions_adddup2(&fa, fd[1], STDOUT_FILENO);
-  /* what plugins print is theirs: not ours to show */
-  posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY,
-                                   0);
-  char *argv[] = {(char *)helper, "scan", (char *)bundle, NULL};
-  pid_t pid;
-  int rc;
-  if (wine_bundle(bundle)) {
-    pid = daw_wine_spawn("scan", bundle, NULL, NULL, &fa);
-    rc = pid < 0 ? ENOENT : 0;
-    helper = "wine's ctui-daw-vst3.exe";
-  } else {
-    rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
-  }
-  posix_spawn_file_actions_destroy(&fa);
-  close(fd[1]);
-  if (rc != 0) {
-    close(fd[0]);
-    char why[512];
-    snprintf(why, sizeof why, "couldn't run %s: %s", helper, strerror(rc));
-    return error_scan(bundle, why);
-  }
-  CTUI_BUF out = {0};
-  /* the helper writes a class at a time: silence this long is a hang */
-  int64_t end = now_ms() + timeout_ms;
-  int timed_out = 0;
-  for (;;) {
-    int64_t left = end - now_ms();
-    if (left <= 0) {
-      timed_out = 1;
-      break;
-    }
-    struct pollfd p = {fd[0], POLLIN, 0};
-    int r = poll(&p, 1, (int)left);
-    if (r < 0 && errno == EINTR) {
-      continue;
-    }
-    if (r <= 0) {
-      timed_out = r == 0;
-      break;
-    }
-    char buf[65536];
-    ssize_t n = read(fd[0], buf, sizeof buf);
-    if (n < 0 && errno == EINTR) {
-      continue;
-    }
-    if (n <= 0) {
-      break;
-    }
-    ctui_buf_add(&out, buf, (size_t)n);
-    end = now_ms() + timeout_ms;
-  }
-  close(fd[0]);
-  if (timed_out) {
-    kill(pid, SIGKILL);
-  }
-  int status = 0;
-  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-  }
-  *timed = timed_out;
-  char why[128];
-  if (timed_out) {
-    snprintf(why, sizeof why, "timed out (%u ms without a word)", timeout_ms);
-  } else if (WIFSIGNALED(status)) {
-    snprintf(why, sizeof why, "crashed (%s)", strsignal(WTERMSIG(status)));
-  } else if (!out.s) {
-    snprintf(why, sizeof why, "exited %d without a scan",
-             WIFEXITED(status) ? WEXITSTATUS(status) : -1);
-  } else {
-    return out.s; /* a scan, or the helper's error scan (exit 2) */
-  }
-  free(out.s);
-  return error_scan(bundle, why);
-}
-#endif
 
 /* --- the cache ------------------------------------------------------------ */
 
@@ -559,7 +454,11 @@ int daw_vst3_helper_path(char *out, size_t cap) {
   if (env && *env) {
     return snprintf(out, cap, "%s", env) < (int)cap;
   }
+#ifdef _WIN32
+  return daw_installed("lib", "ctui-daw-vst3.exe", out, cap);
+#else
   return daw_installed("lib", "ctui-daw-vst3", out, cap);
+#endif
 }
 
 int daw_vst3_cache_path(char *out, size_t cap) {

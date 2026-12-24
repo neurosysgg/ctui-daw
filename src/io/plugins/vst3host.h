@@ -3,10 +3,9 @@
 
 /* The DAW's side of a bridged plugin (engine/bridge.h): DAW_HOST's
  * bridge_open / bridge_close over ctui-daw-vst3 `host`. An instance gets
- * a block of its own (a memfd both map), a control socket, and a helper
- * started on them; its realtime wait spins a little, then sleeps on the
- * block's futex in slices, a pidfd telling a helper that's gone from one
- * that's slow. */
+ * a block of its own both map, a control channel, and a helper started on
+ * them (vst3link.h: each system's); its realtime wait spins a little, then
+ * sleeps in slices, a helper that's gone told from one that's slow. */
 
 #include <stddef.h>
 #include <stdint.h>

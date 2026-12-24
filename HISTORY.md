@@ -2,6 +2,32 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 164: w4, plugins on Windows: the helper, the scan, the editors (2026-12-24)
+
+What's built and measured: notes/roadmap.md "w4 built".
+
+- vst3host.c was half requests, half POSIX. What joins the DAW to a helper
+  is behind vst3link.h now (vst3link_posix.c, the code as it was, and
+  vst3link_win.c), the scan's helper run too; vst3host_none.c is gone. The
+  helper is one ctui-daw-vst3.exe for both, a Windows DAW's and the wine
+  bridge's: its FDS says which ("h:..." handles, "PID:..." descriptors).
+- The helper's requests were posted to its main thread; a message loop that
+  isn't ours (a plugin's dialog, a menu, a window's title held) drops a
+  thread's messages. Harmless without editors, a lost request and replies out
+  of step with them: posted to a message-only window now, one that comes while
+  another's being answered waits. bridge_test has the plugin run a loop of
+  its own; it fails with the old way (2 assertions).
+- daw_os_set_mtime() failed on Windows for a program or DLL in use
+  (_wutime64 asks to write the file): the attributes' right alone now.
+  vst3_test beside bridge_test failed 5 runs of 6 for it, then 0 of 6.
+- wine hands a title's drag to the X window manager, so SC_MOVE runs no
+  modal loop there: the first form of that test passed nothing through one.
+
+Checks: 65 suites under ASan, TSan, SSE2, clang and plain (8977
+assertions), 65 under wine (8965; the plugin helper's three among them now),
+test-x on both (85, 81), test-wine (63). Lint: the 4 cppcheck findings known
+since session 160, none new. The real Windows not tried yet.
+
 ## Session 163: w3, Windows' audio and MIDI: WASAPI, WinMM, play and latency (2026-12-22)
 
 What's built and measured: notes/roadmap.md "w3 built". ASIO skipped for

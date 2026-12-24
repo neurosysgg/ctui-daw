@@ -104,7 +104,7 @@ darker shades along.
 
 | Variable | Meaning |
 | --- | --- |
-| `VST3_PATH` | colon-separated folders to search for VST3s, instead of the default ones ([plugins.md](plugins.md)) |
+| `VST3_PATH` | folders to search for VST3s, separated by colons (Windows: semicolons), instead of the default ones ([plugins.md](plugins.md)) |
 | `CTUI_DAW_VST3` | the helper, instead of the installed `ctui-daw-vst3` |
 | `CTUI_DAW_VST3_LOG` | a file that plugin helpers' stdout and stderr append to, instead of `/dev/null` |
 | `CTUI_DAW_VST3_EXE` | the Windows helper, instead of the installed `ctui-daw-vst3.exe` |

@@ -122,8 +122,14 @@ the goldens held under wine):
     realtime, `latency` over a cable, a synth
   - an input on another clock than the output's slips a few frames when it
     has drifted a period or two (no resampler)
-- [ ] w4 plugins (the helper on Windows: spawn, pipes, shared memory,
-  LoadLibrary; the scan, the editors)
+- [ ] w4's rest (the helper, the scan, the editors are built:
+  notes/roadmap.md "w4 built"):
+  - on the VM, by hand: a plugin or two scanned and played live, its editor
+    opened, typed in, dragged to a display of another scale; the helpers gone
+    when ctui-daw is ended from the Task Manager; the live deadline at small
+    blocks (wine's timers say nothing of Windows')
+  - an editor's window isn't owned by ours (a plugin that hangs would hold
+    our input up): it can end up behind. To be tried, and decided, there
 - [ ] w5 the build, and the user's VM by hand (the console window a
   double click opens: a GUI program, or FreeConsole when started bare; w2's
   window there: its frame without wine's caption, DPI, a move or resize's

@@ -21,15 +21,15 @@ typedef struct {
 } DAW_RING;
 
 /* room for at least `items` items of `item` bytes; 0 out of memory */
-int daw_ring_init(DAW_RING *r, size_t item, size_t items);
-void daw_ring_fini(DAW_RING *r);
+int daw_ring_init(DAW_RING *ring, size_t item, size_t items);
+void daw_ring_fini(DAW_RING *ring);
 
 /* the producer's: 0 when full */
-int daw_ring_push(DAW_RING *r, const void *item);
-size_t daw_ring_space(DAW_RING *r);
+int daw_ring_push(DAW_RING *ring, const void *item);
+size_t daw_ring_space(DAW_RING *ring);
 
 /* the consumer's: the oldest item (NULL when empty), valid until popped */
-const void *daw_ring_peek(DAW_RING *r);
-void daw_ring_pop(DAW_RING *r);
+const void *daw_ring_peek(DAW_RING *ring);
+void daw_ring_pop(DAW_RING *ring);
 
 #endif

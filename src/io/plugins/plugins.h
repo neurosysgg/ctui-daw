@@ -38,7 +38,7 @@ void daw_plugins_fini(void);
 /* a host's bridge filled in (bridge_open / bridge_close / bridge_user):
  * live with a block's length as the deadline, or offline (an export, a
  * render) */
-void daw_plugins_bridge(DAW_HOST *h, int offline);
+void daw_plugins_bridge(DAW_HOST *host, int offline);
 /* the last bridge's failure there ("" none) */
 const char *daw_plugins_error(int offline);
 
@@ -46,15 +46,15 @@ const char *daw_plugins_error(int offline);
  * their plugin's own values and state, read from the instances the plan
  * made: the model then holds the plugin's patch, not the scan's
  * defaults. The number taken */
-int daw_plugins_adopt(DAW_PROJECT *p, const DAW_PLAN *pl);
+int daw_plugins_adopt(DAW_PROJECT *project, const DAW_PLAN *plan);
 
-/* the plugins' states kept (d6c3): each bridged instance of pl whose
- * helper still answers gives its state to its device's data -- with
- * all, every one (a save's: the project's states are its plugins' now),
- * else only those the next plan won't keep (their device gone from p, or
- * given other data: a removal, a restart), so an undo brings a device
- * back as it was. The number taken */
-int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all);
+/* the plugins' states kept (d6c3): each bridged instance of `plan` whose
+ * helper still answers gives its state to its device's data -- with all,
+ * every one (a save's: the project's states are its plugins' now), else only
+ * those the next plan won't keep (their device gone from `project`, or given
+ * other data: a removal, a restart), so an undo brings a device back as it
+ * was. The number taken */
+int daw_plugins_keep(DAW_PROJECT *project, const DAW_PLAN *plan, int all);
 
 /* the placeholders (missing.h) whose VST3 is installed now become it
  * (d6c4): a .dawproject's, its state a .vstpreset's chunks, or one a
@@ -63,7 +63,7 @@ int daw_plugins_keep(DAW_PROJECT *p, const DAW_PLAN *pl, int all);
  * values are read back (daw_plugins_adopt). Not an edit: on a project
  * just opened. A line in report for each state that wouldn't read (the
  * plugin starts from its own patch). The number loaded */
-int daw_plugins_resolve(DAW_PROJECT *p, char *report, size_t cap);
+int daw_plugins_resolve(DAW_PROJECT *project, char *report, size_t cap);
 
 typedef enum {
   DAW_PLUGIN_NONE,    /* not a plugin, or not in pl */
@@ -79,41 +79,41 @@ typedef enum {
  * in *loading, those that failed since in *failed (daw_plugins_error
  * says why). The UI's tick; adopt after it (their values into the
  * model) */
-int daw_plugins_settle(const DAW_PROJECT *p, const DAW_PLAN *pl,
+int daw_plugins_settle(const DAW_PROJECT *project, const DAW_PLAN *plan,
                        const DAW_DEVICE **last, int *loading, int *failed);
 
-/* how d's instance in pl is, and the latency it reports (frames; NULL
+/* how d's instance in `plan` is, and the latency it reports (frames; NULL
  * not asked) */
-DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *d, const DAW_PLAN *pl,
-                                     uint32_t *latency);
+DAW_PLUGIN_STATUS daw_plugins_status(const DAW_DEVICE *device,
+                                     const DAW_PLAN *plan, uint32_t *latency);
 
 /* d's own editor (d6d) shown in a window titled title, or closed; 0
  * with why in err (not running, no editor, no display) */
-int daw_plugins_editor(const DAW_DEVICE *d, const DAW_PLAN *pl, int show,
+int daw_plugins_editor(const DAW_DEVICE *device, const DAW_PLAN *plan, int show,
                        const char *title, char *err, size_t cap);
 /* whether it's shown */
-int daw_plugins_editor_shown(const DAW_DEVICE *d, const DAW_PLAN *pl);
+int daw_plugins_editor_shown(const DAW_DEVICE *device, const DAW_PLAN *plan);
 /* what the plan's helpers told unasked (vst3host.h's events), each to
  * fn with its device's id; the UI's tick. The number */
-int daw_plugins_events(const DAW_PLAN *pl,
+int daw_plugins_events(const DAW_PLAN *plan,
                        void (*fn)(void *user, uint32_t device,
-                                  const DAW_VST3_EVENT *ev),
+                                  const DAW_VST3_EVENT *event),
                        void *user);
 
 /* the plugin's parameter id at normalized value norm as d's parameter
  * *index at its plain value *plain; 0 if d's type has no such id */
-int daw_plugins_param(const DAW_DEVICE *d, uint32_t id, double norm,
+int daw_plugins_param(const DAW_DEVICE *device, uint32_t id, double norm,
                       uint32_t *index, float *plain);
 /* d's values read back from its instance into its model (a preset the
  * plugin loaded itself: VST3's kParamValuesChanged), the plan's copies
  * with them, its state kept; 0 if it didn't answer. The caller makes
  * the undo step */
-int daw_plugins_reread(DAW_DEVICE *d, const DAW_PLAN *pl);
+int daw_plugins_reread(DAW_DEVICE *device, const DAW_PLAN *plan);
 
-/* d played by a new instance from the state it last gave (its data a
+/* `device` played by a new instance from the state it last gave (its data a
  * copy, so the next plan won't keep the old one): a crashed or hung
  * plugin started again. Not an edit (the model's the same); the caller
  * installs the song. 0 out of memory or not a plugin */
-int daw_plugins_restart(DAW_PROJECT *p, DAW_DEVICE *d);
+int daw_plugins_restart(DAW_PROJECT *project, DAW_DEVICE *device);
 
 #endif

@@ -21,9 +21,9 @@ typedef struct {
 } DAW_VST3_MODULE;
 
 /* 0 and why into err if it won't load */
-int daw_vst3_module_open(DAW_VST3_MODULE *m, const char *bundle, char *err,
+int daw_vst3_module_open(DAW_VST3_MODULE *module, const char *bundle, char *err,
                          size_t cap);
-void daw_vst3_module_close(DAW_VST3_MODULE *m);
+void daw_vst3_module_close(DAW_VST3_MODULE *module);
 
 #define DAW_VST3_AUDIO_CLASS "Audio Module Class" /* kVstAudioEffectClass */
 

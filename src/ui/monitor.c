@@ -28,26 +28,33 @@ DAW_MON_COLORS daw_mon_colors = {
     .hot = {0xf0, 0x48, 0x38},
 };
 
-DAW_MON_VIEW *daw_mon_view_new(const DAW_DEVICE_TYPE *t) {
-  DAW_MON_VIEW *v = daw_os_aligned_alloc(64, sizeof *v);
-  if (!v) {
+DAW_MON_VIEW *daw_mon_view_new(const DAW_DEVICE_TYPE *type) {
+  DAW_MON_VIEW *view = daw_os_aligned_alloc(64, sizeof *view);
+  if (!view) {
     return NULL;
   }
-  memset(v, 0, sizeof *v);
-  v->type = t;
+
+  memset(view, 0, sizeof *view);
+  view->type = type;
+
   for (int b = 0; b < DAW_MON_BANDS; b++) {
-    v->level[b] = v->peak[b] = -200.0f;
+    view->level[b] = view->peak[b] = -200.0f;
   }
-  v->heard.root = v->heard.chord_root = v->heard.key_root = -1;
-  v->loud.momentary = v->loud.shortterm = v->loud.integrated = -INFINITY;
-  v->loud.true_peak = v->loud.max_momentary = v->loud.max_short = -INFINITY;
+
+  view->heard.root = view->heard.chord_root = view->heard.key_root = -1;
+  view->loud.momentary = view->loud.shortterm = view->loud.integrated =
+      -INFINITY;
+  view->loud.true_peak = view->loud.max_momentary = view->loud.max_short =
+      -INFINITY;
+
   for (int i = 0; i < DAW_MON_HISTORY; i++) {
-    v->hist_m[i] = v->hist_s[i] = -INFINITY;
+    view->hist_m[i] = view->hist_s[i] = -INFINITY;
   }
-  return v;
+
+  return view;
 }
 
-void daw_mon_view_free(DAW_MON_VIEW *v) { daw_os_aligned_free(v); }
+void daw_mon_view_free(DAW_MON_VIEW *view) { daw_os_aligned_free(view); }
 
 double daw_mon_note_hz(int note) {
   return 440.0 * pow(2.0, (note - 69) / 12.0);
@@ -66,51 +73,57 @@ int daw_mon_band_at(double hz) {
   return b < 0 ? 0 : (b >= DAW_MON_BANDS ? DAW_MON_BANDS - 1 : b);
 }
 
-const float *daw_mon_view_bands(const DAW_MON_VIEW *v) { return v->level; }
-
-void daw_mon_view_heard(const DAW_MON_VIEW *v, DAW_MON_HEARD *out) {
-  *out = v->heard;
+const float *daw_mon_view_bands(const DAW_MON_VIEW *view) {
+  return view->level;
 }
 
-void daw_mon_view_stereo(const DAW_MON_VIEW *v, DAW_MON_STEREO *out) {
-  *out = v->stereo;
+void daw_mon_view_heard(const DAW_MON_VIEW *view, DAW_MON_HEARD *out) {
+  *out = view->heard;
+}
+
+void daw_mon_view_stereo(const DAW_MON_VIEW *view, DAW_MON_STEREO *out) {
+  *out = view->stereo;
 }
 
 /* --- shared -------------------------------------------------------------- */
 
 /* frames of x's end into mono, as channel says */
-static void pick_channel(DAW_MON_VIEW *v, int channel, uint32_t frames) {
-  const float *x = v->x + 2 * (MON_FRAMES - frames);
+static void pick_channel(DAW_MON_VIEW *view, int channel, uint32_t frames) {
+  const float *x = view->x + 2 * (MON_FRAMES - frames);
   for (uint32_t i = 0; i < frames; i++) {
-    const float l = x[2 * i], r = x[2 * i + 1];
-    v->mono[i] = channel == MON_L      ? l
-                 : channel == MON_R    ? r
-                 : channel == MON_SIDE ? 0.5f * (l - r)
-                                       : 0.5f * (l + r);
+    const float l = x[2 * i];
+    const float r = x[2 * i + 1];
+
+    view->mono[i] = channel == MON_L      ? l
+                    : channel == MON_R    ? r
+                    : channel == MON_SIDE ? 0.5f * (l - r)
+                                          : 0.5f * (l + r);
   }
 }
 
-/* mono's n * 4 frames at a quarter of the rate, through two boxes of 4 (a
+/* mono's count * 4 frames at a quarter of the rate, through two boxes of 4 (a
  * triangle): nulls where it folds down from, flat well under TIER_HZ */
-static void decimate(DAW_MON_VIEW *v, int n) {
+static void decimate(DAW_MON_VIEW *view, int count) {
   static const float TRI[7] = {1 / 16.0f, 2 / 16.0f, 3 / 16.0f, 4 / 16.0f,
                                3 / 16.0f, 2 / 16.0f, 1 / 16.0f};
-  for (int j = 0; j < n; j++) {
+  for (int j = 0; j < count; j++) {
     float y = 0.0f;
     for (int k = 0; k < 7; k++) {
       const int i = j * 4 + k - 3;
-      y += TRI[k] * v->mono[i < 0 ? 0 : (i >= 4 * n ? 4 * n - 1 : i)];
+      y +=
+          TRI[k] * view->mono[i < 0 ? 0 : (i >= 4 * count ? 4 * count - 1 : i)];
     }
-    v->low[j] = y;
+
+    view->low[j] = y;
   }
 }
 
-static void plans(DAW_MON_VIEW *v, int n, uint32_t rate) {
-  if (v->plan_n != n || v->rate != rate) {
-    udsp_spectrum_plan(&v->high, n, (int)rate, 16);
-    udsp_spectrum_plan(&v->under, n, (int)rate / 4, 16);
-    v->plan_n = n;
-    v->rate = rate;
+static void plans(DAW_MON_VIEW *view, int count, uint32_t rate) {
+  if (view->plan_n != count || view->rate != rate) {
+    udsp_spectrum_plan(&view->high, count, (int)rate, 16);
+    udsp_spectrum_plan(&view->under, count, (int)rate / 4, 16);
+    view->plan_n = count;
+    view->rate = rate;
   }
 }
 
@@ -118,128 +131,158 @@ static void plans(DAW_MON_VIEW *v, int n, uint32_t rate) {
 
 /* the power over lo..hi Hz of a spectrum of bins bin Hz wide: the largest
  * bin in it, between two bins when it's narrower than one */
-static float band_power(const float *p, double bin, double lo, double hi) {
-  const double k0 = lo / bin, k1 = hi / bin;
+static float band_power(const float *params, double bin, double lo, double hi) {
+  const double k0 = lo / bin;
+  const double k1 = hi / bin;
   int a = (int)k0;
   const int b = (int)k1;
+
   if (a == b) {
     const double t = 0.5 * (k0 + k1) - a;
-    return (float)(p[a] * (1.0 - t) + p[a + 1] * t);
+    return (float)(params[a] * (1.0 - t) + params[a + 1] * t);
   }
-  float m = 0.0f;
+
+  float top = 0.0f;
   for (a++; a <= b; a++) {
-    m = p[a] > m ? p[a] : m;
+    top = params[a] > top ? params[a] : top;
   }
-  return m;
+
+  return top;
 }
 
-static void update_spectrum(DAW_MON_VIEW *v, const float *params, uint32_t rate,
-                            double dt) {
+static void update_spectrum(DAW_MON_VIEW *view, const float *params,
+                            uint32_t rate, double dt) {
   static const int SIZES[3] = {2048, 4096, 8192};
   if (params[SP_FREEZE] > 0.5f) {
     return;
   }
+
   const int size = (int)params[SP_SIZE];
-  const int n = SIZES[size < 0 ? 0 : (size > 2 ? 2 : size)];
-  plans(v, n, rate);
-  pick_channel(v, (int)params[SP_CHANNEL], (uint32_t)(4 * n));
-  decimate(v, n);
-  udsp_spectrum_power(&v->high, v->mono + 3 * n, v->high_power);
-  udsp_spectrum_power(&v->under, v->low, v->low_power);
-  const double nyq = rate / 2.0, step = pow(1000.0, 0.5 / DAW_MON_BANDS);
-  const float tilt = params[SP_TILT], floor_db = params[SP_FLOOR];
-  for (int b = 0; b < DAW_MON_BANDS; b++) {
-    const double hz = daw_mon_band_hz(b);
+  const int count = SIZES[size < 0 ? 0 : (size > 2 ? 2 : size)];
+
+  plans(view, count, rate);
+  pick_channel(view, (int)params[SP_CHANNEL], (uint32_t)(4 * count));
+  decimate(view, count);
+  udsp_spectrum_power(&view->high, view->mono + 3 * count, view->high_power);
+  udsp_spectrum_power(&view->under, view->low, view->low_power);
+  const double nyquist = rate / 2.0;
+  const double step = pow(1000.0, 0.5 / DAW_MON_BANDS);
+  const float tilt = params[SP_TILT];
+  const float floor_db = params[SP_FLOOR];
+
+  for (int band = 0; band < DAW_MON_BANDS; band++) {
+    const double hz = daw_mon_band_hz(band);
     float db = -200.0f;
-    if (hz * step < nyq) {
+
+    if (hz * step < nyquist) {
       const int low = hz < TIER_HZ;
-      const double bin = (double)(low ? rate / 4 : rate) / n;
-      const float p = band_power(low ? v->low_power : v->high_power, bin,
-                                 hz / step, hz * step);
-      db = 10.0f * log10f(p + 1e-14f) + HANN_DB +
+      const double bin = (double)(low ? rate / 4 : rate) / count;
+      const float power = band_power(low ? view->low_power : view->high_power,
+                                     bin, hz / step, hz * step);
+
+      db = 10.0f * log10f(power + 1e-14f) + HANN_DB +
            tilt * (float)log2(hz / 1000.0);
     }
-    v->target[b] = db;
+
+    view->target[band] = db;
     const float t = (db - floor_db) / -floor_db;
-    v->fall[v->line][b] =
+
+    view->fall[view->line][band] =
         (unsigned char)(t <= 0.0f ? 0 : (t >= 1.0f ? 255 : (int)(t * 255.0f)));
   }
-  v->line = (v->line + 1) % DAW_MON_LINES;
-  udsp_ballistics(v->level, v->target, DAW_MON_BANDS, (float)dt, 0.0f,
+
+  view->line = (view->line + 1) % DAW_MON_LINES;
+  udsp_ballistics(view->level, view->target, DAW_MON_BANDS, (float)dt, 0.0f,
                   params[SP_RELEASE] / 1000.0f);
-  udsp_peak_hold(v->peak, v->age, v->level, DAW_MON_BANDS, (float)dt, 1.0f,
-                 20.0f);
+  udsp_peak_hold(view->peak, view->age, view->level, DAW_MON_BANDS, (float)dt,
+                 1.0f, 20.0f);
 }
 
 /* --- notes --------------------------------------------------------------- */
 
-static void update_notes(DAW_MON_VIEW *v, const float *params, uint32_t rate,
+static void update_notes(DAW_MON_VIEW *view, const float *params, uint32_t rate,
                          double dt) {
   const float floor_p = powf(10.0f, (params[NT_FLOOR] - HANN_DB) / 10.0f);
-  plans(v, MON_N, rate);
-  pick_channel(v, (int)params[NT_CHANNEL], MON_FRAMES);
-  decimate(v, MON_N);
-  udsp_spectrum_power(&v->under, v->low, v->low_power);
-  udsp_spectrum_power(&v->high, v->mono + 3 * MON_N, v->high_power);
-  UDSP_PEAK p[64];
-  size_t n = udsp_chroma_peaks(v->low_power, MON_N, (int)rate / 4, 25.0f,
-                               (float)TIER_HZ, floor_p, p, 48);
-  n += udsp_chroma_peaks(v->high_power, MON_N, (int)rate, (float)TIER_HZ,
-                         4000.0f, floor_p, p + n, 64 - n);
-  float now[12] = {0}, mid[12] = {0};
-  udsp_chroma_fold(p, n, now);
-  for (size_t i = 0; i < n; i++) {
-    if (p[i].hz >= CHORD_HZ_LO && p[i].hz <= CHORD_HZ_HI) {
-      udsp_chroma_fold(&p[i], 1, mid);
+  plans(view, MON_N, rate);
+  pick_channel(view, (int)params[NT_CHANNEL], MON_FRAMES);
+  decimate(view, MON_N);
+  udsp_spectrum_power(&view->under, view->low, view->low_power);
+  udsp_spectrum_power(&view->high, view->mono + 3 * MON_N, view->high_power);
+  UDSP_PEAK peaks[64];
+  size_t len = udsp_chroma_peaks(view->low_power, MON_N, (int)rate / 4, 25.0f,
+                                 (float)TIER_HZ, floor_p, peaks, 48);
+  len += udsp_chroma_peaks(view->high_power, MON_N, (int)rate, (float)TIER_HZ,
+                           4000.0f, floor_p, peaks + len, 64 - len);
+  float now[12] = {0};
+  float mid[12] = {0};
+
+  udsp_chroma_fold(peaks, len, now);
+  for (size_t i = 0; i < len; i++) {
+    if (peaks[i].hz >= CHORD_HZ_LO && peaks[i].hz <= CHORD_HZ_HI) {
+      udsp_chroma_fold(&peaks[i], 1, mid);
     }
   }
-  const float a = (float)(1.0 - exp(-dt / 0.25)),
-              b = (float)(1.0 - exp(-dt / params[NT_KEY_TIME]));
+
+  const float a = (float)(1.0 - exp(-dt / 0.25));
+  const float b = (float)(1.0 - exp(-dt / params[NT_KEY_TIME]));
+
   for (int i = 0; i < 12; i++) {
-    v->chroma[i] += a * (now[i] - v->chroma[i]);
-    v->memory[i] += b * (now[i] - v->memory[i]);
+    view->chroma[i] += a * (now[i] - view->chroma[i]);
+    view->memory[i] += b * (now[i] - view->memory[i]);
     /* (compressed: a bass's overtones aren't the chord) */
-    v->harmony[i] += a * (sqrtf(mid[i]) - v->harmony[i]);
+    view->harmony[i] += a * (sqrtf(mid[i]) - view->harmony[i]);
   }
-  DAW_MON_HEARD *h = &v->heard;
-  const float root = udsp_chroma_root(p, n);
-  h->root = n ? udsp_chroma_note(root, NULL) : -1;
+
+  DAW_MON_HEARD *h = &view->heard;
+  const float root = udsp_chroma_root(peaks, len);
+
+  h->root = len ? udsp_chroma_note(root, NULL) : -1;
   h->chord_root = -1;
-  if (n && udsp_chroma_chord(v->harmony, &h->chord_root, &h->chord) < 0.6f) {
+
+  if (len &&
+      udsp_chroma_chord(view->harmony, &h->chord_root, &h->chord) < 0.6f) {
     h->chord_root = -1;
   }
-  h->key_score = udsp_chroma_key(v->memory, &h->key_root, &h->key_minor);
+
+  h->key_score = udsp_chroma_key(view->memory, &h->key_root, &h->key_minor);
   h->key_root = h->key_score > 0.0f ? h->key_root : -1;
-  /* the strongest, by rising pitch (p already is) */
+  /* the strongest, by rising pitch (`peaks` already is) */
   h->n_notes = 0;
   float weakest = 0.0f;
-  for (int k = 0; k < DAW_MON_NOTES && (size_t)k < n; k++) {
+
+  for (int k = 0; k < DAW_MON_NOTES && (size_t)k < len; k++) {
     float best = -1.0f;
     int at = -1;
-    for (size_t i = 0; i < n; i++) {
-      const int taken = weakest > 0.0f && p[i].power >= weakest;
-      if (!taken && p[i].power > best) {
-        best = p[i].power;
+
+    for (size_t i = 0; i < len; i++) {
+      const int taken = weakest > 0.0f && peaks[i].power >= weakest;
+      if (!taken && peaks[i].power > best) {
+        best = peaks[i].power;
         at = (int)i;
       }
     }
+
     if (at < 0) {
       break;
     }
+
     weakest = best;
-    const int note = udsp_chroma_note(p[at].hz, NULL);
+    const int note = udsp_chroma_note(peaks[at].hz, NULL);
     int dup = 0;
+
     for (int j = 0; j < h->n_notes; j++) {
       dup |= h->note[j] == note;
     }
+
     if (!dup) {
       int j = h->n_notes++;
       for (; j > 0 && h->note[j - 1] > note; j--) {
         h->note[j] = h->note[j - 1];
         h->cents[j] = h->cents[j - 1];
       }
+
       h->note[j] = note;
-      udsp_chroma_note(p[at].hz, &h->cents[j]);
+      udsp_chroma_note(peaks[at].hz, &h->cents[j]);
     }
   }
 }
@@ -252,233 +295,286 @@ static float stretched(const float *trace, int i) {
   const int a = at / (MON_POINTS - 1);
   const int b = a + 1 < UDSP_SCOPE_POINTS ? a + 1 : a;
   const float t = (float)(at % (MON_POINTS - 1)) / (MON_POINTS - 1);
+
   return trace[a] + (trace[b] - trace[a]) * t;
 }
 
-static void update_scope(DAW_MON_VIEW *v, const float *params, uint32_t rate) {
+static void update_scope(DAW_MON_VIEW *view, const float *params,
+                         uint32_t rate) {
   if (params[SC_FREEZE] > 0.5f) {
     return;
   }
+
   uint32_t frames = (uint32_t)(params[SC_TIME] * 0.001f * (float)rate);
   frames = frames < 8 ? 8 : (frames > MON_FRAMES ? MON_FRAMES : frames);
+
   if ((int)params[SC_MODE] == SC_LOCKED) {
     enum { N = 8192 };
-    pick_channel(v, MON_LR, N);
+    pick_channel(view, MON_LR, N);
     float trace[UDSP_SCOPE_POINTS];
-    udsp_scope_extract(v->mono, N, trace);
+
+    udsp_scope_extract(view->mono, N, trace);
     for (int i = 0; i < MON_POINTS; i++) {
-      v->trace[0][i] = v->trace[1][i] = stretched(trace, i);
-    }
-  } else {
-    const float *x = v->x + 2 * (MON_FRAMES - frames);
-    const int mix = (int)params[SC_CHANNEL] == SC_MIX;
-    for (int i = 0; i < MON_POINTS; i++) {
-      const uint32_t f =
-          (uint32_t)((uint64_t)i * (frames - 1) / (MON_POINTS - 1));
-      const float l = x[2 * f], r = x[2 * f + 1];
-      v->trace[0][i] = mix ? 0.5f * (l + r) : l;
-      v->trace[1][i] = mix ? 0.5f * (l + r) : r;
+      view->trace[0][i] = view->trace[1][i] = stretched(trace, i);
     }
   }
-  const float *tail = v->x + 2 * (MON_FRAMES - frames);
-  v->scope_peak =
+
+  else {
+    const float *x = view->x + 2 * (MON_FRAMES - frames);
+    const int mix = (int)params[SC_CHANNEL] == SC_MIX;
+
+    for (int i = 0; i < MON_POINTS; i++) {
+      const uint32_t frame =
+          (uint32_t)((uint64_t)i * (frames - 1) / (MON_POINTS - 1));
+      const float l = x[2 * frame];
+      const float r = x[2 * frame + 1];
+
+      view->trace[0][i] = mix ? 0.5f * (l + r) : l;
+      view->trace[1][i] = mix ? 0.5f * (l + r) : r;
+    }
+  }
+
+  const float *tail = view->x + 2 * (MON_FRAMES - frames);
+  view->scope_peak =
       udsp_analyze_dbfs(udsp_analyze_peak(tail, 2 * (size_t)frames));
-  v->scope_rms = udsp_analyze_dbfs(udsp_analyze_rms(tail, 2 * (size_t)frames));
+  view->scope_rms =
+      udsp_analyze_dbfs(udsp_analyze_rms(tail, 2 * (size_t)frames));
 }
 
 /* --- the vectorscope ------------------------------------------------------ */
 
-static void update_stereo(DAW_MON_VIEW *v, const float *params, uint32_t n,
-                          double dt) {
-  n = n > MON_FRAMES ? MON_FRAMES : n;
+static void update_stereo(DAW_MON_VIEW *view, const float *params,
+                          uint32_t count, double dt) {
+  count = count > MON_FRAMES ? MON_FRAMES : count;
   const float keep = (float)exp(-dt / (params[VS_DECAY] / 1000.0));
+
   for (size_t i = 0; i < MON_PHOSPHOR * MON_PHOSPHOR; i++) {
-    v->phosphor[i] *= keep;
+    view->phosphor[i] *= keep;
   }
+
   const float zoom = powf(10.0f, params[VS_ZOOM] / 20.0f);
-  const float *x = v->x + 2 * (MON_FRAMES - n);
-  double ll = 0.0, rr = 0.0, lr = 0.0;
+  const float *x = view->x + 2 * (MON_FRAMES - count);
+  double ll = 0.0;
+  double right = 0.0;
+  double lr = 0.0;
   float peak = 0.0f;
-  const float hit = n ? 40.0f / (float)n : 0.0f;
-  for (uint32_t i = 0; i < n; i++) {
-    const float l = x[2 * i], r = x[2 * i + 1];
+  const float hit = count ? 40.0f / (float)count : 0.0f;
+
+  for (uint32_t i = 0; i < count; i++) {
+    const float l = x[2 * i];
+    const float r = x[2 * i + 1];
+
     ll += (double)l * l;
-    rr += (double)r * r;
+    right += (double)r * r;
     lr += (double)l * r;
     peak = fabsf(l) > peak ? fabsf(l) : peak;
     peak = fabsf(r) > peak ? fabsf(r) : peak;
     /* mid up, side across: a mono signal is the vertical */
-    const float sx = (r - l) * 0.7071f * zoom, sy = (l + r) * 0.7071f * zoom;
-    const int px = (int)((sx * 0.5f + 0.5f) * (MON_PHOSPHOR - 1) + 0.5f),
-              py = (int)((0.5f - sy * 0.5f) * (MON_PHOSPHOR - 1) + 0.5f);
+    const float sx = (r - l) * 0.7071f * zoom;
+    const float sy = (l + r) * 0.7071f * zoom;
+    const int px = (int)((sx * 0.5f + 0.5f) * (MON_PHOSPHOR - 1) + 0.5f);
+    const int py = (int)((0.5f - sy * 0.5f) * (MON_PHOSPHOR - 1) + 0.5f);
+
     if (px >= 0 && px < MON_PHOSPHOR && py >= 0 && py < MON_PHOSPHOR) {
-      float *cell = &v->phosphor[py * MON_PHOSPHOR + px];
+      float *cell = &view->phosphor[py * MON_PHOSPHOR + px];
       *cell = *cell + hit > 1.0f ? 1.0f : *cell + hit;
     }
   }
-  DAW_MON_STEREO *s = &v->stereo;
-  const double norm = sqrt(ll * rr);
+
+  DAW_MON_STEREO *mon_stereo = &view->stereo;
+  const double norm = sqrt(ll * right);
   const float corr = norm > 1e-12 ? (float)(lr / norm) : 0.0f;
-  const float mm = (float)(ll + rr + 2.0 * lr),
-              ss = (float)(ll + rr - 2.0 * lr);
+  const float mm = (float)(ll + right + 2.0 * lr);
+  const float ss = (float)(ll + right - 2.0 * lr);
   const float width = mm > 1e-12f ? sqrtf(ss / mm) : 0.0f;
   const float bal =
-      ll > 1e-12 && rr > 1e-12 ? 10.0f * (float)log10(rr / ll) : 0.0f;
-  const float a = n ? (float)(1.0 - exp(-dt / 0.15)) : 1.0f;
-  s->correlation += a * (corr - s->correlation);
-  s->width += a * (width - s->width);
-  s->balance += a * (bal - s->balance);
-  s->peak = udsp_analyze_dbfs(peak);
+      ll > 1e-12 && right > 1e-12 ? 10.0f * (float)log10(right / ll) : 0.0f;
+  const float a = count ? (float)(1.0 - exp(-dt / 0.15)) : 1.0f;
+
+  mon_stereo->correlation += a * (corr - mon_stereo->correlation);
+  mon_stereo->width += a * (width - mon_stereo->width);
+  mon_stereo->balance += a * (bal - mon_stereo->balance);
+  mon_stereo->peak = udsp_analyze_dbfs(peak);
 }
 
 /* --- the meter ------------------------------------------------------------ */
 
-static void update_loudness(DAW_MON_VIEW *v, const void *state, double dt) {
+static void update_loudness(DAW_MON_VIEW *view, const void *state, double dt) {
   if (state) {
-    daw_mon_loudness_read(state, &v->loud);
+    daw_mon_loudness_read(state, &view->loud);
   }
-  v->hist_due += dt;
-  while (v->hist_due >= 0.1) {
-    v->hist_due -= 0.1;
-    v->hist_m[v->hist_at] = v->loud.momentary;
-    v->hist_s[v->hist_at] = v->loud.shortterm;
-    v->hist_at = (v->hist_at + 1) % DAW_MON_HISTORY;
+
+  view->hist_due += dt;
+  while (view->hist_due >= 0.1) {
+    view->hist_due -= 0.1;
+    view->hist_m[view->hist_at] = view->loud.momentary;
+    view->hist_s[view->hist_at] = view->loud.shortterm;
+    view->hist_at = (view->hist_at + 1) % DAW_MON_HISTORY;
   }
 }
 
-void daw_mon_view_update(DAW_MON_VIEW *v, const void *state,
+void daw_mon_view_update(DAW_MON_VIEW *view, const void *state,
                          const float *params, uint32_t rate, double dt) {
-  const DAW_MON_RING *r = daw_mon_ring(v->type, state);
-  v->live = state != NULL;
-  if (v->type == &daw_mon_loudness_type) {
-    update_loudness(v, state, dt);
+  const DAW_MON_RING *ring = daw_mon_ring(view->type, state);
+  view->live = state != NULL;
+
+  if (view->type == &daw_mon_loudness_type) {
+    update_loudness(view, state, dt);
     return;
   }
+
   uint32_t fresh = 0;
-  if (r) {
-    const uint64_t w = daw_mon_ring_read(r, v->x, MON_FRAMES);
-    const uint64_t since = w > v->written ? w - v->written : 0;
+  if (ring) {
+    const uint64_t w = daw_mon_ring_read(ring, view->x, MON_FRAMES);
+    const uint64_t since = w > view->written ? w - view->written : 0;
+
     fresh = since > MON_FRAMES ? MON_FRAMES : (uint32_t)since;
-    v->written = w;
-  } else {
-    memset(v->x, 0, sizeof v->x);
-    v->written = 0;
+    view->written = w;
   }
+
+  else {
+    memset(view->x, 0, sizeof view->x);
+    view->written = 0;
+  }
+
   rate = rate ? rate : 48000;
-  if (v->type == &daw_mon_spectrum_type) {
-    update_spectrum(v, params, rate, dt);
-  } else if (v->type == &daw_mon_notes_type) {
-    update_notes(v, params, rate, dt);
-  } else if (v->type == &daw_mon_scope_type) {
-    update_scope(v, params, rate);
-  } else if (v->type == &daw_mon_stereo_type) {
-    update_stereo(v, params, fresh, dt);
+  if (view->type == &daw_mon_spectrum_type) {
+    update_spectrum(view, params, rate, dt);
+  }
+
+  else if (view->type == &daw_mon_notes_type) {
+    update_notes(view, params, rate, dt);
+  }
+
+  else if (view->type == &daw_mon_scope_type) {
+    update_scope(view, params, rate);
+  }
+
+  else if (view->type == &daw_mon_stereo_type) {
+    update_stereo(view, params, fresh, dt);
   }
 }
 
-void daw_mon_view_feed(DAW_MON_VIEW *v, const float *x, uint32_t frames,
+void daw_mon_view_feed(DAW_MON_VIEW *view, const float *x, uint32_t frames,
                        uint32_t rate, double dt) {
   float params[SP_PARAMS];
   for (uint32_t i = 0; i < SP_PARAMS; i++) {
     params[i] = daw_mon_spectrum_type.params[i].def;
   }
+
   params[SP_SIZE] = 0; /* (its shortest: 4 x 2048 frames, the tap's) */
   params[SP_FREEZE] = 0;
   frames = frames > DAW_MON_TAP_FRAMES ? DAW_MON_TAP_FRAMES : frames;
-  memset(v->x, 0, sizeof v->x);
+  memset(view->x, 0, sizeof view->x);
+
   if (x) {
-    memcpy(v->x + 2 * (MON_FRAMES - frames), x, 2 * frames * sizeof *x);
+    memcpy(view->x + 2 * (MON_FRAMES - frames), x, 2 * frames * sizeof *x);
   }
-  v->live = x != NULL;
-  update_spectrum(v, params, rate ? rate : 48000, dt);
+
+  view->live = x != NULL;
+  update_spectrum(view, params, rate ? rate : 48000, dt);
 }
 
 /* --- the lines ------------------------------------------------------------ */
 
-DAW_MON_TEXT daw_mon_text(const DAW_DEVICE_TYPE *t) {
-  if (t == &daw_mon_loudness_type) {
+DAW_MON_TEXT daw_mon_text(const DAW_DEVICE_TYPE *type) {
+  if (type == &daw_mon_loudness_type) {
     return (DAW_MON_TEXT){0, 0, 18};
   }
-  if (t == &daw_mon_stereo_type) {
+
+  if (type == &daw_mon_stereo_type) {
     return (DAW_MON_TEXT){0, 0, 13};
   }
-  if (t == &daw_mon_notes_type) {
+
+  if (type == &daw_mon_notes_type) {
     return (DAW_MON_TEXT){2, 0, 0};
   }
-  if (t == &daw_mon_scope_type) {
+
+  if (type == &daw_mon_scope_type) {
     return (DAW_MON_TEXT){1, 0, 0};
   }
+
   return (DAW_MON_TEXT){0, 1, 0};
 }
 
-static void num(char *out, size_t cap, float v) {
-  if (isinf(v) || isnan(v)) {
+static void num(char *out, size_t cap, float value) {
+  if (isinf(value) || isnan(value)) {
     snprintf(out, cap, "  --.-");
-  } else {
-    snprintf(out, cap, "%6.1f", (double)v);
+  }
+
+  else {
+    snprintf(out, cap, "%6.1f", (double)value);
   }
 }
 
-static void loud_line(const DAW_MON_VIEW *v, const float *params, int i,
+static void loud_line(const DAW_MON_VIEW *view, const float *params, int i,
                       char *out, size_t cap) {
-  const DAW_MON_LOUDNESS *l = &v->loud;
-  char n[16];
+  const DAW_MON_LOUDNESS *mon_loudness = &view->loud;
+  char name[16];
+
   switch (i) {
   case 0:
-    num(n, sizeof n, l->momentary);
-    snprintf(out, cap, "M  %s LUFS", n);
+    num(name, sizeof name, mon_loudness->momentary);
+    snprintf(out, cap, "M  %s LUFS", name);
     break;
   case 1:
-    num(n, sizeof n, l->shortterm);
-    snprintf(out, cap, "S  %s", n);
+    num(name, sizeof name, mon_loudness->shortterm);
+    snprintf(out, cap, "S  %s", name);
     break;
   case 2:
-    num(n, sizeof n, l->integrated);
-    snprintf(out, cap, "I  %s", n);
+    num(name, sizeof name, mon_loudness->integrated);
+    snprintf(out, cap, "I  %s", name);
     break;
   case 3:
-    num(n, sizeof n, l->range);
-    snprintf(out, cap, "LRA%s LU", n);
+    num(name, sizeof name, mon_loudness->range);
+    snprintf(out, cap, "LRA%s LU", name);
     break;
   case 4:
-    num(n, sizeof n, l->true_peak);
-    snprintf(out, cap, "TP %s dBTP", n);
+    num(name, sizeof name, mon_loudness->true_peak);
+    snprintf(out, cap, "TP %s dBTP", name);
     break;
   case 5:
-    num(n, sizeof n, l->integrated - params[LM_TARGET]);
-    snprintf(out, cap, "to target%s", n);
+    num(name, sizeof name, mon_loudness->integrated - params[LM_TARGET]);
+    snprintf(out, cap, "to target%s", name);
     break;
   case 6:
-    num(n, sizeof n, l->max_momentary);
-    snprintf(out, cap, "max M %s", n);
+    num(name, sizeof name, mon_loudness->max_momentary);
+    snprintf(out, cap, "max M %s", name);
     break;
   case 7:
-    num(n, sizeof n, l->max_short);
-    snprintf(out, cap, "max S %s", n);
+    num(name, sizeof name, mon_loudness->max_short);
+    snprintf(out, cap, "max S %s", name);
     break;
   default:
     break;
   }
 }
 
-static void notes_line(const DAW_MON_VIEW *v, int i, char *out, size_t cap) {
-  const DAW_MON_HEARD *h = &v->heard;
+static void notes_line(const DAW_MON_VIEW *view, int i, char *out, size_t cap) {
+  const DAW_MON_HEARD *h = &view->heard;
   if (i == 0) {
-    char root[8] = "--", chord[24] = "--", key[32] = "--";
+    char root[8] = "--";
+    char chord[24] = "--";
+    char key[32] = "--";
+
     if (h->root >= 0) {
       daw_mon_note_name(h->root, root, sizeof root);
     }
+
     if (h->chord_root >= 0) {
       snprintf(chord, sizeof chord, "%s%s", daw_key_name(h->chord_root),
                udsp_chord_name(h->chord));
     }
+
     if (h->key_root >= 0) {
       snprintf(key, sizeof key, "%s %s", daw_key_name(h->key_root),
                h->key_minor ? "minor" : "major");
     }
+
     snprintf(out, cap, "Root %-4s Chord %-8s Key %s", root, chord, key);
     return;
   }
+
   size_t at = 0;
   for (int k = 0; k < h->n_notes && at + 1 < cap; k++) {
     char name[8];
@@ -488,20 +584,21 @@ static void notes_line(const DAW_MON_VIEW *v, int i, char *out, size_t cap) {
   }
 }
 
-static void stereo_line(const DAW_MON_VIEW *v, int i, char *out, size_t cap) {
-  const DAW_MON_STEREO *s = &v->stereo;
+static void stereo_line(const DAW_MON_VIEW *view, int i, char *out,
+                        size_t cap) {
+  const DAW_MON_STEREO *mon_stereo = &view->stereo;
   switch (i) {
   case 0:
-    snprintf(out, cap, "corr %+.2f", (double)s->correlation);
+    snprintf(out, cap, "corr %+.2f", (double)mon_stereo->correlation);
     break;
   case 1:
-    snprintf(out, cap, "width %3.0f %%", (double)(100.0f * s->width));
+    snprintf(out, cap, "width %3.0f %%", (double)(100.0f * mon_stereo->width));
     break;
   case 2:
-    snprintf(out, cap, "bal %+5.1f dB", (double)s->balance);
+    snprintf(out, cap, "bal %+5.1f dB", (double)mon_stereo->balance);
     break;
   case 3:
-    snprintf(out, cap, "peak %5.1f", (double)s->peak);
+    snprintf(out, cap, "peak %5.1f", (double)mon_stereo->peak);
     break;
   default:
     break;
@@ -517,17 +614,21 @@ static void ruler(const float *params, int cells, char *out, size_t cap) {
   size_t have = (size_t)(cells < (int)cap - 1 ? cells : (int)cap - 1);
   memset(out, ' ', have);
   out[have] = '\0';
-  char s[8];
+  char text[8];
+
   if (params[SP_KEYS] > 0.5f) {
-    for (int n = 12; n <= 120; n += 12) {
-      const int x = hz_x(daw_mon_note_hz(n), cells);
-      daw_mon_note_name(n, s, sizeof s);
-      if (x >= 0 && x + (int)strlen(s) <= (int)have) {
-        memcpy(out + x, s, strlen(s));
+    for (int count = 12; count <= 120; count += 12) {
+      const int x = hz_x(daw_mon_note_hz(count), cells);
+      daw_mon_note_name(count, text, sizeof text);
+
+      if (x >= 0 && x + (int)strlen(text) <= (int)have) {
+        memcpy(out + x, text, strlen(text));
       }
     }
+
     return;
   }
+
   static const struct {
     double hz;
     const char *s;
@@ -541,21 +642,29 @@ static void ruler(const float *params, int cells, char *out, size_t cap) {
   }
 }
 
-void daw_mon_view_line(const DAW_MON_VIEW *v, const float *params, int i,
+void daw_mon_view_line(const DAW_MON_VIEW *view, const float *params, int i,
                        int cells, char *out, size_t cap) {
   out[0] = '\0';
-  if (v->type == &daw_mon_loudness_type) {
-    loud_line(v, params, i, out, cap);
-  } else if (v->type == &daw_mon_notes_type) {
-    notes_line(v, i, out, cap);
-  } else if (v->type == &daw_mon_stereo_type) {
-    stereo_line(v, i, out, cap);
-  } else if (v->type == &daw_mon_scope_type) {
+  if (view->type == &daw_mon_loudness_type) {
+    loud_line(view, params, i, out, cap);
+  }
+
+  else if (view->type == &daw_mon_notes_type) {
+    notes_line(view, i, out, cap);
+  }
+
+  else if (view->type == &daw_mon_stereo_type) {
+    stereo_line(view, i, out, cap);
+  }
+
+  else if (view->type == &daw_mon_scope_type) {
     if (i == 0) {
-      snprintf(out, cap, "peak %.1f dB   RMS %.1f dB", (double)v->scope_peak,
-               (double)v->scope_rms);
+      snprintf(out, cap, "peak %.1f dB   RMS %.1f dB", (double)view->scope_peak,
+               (double)view->scope_rms);
     }
-  } else if (i == 0) {
+  }
+
+  else if (i == 0) {
     ruler(params, cells, out, cap);
   }
 }

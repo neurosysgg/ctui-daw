@@ -24,21 +24,26 @@ typedef struct {
   int failed;
 } DEPS;
 
-static void dep_add(DEPS *d, size_t from, uint32_t op) {
-  for (size_t k = from; k < d->n_deps; k++) {
-    if (d->deps[k] == op) {
+static void dep_add(DEPS *deps, size_t from, uint32_t op) {
+  for (size_t k = from; k < deps->n_deps; k++) {
+    if (deps->deps[k] == op) {
       return;
     }
   }
-  if (!daw_plan_grow(&d->deps, &d->cap_deps, d->n_deps, sizeof(uint32_t))) {
-    d->failed = 1;
+
+  if (!daw_plan_grow(&deps->deps, &deps->cap_deps, deps->n_deps,
+                     sizeof(uint32_t))) {
+    deps->failed = 1;
     return;
   }
-  d->deps[d->n_deps++] = op;
+
+  deps->deps[deps->n_deps++] = op;
 }
 
-static uint32_t buf_thing(const DAW_PLAN *pl, const DEPS *d, uint32_t buf) {
-  return buf < pl->n_bufs && buf != pl->discard ? d->buf0 + buf : UINT32_MAX;
+static uint32_t buf_thing(const DAW_PLAN *plan, const DEPS *deps,
+                          uint32_t buf) {
+  return buf < plan->n_bufs && buf != plan->discard ? deps->buf0 + buf
+                                                    : UINT32_MAX;
 }
 
 /* an op's reads and writes, worked out before they're applied */
@@ -47,506 +52,594 @@ typedef struct {
   int nr, nw;
 } USES;
 
-static void reads(const DEPS *d, USES *u, uint32_t thing) {
-  if (thing < d->n && u->nr < (int)(sizeof u->r / sizeof u->r[0])) {
-    u->r[u->nr++] = thing;
+static void reads(const DEPS *deps, USES *uses, uint32_t thing) {
+  if (thing < deps->n && uses->nr < (int)(sizeof uses->r / sizeof uses->r[0])) {
+    uses->r[uses->nr++] = thing;
   }
 }
 
-static void writes(const DEPS *d, USES *u, uint32_t thing) {
-  if (thing < d->n) {
-    u->w[u->nw++] = thing;
+static void writes(const DEPS *deps, USES *uses, uint32_t thing) {
+  if (thing < deps->n) {
+    uses->w[uses->nw++] = thing;
   }
 }
 
-static void uses_of(const DAW_PLAN *pl, const DEPS *d, const OP *op, USES *u) {
-  u->nr = u->nw = 0;
-  const uint32_t dst = buf_thing(pl, d, op->dst);
-  const uint32_t src = buf_thing(pl, d, op->src);
+static void uses_of(const DAW_PLAN *plan, const DEPS *deps, const OP *op,
+                    USES *uses) {
+  uses->nr = uses->nw = 0;
+  const uint32_t dst = buf_thing(plan, deps, op->dst);
+  const uint32_t src = buf_thing(plan, deps, op->src);
+
   switch (op->kind) {
   case OP_CLEAR:
-    writes(d, u, dst);
+    writes(deps, uses, dst);
     break;
   case OP_COPY:
-    reads(d, u, src);
-    writes(d, u, dst);
+    reads(deps, uses, src);
+    writes(deps, uses, dst);
     break;
   case OP_DEVICE: {
-    const INST *in = &pl->inst[op->inst];
-    reads(d, u, dst);
+    const INST *in = &plan->inst[op->inst];
+    reads(deps, uses, dst);
+
     for (uint32_t k = 0; k < in->n_in; k++) {
       if (in->in_buf[k] != BUF_MAIN) {
-        reads(d, u, buf_thing(pl, d, in->in_buf[k]));
+        reads(deps, uses, buf_thing(plan, deps, in->in_buf[k]));
       }
     }
-    reads(d, u, d->inst0 + op->inst);
-    writes(d, u, dst);
-    writes(d, u, d->inst0 + op->inst);
+
+    reads(deps, uses, deps->inst0 + op->inst);
+    writes(deps, uses, dst);
+    writes(deps, uses, deps->inst0 + op->inst);
     break;
   }
+
   case OP_SPLIT:
-    reads(d, u, src);
+    reads(deps, uses, src);
     if (daw_rack_banded(op->split)) {
-      reads(d, u, d->inst0 + op->inst);
+      reads(deps, uses, deps->inst0 + op->inst);
       if (op->part == 0) {
-        writes(d, u, d->inst0 + op->inst);
+        writes(deps, uses, deps->inst0 + op->inst);
       }
     }
-    writes(d, u, dst);
+
+    writes(deps, uses, dst);
     break;
   case OP_MIX:
-    reads(d, u, src);
-    reads(d, u, dst);
-    writes(d, u, dst);
+    reads(deps, uses, src);
+    reads(deps, uses, dst);
+    writes(deps, uses, dst);
     break;
   case OP_SCALE:
   case OP_DELAY:
-    reads(d, u, dst);
-    writes(d, u, dst);
+    reads(deps, uses, dst);
+    writes(deps, uses, dst);
     break;
   case OP_METER:
-    reads(d, u, src);
-    reads(d, u, d->meter0 + op->inst);
-    writes(d, u, d->meter0 + op->inst);
+    reads(deps, uses, src);
+    reads(deps, uses, deps->meter0 + op->inst);
+    writes(deps, uses, deps->meter0 + op->inst);
     break;
   case OP_STEM:
-    reads(d, u, src);
-    reads(d, u, d->stem0 + op->inst);
-    writes(d, u, d->stem0 + op->inst);
+    reads(deps, uses, src);
+    reads(deps, uses, deps->stem0 + op->inst);
+    writes(deps, uses, deps->stem0 + op->inst);
     break;
   case OP_AUDIO:
-    reads(d, u, d->audio0 + op->inst);
-    writes(d, u, dst);
-    writes(d, u, d->audio0 + op->inst);
+    reads(deps, uses, deps->audio0 + op->inst);
+    writes(deps, uses, dst);
+    writes(deps, uses, deps->audio0 + op->inst);
     break;
   case OP_TAKE:
-    writes(d, u, dst);
+    writes(deps, uses, dst);
     break;
   }
 }
 
-static int written(const USES *u, uint32_t thing) {
-  for (int k = 0; k < u->nw; k++) {
-    if (u->w[k] == thing) {
+static int written(const USES *uses, uint32_t thing) {
+  for (int k = 0; k < uses->nw; k++) {
+    if (uses->w[k] == thing) {
       return 1;
     }
   }
+
   return 0;
 }
 
-static void deps_op(DEPS *d, uint32_t i, const USES *u) {
-  const size_t from = d->n_deps;
-  for (int k = 0; k < u->nr; k++) {
-    if (d->last[u->r[k]] != UINT32_MAX) {
-      dep_add(d, from, d->last[u->r[k]]);
+static void deps_op(DEPS *deps, uint32_t i, const USES *uses) {
+  const size_t from = deps->n_deps;
+  for (int k = 0; k < uses->nr; k++) {
+    if (deps->last[uses->r[k]] != UINT32_MAX) {
+      dep_add(deps, from, deps->last[uses->r[k]]);
     }
   }
-  for (int k = 0; k < u->nw; k++) {
-    const uint32_t t = u->w[k];
-    if (d->last[t] != UINT32_MAX) {
-      dep_add(d, from, d->last[t]);
+
+  for (int k = 0; k < uses->nw; k++) {
+    const uint32_t task = uses->w[k];
+    if (deps->last[task] != UINT32_MAX) {
+      dep_add(deps, from, deps->last[task]);
     }
-    for (uint32_t r = d->readers[t]; r != UINT32_MAX; r = d->rd[r].next) {
-      if (d->rd[r].op != i) {
-        dep_add(d, from, d->rd[r].op);
+
+    for (uint32_t r = deps->readers[task]; r != UINT32_MAX;
+         r = deps->rd[r].next) {
+      if (deps->rd[r].op != i) {
+        dep_add(deps, from, deps->rd[r].op);
       }
     }
   }
-  for (int k = 0; k < u->nr; k++) {
-    const uint32_t t = u->r[k];
-    if (written(u, t)) {
+
+  for (int k = 0; k < uses->nr; k++) {
+    const uint32_t task = uses->r[k];
+    if (written(uses, task)) {
       continue;
     }
-    if (!daw_plan_grow(&d->rd, &d->cap_rd, d->n_rd, sizeof(READER))) {
-      d->failed = 1;
+
+    if (!daw_plan_grow(&deps->rd, &deps->cap_rd, deps->n_rd, sizeof(READER))) {
+      deps->failed = 1;
       return;
     }
-    d->rd[d->n_rd] = (READER){i, d->readers[t]};
-    d->readers[t] = (uint32_t)d->n_rd++;
+
+    deps->rd[deps->n_rd] = (READER){i, deps->readers[task]};
+    deps->readers[task] = (uint32_t)deps->n_rd++;
   }
-  for (int k = 0; k < u->nw; k++) {
-    d->last[u->w[k]] = i;
-    d->readers[u->w[k]] = UINT32_MAX;
+
+  for (int k = 0; k < uses->nw; k++) {
+    deps->last[uses->w[k]] = i;
+    deps->readers[uses->w[k]] = UINT32_MAX;
   }
 }
 
 /* a pool's run state (p2): each task's waits left, the queue, the edges
  * freed, the threads' scratch -- thread 0's the plan's own */
-void daw_plan_scratch_free(DAW_PLAN *pl) {
-  for (unsigned k = 1; k < pl->n_scratch; k++) {
-    free(pl->scratch[k].ramp2);
-    free(pl->scratch[k].stem_buf);
-    free(pl->scratch[k].discard);
+void daw_plan_scratch_free(DAW_PLAN *plan) {
+  for (unsigned k = 1; k < plan->n_scratch; k++) {
+    free(plan->scratch[k].ramp2);
+    free(plan->scratch[k].stem_buf);
+    free(plan->scratch[k].discard);
   }
-  free(pl->scratch);
-  free(pl->busy);
-  free(pl->parks);
-  free(pl->n_park);
-  pl->scratch = NULL;
-  pl->busy = NULL;
-  pl->parks = NULL;
-  pl->n_park = NULL;
-  pl->n_scratch = 0;
+
+  free(plan->scratch);
+  free(plan->busy);
+  free(plan->parks);
+  free(plan->n_park);
+  plan->scratch = NULL;
+  plan->busy = NULL;
+  plan->parks = NULL;
+  plan->n_park = NULL;
+  plan->n_scratch = 0;
 }
 
-static uint32_t async_count(const DAW_PLAN *pl) {
-  uint32_t n = 0;
-  for (size_t i = 0; i < pl->n_inst; i++) {
-    n += pl->inst[i].type->start != NULL;
+static uint32_t async_count(const DAW_PLAN *plan) {
+  uint32_t count = 0;
+  for (size_t i = 0; i < plan->n_inst; i++) {
+    count += plan->inst[i].type->start != NULL;
   }
-  return n;
+
+  return count;
 }
 
-static int pool_alloc(DAW_PLAN *pl) {
-  const size_t nt = pl->n_tasks ? pl->n_tasks : 1;
-  const size_t ne = pl->tout_at[pl->n_tasks] + 1;
-  free(pl->left);
-  free(pl->slots);
-  free(pl->freed);
-  pl->left = malloc(nt * sizeof(*pl->left));
-  pl->slots = calloc(nt, sizeof(*pl->slots));
-  pl->freed = calloc(ne, 1);
-  if (!pl->left || !pl->slots || !pl->freed) {
+static int pool_alloc(DAW_PLAN *plan) {
+  const size_t n_tasks = plan->n_tasks ? plan->n_tasks : 1;
+  const size_t ne = plan->tout_at[plan->n_tasks] + 1;
+
+  free(plan->left);
+  free(plan->slots);
+  free(plan->freed);
+  plan->left = malloc(n_tasks * sizeof(*plan->left));
+  plan->slots = calloc(n_tasks, sizeof(*plan->slots));
+  plan->freed = calloc(ne, 1);
+
+  if (!plan->left || !plan->slots || !plan->freed) {
     return 0;
   }
-  const unsigned threads = daw_pool_threads(pl->pool);
-  const uint32_t n_async = async_count(pl);
-  if (pl->n_scratch == threads && pl->n_async == n_async) {
+
+  const unsigned threads = daw_pool_threads(plan->pool);
+  const uint32_t n_async = async_count(plan);
+
+  if (plan->n_scratch == threads && plan->n_async == n_async) {
     return 1;
   }
-  daw_plan_scratch_free(pl);
-  pl->n_async = n_async;
-  pl->scratch = calloc(threads, sizeof(SCRATCH));
-  pl->busy = calloc(threads, sizeof(*pl->busy));
-  pl->parks = calloc((size_t)threads * (n_async ? n_async : 1), sizeof(PARK));
-  pl->n_park = calloc(threads, sizeof(*pl->n_park));
-  if (!pl->scratch || !pl->busy || !pl->parks || !pl->n_park) {
+
+  daw_plan_scratch_free(plan);
+  plan->n_async = n_async;
+  plan->scratch = calloc(threads, sizeof(SCRATCH));
+  plan->busy = calloc(threads, sizeof(*plan->busy));
+  plan->parks = calloc((size_t)threads * (n_async ? n_async : 1), sizeof(PARK));
+  plan->n_park = calloc(threads, sizeof(*plan->n_park));
+
+  if (!plan->scratch || !plan->busy || !plan->parks || !plan->n_park) {
     return 0;
   }
-  pl->n_scratch = threads;
+
+  plan->n_scratch = threads;
   const size_t block = (size_t)DAW_MAX_BLOCK * 2 * sizeof(float);
-  pl->scratch[0] =
-      (SCRATCH){pl->ramp2, pl->stem_buf,
-                pl->discard == BUF_NONE
+
+  plan->scratch[0] =
+      (SCRATCH){plan->ramp2, plan->stem_buf,
+                plan->discard == BUF_NONE
                     ? NULL
-                    : pl->bufs + (size_t)pl->discard * DAW_MAX_BLOCK * 2};
+                    : plan->bufs + (size_t)plan->discard * DAW_MAX_BLOCK * 2};
   for (unsigned k = 1; k < threads; k++) {
-    SCRATCH *sc = &pl->scratch[k];
-    sc->ramp2 = malloc(block);
-    sc->stem_buf = malloc(block);
-    sc->discard = pl->discard == BUF_NONE ? NULL : malloc(block);
-    if (!sc->ramp2 || !sc->stem_buf ||
-        (pl->discard != BUF_NONE && !sc->discard)) {
+    SCRATCH *scratch = &plan->scratch[k];
+    scratch->ramp2 = malloc(block);
+    scratch->stem_buf = malloc(block);
+    scratch->discard = plan->discard == BUF_NONE ? NULL : malloc(block);
+
+    if (!scratch->ramp2 || !scratch->stem_buf ||
+        (plan->discard != BUF_NONE && !scratch->discard)) {
       return 0;
     }
   }
+
   return 1;
 }
 
 /* failing, nothing left half made: the plan runs its ops in order, its plugins
  * one round trip at a time (daw_plan_process goes by n_async) */
-static int pool_state(DAW_PLAN *pl) {
-  if (pool_alloc(pl)) {
+static int pool_state(DAW_PLAN *plan) {
+  if (pool_alloc(plan)) {
     return 1;
   }
-  daw_plan_scratch_free(pl);
-  pl->n_async = 0;
+
+  daw_plan_scratch_free(plan);
+  plan->n_async = 0;
   return 0;
 }
 
-int daw_plan_pool(DAW_PLAN *pl, DAW_POOL *pool) {
+int daw_plan_pool(DAW_PLAN *plan, DAW_POOL *pool) {
 #ifdef DAW_PROFILE
   /* the clock's counters are one thread's: profiled, the ops in order */
-  (void)pl;
+  (void)plan;
   (void)pool;
   return 1;
 #else
   if (!pool || daw_pool_threads(pool) < 2) {
-    pl->pool = NULL;
+    plan->pool = NULL;
     /* its plugins' round trips overlapped on one thread still (p4) */
-    return !async_count(pl) || pool_state(pl);
+    return !async_count(plan) || pool_state(plan);
   }
-  pl->pool = pool;
-  if (!pool_state(pl)) {
-    pl->pool = NULL;
+
+  plan->pool = pool;
+  if (!pool_state(plan)) {
+    plan->pool = NULL;
     return 0;
   }
+
   return 1;
 #endif
 }
 
-void daw_plan_wake(DAW_PLAN *pl) { daw_pool_wake(pl->pool); }
+void daw_plan_wake(DAW_PLAN *plan) { daw_pool_wake(plan->pool); }
 
-void daw_plan_rest(DAW_PLAN *pl) { daw_pool_rest(pl->pool); }
+void daw_plan_rest(DAW_PLAN *plan) { daw_pool_rest(plan->pool); }
 
-void daw_plan_cost(DAW_PLAN *pl, uint64_t *wall, uint64_t *work) {
-  *wall = pl->cost_wall;
-  *work = pl->cost_work;
-  pl->cost_wall = pl->cost_work = 0;
+void daw_plan_cost(DAW_PLAN *plan, uint64_t *wall, uint64_t *work) {
+  *wall = plan->cost_wall;
+  *work = plan->cost_work;
+  plan->cost_wall = plan->cost_work = 0;
 }
 
 /* the ops as tasks (p2; the plan's comment on task_at): made with the
  * dependencies, again after a shuffle. Task ids follow their first ops,
  * so a task waits only for lower ones. */
-void daw_plan_tasks_free(DAW_PLAN *pl) {
-  free(pl->task_at);
-  free(pl->task_ops);
-  free(pl->tdeps);
-  free(pl->tout_at);
-  free(pl->touts);
-  free(pl->drop_op);
-  free(pl->tprio);
-  free(pl->left);
-  free(pl->slots);
-  free(pl->freed);
-  pl->task_at = pl->task_ops = pl->tdeps = pl->tout_at = pl->touts =
-      pl->drop_op = pl->tprio = NULL;
-  pl->left = NULL;
-  pl->slots = NULL;
-  pl->freed = NULL;
-  pl->n_tasks = 0;
+void daw_plan_tasks_free(DAW_PLAN *plan) {
+  free(plan->task_at);
+  free(plan->task_ops);
+  free(plan->tdeps);
+  free(plan->tout_at);
+  free(plan->touts);
+  free(plan->drop_op);
+  free(plan->tprio);
+  free(plan->left);
+  free(plan->slots);
+  free(plan->freed);
+  plan->task_at = plan->task_ops = plan->tdeps = plan->tout_at = plan->touts =
+      plan->drop_op = plan->tprio = NULL;
+  plan->left = NULL;
+  plan->slots = NULL;
+  plan->freed = NULL;
+  plan->n_tasks = 0;
 }
 
-static int tasks(DAW_PLAN *pl) {
-  daw_plan_tasks_free(pl);
-  const size_t n = pl->n_ops, n1 = n ? n : 1;
+static int tasks(DAW_PLAN *plan) {
+  daw_plan_tasks_free(plan);
+  const size_t n_ops = plan->n_ops;
+  const size_t n1 = n_ops ? n_ops : 1;
   uint32_t *n_out = calloc(n1, sizeof(uint32_t));
   uint32_t *task_of = malloc(n1 * sizeof(uint32_t));
   uint32_t *first = malloc(n1 * sizeof(uint32_t));
   int ok = n_out && task_of && first;
-  for (size_t i = 0; ok && i < n; i++) {
-    for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
-      n_out[pl->deps[k]]++;
+
+  for (size_t i = 0; ok && i < n_ops; i++) {
+    for (uint32_t k = plan->dep_at[i]; k < plan->dep_at[i + 1]; k++) {
+      n_out[plan->deps[k]]++;
     }
   }
-  uint32_t nt = 0;
-  for (size_t i = 0; ok && i < n; i++) {
-    const uint32_t nd = pl->dep_at[i + 1] - pl->dep_at[i];
-    const uint32_t d = nd == 1 ? pl->deps[pl->dep_at[i]] : 0;
-    if (nd == 1 && n_out[d] == 1) {
-      task_of[i] = task_of[d];
-    } else {
-      first[nt] = (uint32_t)i;
-      task_of[i] = nt++;
+
+  uint32_t track_count = 0;
+  for (size_t i = 0; ok && i < n_ops; i++) {
+    const uint32_t device_count = plan->dep_at[i + 1] - plan->dep_at[i];
+    const uint32_t dep = device_count == 1 ? plan->deps[plan->dep_at[i]] : 0;
+
+    if (device_count == 1 && n_out[dep] == 1) {
+      task_of[i] = task_of[dep];
+    }
+
+    else {
+      first[track_count] = (uint32_t)i;
+      task_of[i] = track_count++;
     }
   }
+
   /* each task's ops in order; its waits (its first op's, by task),
    * then who waits for it */
-  pl->n_tasks = nt;
-  const size_t nt1 = nt ? nt : 1;
-  pl->task_at = calloc(nt1 + 1, sizeof(uint32_t));
-  pl->task_ops = malloc(n1 * sizeof(uint32_t));
-  pl->tdeps = calloc(nt1, sizeof(uint32_t));
-  pl->tout_at = calloc(nt1 + 1, sizeof(uint32_t));
-  pl->tprio = calloc(nt1, sizeof(uint32_t));
+  plan->n_tasks = track_count;
+  const size_t nt1 = track_count ? track_count : 1;
+
+  plan->task_at = calloc(nt1 + 1, sizeof(uint32_t));
+  plan->task_ops = malloc(n1 * sizeof(uint32_t));
+  plan->tdeps = calloc(nt1, sizeof(uint32_t));
+  plan->tout_at = calloc(nt1 + 1, sizeof(uint32_t));
+  plan->tprio = calloc(nt1, sizeof(uint32_t));
   uint32_t *fill = calloc(nt1 + 1, sizeof(uint32_t));
-  uint32_t *from = malloc((pl->dep_at[n] + 1) * sizeof(uint32_t));
-  ok = ok && pl->task_at && pl->task_ops && pl->tdeps && pl->tout_at &&
-       pl->tprio && fill && from;
-  for (size_t i = 0; ok && i < n; i++) {
-    pl->task_at[task_of[i] + 1]++;
+  uint32_t *from = malloc((plan->dep_at[n_ops] + 1) * sizeof(uint32_t));
+
+  ok = ok && plan->task_at && plan->task_ops && plan->tdeps && plan->tout_at &&
+       plan->tprio && fill && from;
+  for (size_t i = 0; ok && i < n_ops; i++) {
+    plan->task_at[task_of[i] + 1]++;
   }
-  for (uint32_t t = 0; ok && t < nt; t++) {
-    pl->task_at[t + 1] += pl->task_at[t];
+
+  for (uint32_t task = 0; ok && task < track_count; task++) {
+    plan->task_at[task + 1] += plan->task_at[task];
   }
-  for (size_t i = 0; ok && i < n; i++) {
-    const uint32_t t = task_of[i];
-    pl->task_ops[pl->task_at[t] + fill[t]++] = (uint32_t)i;
+
+  for (size_t i = 0; ok && i < n_ops; i++) {
+    const uint32_t task = task_of[i];
+    plan->task_ops[plan->task_at[task] + fill[task]++] = (uint32_t)i;
   }
+
   /* the edges: from[] the waited task of each of a task's waits */
   size_t n_e = 0;
   uint32_t *e_at = calloc(nt1 + 1, sizeof(uint32_t));
+
   ok = ok && e_at;
-  for (uint32_t t = 0; ok && t < nt; t++) {
-    e_at[t] = (uint32_t)n_e;
-    const uint32_t i = first[t];
-    for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
-      const uint32_t f = task_of[pl->deps[k]];
+  for (uint32_t task = 0; ok && task < track_count; task++) {
+    e_at[task] = (uint32_t)n_e;
+    const uint32_t i = first[task];
+
+    for (uint32_t k = plan->dep_at[i]; k < plan->dep_at[i + 1]; k++) {
+      const uint32_t from_task = task_of[plan->deps[k]];
       int seen = 0;
-      for (size_t q = e_at[t]; q < n_e; q++) {
-        seen |= from[q] == f;
+
+      for (size_t q = e_at[task]; q < n_e; q++) {
+        seen |= from[q] == from_task;
       }
+
       if (!seen) {
-        from[n_e++] = f;
-        pl->tout_at[f + 1]++;
+        from[n_e++] = from_task;
+        plan->tout_at[from_task + 1]++;
       }
     }
-    pl->tdeps[t] = (uint32_t)(n_e - e_at[t]);
+
+    plan->tdeps[task] = (uint32_t)(n_e - e_at[task]);
   }
+
   if (ok) {
-    e_at[nt] = (uint32_t)n_e;
+    e_at[track_count] = (uint32_t)n_e;
   }
-  pl->touts = malloc((n_e + 1) * sizeof(uint32_t));
-  pl->drop_op = calloc(n_e + 1, sizeof(uint32_t));
-  ok = ok && pl->touts && pl->drop_op;
-  for (uint32_t t = 0; ok && t < nt; t++) {
-    pl->tout_at[t + 1] += pl->tout_at[t];
-    fill[t] = 0;
+
+  plan->touts = malloc((n_e + 1) * sizeof(uint32_t));
+  plan->drop_op = calloc(n_e + 1, sizeof(uint32_t));
+  ok = ok && plan->touts && plan->drop_op;
+
+  for (uint32_t task = 0; ok && task < track_count; task++) {
+    plan->tout_at[task + 1] += plan->tout_at[task];
+    fill[task] = 0;
   }
-  for (uint32_t t = 0; ok && t < nt; t++) {
-    /* a mix starting t, waiting for f only through its source: the edge
-     * f -> t freed while it's silent -- unless another of its waits is
-     * in f too */
-    const uint32_t i = first[t];
-    const uint32_t ms = pl->mix_src[i];
+
+  for (uint32_t task = 0; ok && task < track_count; task++) {
+    /* a mix starting `task`, waiting for `from_task` only through its source:
+     * the edge `from_task` -> `task` freed while it's silent -- unless
+     * another of its waits is in `from_task` too */
+    const uint32_t i = first[task];
+    const uint32_t ms = plan->mix_src[i];
     uint32_t mf = UINT32_MAX;
+
     if (ms) {
       mf = task_of[ms - 1];
-      for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
-        if (pl->deps[k] != ms - 1 && task_of[pl->deps[k]] == mf) {
+      for (uint32_t k = plan->dep_at[i]; k < plan->dep_at[i + 1]; k++) {
+        if (plan->deps[k] != ms - 1 && task_of[plan->deps[k]] == mf) {
           mf = UINT32_MAX;
         }
       }
     }
-    for (uint32_t q = e_at[t]; q < e_at[t + 1]; q++) {
-      const uint32_t f = from[q];
-      const uint32_t e = pl->tout_at[f] + fill[f]++;
-      pl->touts[e] = t;
-      pl->drop_op[e] = f == mf ? i + 1 : 0;
+
+    for (uint32_t q = e_at[task]; q < e_at[task + 1]; q++) {
+      const uint32_t from_task = from[q];
+      const uint32_t end = plan->tout_at[from_task] + fill[from_task]++;
+
+      plan->touts[end] = task;
+      plan->drop_op[end] = from_task == mf ? i + 1 : 0;
     }
   }
+
   /* the priorities, from the last task back */
-  for (uint32_t t = nt; ok && t-- > 0;) {
-    uint32_t w = 0, m = 0;
-    for (uint32_t k = pl->task_at[t]; k < pl->task_at[t + 1]; k++) {
-      w += pl->ops[pl->task_ops[k]].kind == OP_DEVICE ? 8 : 1;
+  for (uint32_t task = track_count; ok && task-- > 0;) {
+    uint32_t w = 0;
+    uint32_t count = 0;
+
+    for (uint32_t k = plan->task_at[task]; k < plan->task_at[task + 1]; k++) {
+      w += plan->ops[plan->task_ops[k]].kind == OP_DEVICE ? 8 : 1;
     }
-    for (uint32_t e = pl->tout_at[t]; e < pl->tout_at[t + 1]; e++) {
-      m = pl->tprio[pl->touts[e]] > m ? pl->tprio[pl->touts[e]] : m;
+
+    for (uint32_t tout_at = plan->tout_at[task];
+         tout_at < plan->tout_at[task + 1]; tout_at++) {
+      count = plan->tprio[plan->touts[tout_at]] > count
+                  ? plan->tprio[plan->touts[tout_at]]
+                  : count;
     }
-    pl->tprio[t] = w + m;
+
+    plan->tprio[task] = w + count;
   }
+
   free(e_at);
   free(fill);
   free(from);
   free(first);
   free(task_of);
   free(n_out);
+
   if (!ok) {
-    daw_plan_tasks_free(pl);
+    daw_plan_tasks_free(plan);
     return 0;
   }
+
   /* a pool's run state follows the tasks (a shuffle makes them again);
    * a plan with plugins has it on one thread too (p4) */
-  return (!pl->pool && !async_count(pl)) || pool_state(pl);
+  return (!plan->pool && !async_count(plan)) || pool_state(plan);
 }
 
-int daw_plan_deps(DAW_PLAN *pl) {
+int daw_plan_deps(DAW_PLAN *plan) {
   uint32_t stems = 0;
-  for (size_t i = 0; i < pl->n_ops; i++) {
-    if (pl->ops[i].kind == OP_STEM && pl->ops[i].inst + 1 > stems) {
-      stems = pl->ops[i].inst + 1;
+  for (size_t i = 0; i < plan->n_ops; i++) {
+    if (plan->ops[i].kind == OP_STEM && plan->ops[i].inst + 1 > stems) {
+      stems = plan->ops[i].inst + 1;
     }
   }
-  DEPS d = {.buf0 = 0, .inst0 = pl->n_bufs};
-  d.meter0 = d.inst0 + (uint32_t)pl->n_inst;
-  d.stem0 = d.meter0 + (uint32_t)pl->n_meters;
-  d.audio0 = d.stem0 + stems;
-  d.n = d.audio0 + (uint32_t)pl->n_audio;
-  const size_t things = d.n ? d.n : 1;
-  d.last = malloc(things * sizeof(uint32_t));
-  d.readers = malloc(things * sizeof(uint32_t));
-  free(pl->dep_at);
-  free(pl->deps);
-  free(pl->mix_src);
-  pl->deps = NULL;
-  pl->dep_at = malloc((pl->n_ops + 1) * sizeof(uint32_t));
-  pl->mix_src = calloc(pl->n_ops ? pl->n_ops : 1, sizeof(uint32_t));
-  if (!d.last || !d.readers || !pl->dep_at || !pl->mix_src) {
-    free(d.last);
-    free(d.readers);
+
+  DEPS deps = {.buf0 = 0, .inst0 = plan->n_bufs};
+  deps.meter0 = deps.inst0 + (uint32_t)plan->n_inst;
+  deps.stem0 = deps.meter0 + (uint32_t)plan->n_meters;
+  deps.audio0 = deps.stem0 + stems;
+  deps.n = deps.audio0 + (uint32_t)plan->n_audio;
+  const size_t things = deps.n ? deps.n : 1;
+
+  deps.last = malloc(things * sizeof(uint32_t));
+  deps.readers = malloc(things * sizeof(uint32_t));
+  free(plan->dep_at);
+  free(plan->deps);
+  free(plan->mix_src);
+  plan->deps = NULL;
+  plan->dep_at = malloc((plan->n_ops + 1) * sizeof(uint32_t));
+  plan->mix_src = calloc(plan->n_ops ? plan->n_ops : 1, sizeof(uint32_t));
+
+  if (!deps.last || !deps.readers || !plan->dep_at || !plan->mix_src) {
+    free(deps.last);
+    free(deps.readers);
     return 0;
   }
-  memset(d.last, 0xff, things * sizeof(uint32_t));
-  memset(d.readers, 0xff, things * sizeof(uint32_t));
-  for (size_t i = 0; i < pl->n_ops && !d.failed; i++) {
-    USES u;
-    pl->dep_at[i] = (uint32_t)d.n_deps;
-    const OP *op = &pl->ops[i];
-    uses_of(pl, &d, op, &u);
-    const uint32_t src = buf_thing(pl, &d, op->src);
-    const uint32_t dst = buf_thing(pl, &d, op->dst);
-    if (op->kind == OP_MIX && src < d.n && dst < d.n &&
-        d.last[src] != UINT32_MAX && d.last[src] != d.last[dst]) {
+
+  memset(deps.last, 0xff, things * sizeof(uint32_t));
+  memset(deps.readers, 0xff, things * sizeof(uint32_t));
+
+  for (size_t i = 0; i < plan->n_ops && !deps.failed; i++) {
+    USES uses;
+    plan->dep_at[i] = (uint32_t)deps.n_deps;
+    const OP *op = &plan->ops[i];
+    uses_of(plan, &deps, op, &uses);
+    const uint32_t src = buf_thing(plan, &deps, op->src);
+    const uint32_t dst = buf_thing(plan, &deps, op->dst);
+
+    if (op->kind == OP_MIX && src < deps.n && dst < deps.n &&
+        deps.last[src] != UINT32_MAX && deps.last[src] != deps.last[dst]) {
       /* the source's writer, unless it's waited for as the dst's too */
       int also = 0;
-      for (uint32_t r = d.readers[dst]; r != UINT32_MAX; r = d.rd[r].next) {
-        also |= d.rd[r].op == d.last[src];
+      for (uint32_t r = deps.readers[dst]; r != UINT32_MAX;
+           r = deps.rd[r].next) {
+        also |= deps.rd[r].op == deps.last[src];
       }
-      pl->mix_src[i] = also ? 0 : d.last[src] + 1;
+
+      plan->mix_src[i] = also ? 0 : deps.last[src] + 1;
     }
-    deps_op(&d, (uint32_t)i, &u);
+
+    deps_op(&deps, (uint32_t)i, &uses);
   }
-  pl->dep_at[pl->n_ops] = (uint32_t)d.n_deps;
-  pl->deps = d.deps;
-  free(d.last);
-  free(d.readers);
-  free(d.rd);
-  if (d.failed || !tasks(pl)) {
+
+  plan->dep_at[plan->n_ops] = (uint32_t)deps.n_deps;
+  plan->deps = deps.deps;
+  free(deps.last);
+  free(deps.readers);
+  free(deps.rd);
+
+  if (deps.failed || !tasks(plan)) {
     return 0;
   }
 #ifdef DAW_PROFILE
-  free(pl->prof_op);
-  pl->prof_op = calloc(pl->n_ops ? pl->n_ops : 1, sizeof(uint64_t));
-  if (!pl->prof_op) {
+  free(plan->prof_op);
+  plan->prof_op = calloc(plan->n_ops ? plan->n_ops : 1, sizeof(uint64_t));
+
+  if (!plan->prof_op) {
     return 0;
   }
 #endif
-  return !d.failed;
+  return !deps.failed;
 }
 
-const uint32_t *daw_plan_op_deps(const DAW_PLAN *pl, size_t i, size_t *n) {
-  *n = pl->dep_at[i + 1] - pl->dep_at[i];
-  return pl->deps + pl->dep_at[i];
+const uint32_t *daw_plan_op_deps(const DAW_PLAN *plan, size_t i,
+                                 size_t *count) {
+  *count = plan->dep_at[i + 1] - plan->dep_at[i];
+  return plan->deps + plan->dep_at[i];
 }
 
-int daw_plan_shuffle(DAW_PLAN *pl, uint64_t seed) {
-  const size_t n = pl->n_ops;
-  uint32_t *left = calloc(n ? n : 1, sizeof(uint32_t));
-  uint32_t *out_at = calloc(n + 1, sizeof(uint32_t));
-  uint32_t *outs =
-      malloc((pl->dep_at[n] ? pl->dep_at[n] : 1) * sizeof(uint32_t));
-  uint32_t *ready = malloc((n ? n : 1) * sizeof(uint32_t));
-  OP *ops = malloc((n ? n : 1) * sizeof(OP));
+int daw_plan_shuffle(DAW_PLAN *plan, uint64_t seed) {
+  const size_t n_ops = plan->n_ops;
+  uint32_t *left = calloc(n_ops ? n_ops : 1, sizeof(uint32_t));
+  uint32_t *out_at = calloc(n_ops + 1, sizeof(uint32_t));
+  uint32_t *outs = malloc((plan->dep_at[n_ops] ? plan->dep_at[n_ops] : 1) *
+                          sizeof(uint32_t));
+  uint32_t *ready = malloc((n_ops ? n_ops : 1) * sizeof(uint32_t));
+  OP *ops = malloc((n_ops ? n_ops : 1) * sizeof(OP));
+
   if (!left || !out_at || !outs || !ready || !ops) {
     free(left);
     free(out_at);
     free(outs);
     free(ready);
     free(ops);
+
     return 0;
   }
+
   /* who waits for each op, then Kahn's order with a random pick */
-  for (size_t i = 0; i < n; i++) {
-    left[i] = pl->dep_at[i + 1] - pl->dep_at[i];
-    for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
-      out_at[pl->deps[k] + 1]++;
+  for (size_t i = 0; i < n_ops; i++) {
+    left[i] = plan->dep_at[i + 1] - plan->dep_at[i];
+    for (uint32_t k = plan->dep_at[i]; k < plan->dep_at[i + 1]; k++) {
+      out_at[plan->deps[k] + 1]++;
     }
   }
-  for (size_t i = 0; i < n; i++) {
+
+  for (size_t i = 0; i < n_ops; i++) {
     out_at[i + 1] += out_at[i];
   }
-  uint32_t *fill = calloc(n ? n : 1, sizeof(uint32_t));
+
+  uint32_t *fill = calloc(n_ops ? n_ops : 1, sizeof(uint32_t));
   if (!fill) {
     free(left);
     free(out_at);
     free(outs);
     free(ready);
     free(ops);
+
     return 0;
   }
-  for (size_t i = 0; i < n; i++) {
-    for (uint32_t k = pl->dep_at[i]; k < pl->dep_at[i + 1]; k++) {
-      const uint32_t d = pl->deps[k];
-      outs[out_at[d] + fill[d]++] = (uint32_t)i;
+
+  for (size_t i = 0; i < n_ops; i++) {
+    for (uint32_t k = plan->dep_at[i]; k < plan->dep_at[i + 1]; k++) {
+      const uint32_t dep = plan->deps[k];
+      outs[out_at[dep] + fill[dep]++] = (uint32_t)i;
     }
   }
-  size_t n_ready = 0, done = 0;
-  for (size_t i = 0; i < n; i++) {
+
+  size_t n_ready = 0;
+  size_t done = 0;
+
+  for (size_t i = 0; i < n_ops; i++) {
     if (!left[i]) {
       ready[n_ready++] = (uint32_t)i;
     }
   }
+
   uint64_t x = seed | 1;
   while (n_ready) {
     x ^= x << 13;
@@ -554,22 +647,27 @@ int daw_plan_shuffle(DAW_PLAN *pl, uint64_t seed) {
     x ^= x << 17;
     const size_t pick = (size_t)(x % n_ready);
     const uint32_t i = ready[pick];
+
     ready[pick] = ready[--n_ready];
-    ops[done++] = pl->ops[i];
+    ops[done++] = plan->ops[i];
+
     for (uint32_t k = out_at[i]; k < out_at[i + 1]; k++) {
       if (!--left[outs[k]]) {
         ready[n_ready++] = outs[k];
       }
     }
   }
-  if (done == n) {
-    memcpy(pl->ops, ops, n * sizeof(OP));
+
+  if (done == n_ops) {
+    memcpy(plan->ops, ops, n_ops * sizeof(OP));
   }
+
   free(fill);
   free(left);
   free(out_at);
   free(outs);
   free(ready);
   free(ops);
-  return done == n && daw_plan_deps(pl);
+
+  return done == n_ops && daw_plan_deps(plan);
 }

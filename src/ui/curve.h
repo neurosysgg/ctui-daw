@@ -32,12 +32,14 @@ typedef struct {
   uint32_t on[DAW_UI_CURVE_MAX], shape[DAW_UI_CURVE_MAX], q[DAW_UI_CURVE_MAX];
 } DAW_UI_CURVE;
 
-/* the curve pic of d's type: its bands' parameters; 0 when it isn't one */
-int daw_ui_curve(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+/* the curve `picture` of d's type: its bands' parameters; 0 when it isn't one
+ * */
+int daw_ui_curve(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                  DAW_UI_CURVE *out);
 
 /* band b's shape has a gain (a bell, a shelf) */
-int daw_ui_curve_has_gain(const DAW_DEVICE *d, const DAW_UI_CURVE *c, int b);
+int daw_ui_curve_has_gain(const DAW_DEVICE *device, const DAW_UI_CURVE *curve,
+                          int b);
 
 /* where the parts sit in a picture w x h cells: the picked band's figures'
  * row (-1 none), the plot's rows and columns (the dB figures before it, a
@@ -47,10 +49,10 @@ typedef struct {
   int plot_row, plot_h, plot_col, plot_w;
   int axis;
 } DAW_UI_CURVE_GEO;
-void daw_ui_curve_geo(int w, int h, DAW_UI_CURVE_GEO *g);
+void daw_ui_curve_geo(int w, int h, DAW_UI_CURVE_GEO *curve_geo);
 
 /* d's response at hz, dB (every band on, the scale and the output in it) */
-float daw_ui_curve_db(const DAW_DEVICE *d, float hz, uint32_t rate);
+float daw_ui_curve_db(const DAW_DEVICE *device, float hz, uint32_t rate);
 
 /* the plot's cell (from its bottom-left, fractional: a cell's middle its
  * whole number) of hz across w cells, of db up h cells -- where the
@@ -61,7 +63,7 @@ double daw_ui_curve_y(float db, int h);
 /* the response in braille across w x h cells (two dots across, four up a
  * cell), a code point a cell into cells, rows from the top: 0 a cell
  * with no dot */
-void daw_ui_curve_braille(const DAW_DEVICE *d, uint32_t rate, int w, int h,
+void daw_ui_curve_braille(const DAW_DEVICE *device, uint32_t rate, int w, int h,
                           uint32_t *cells);
 
 /* the spectrum behind it (ui/monitor.h's bands: DAW_MON_BANDS levels in
@@ -81,33 +83,35 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_CURVE_COLORS daw_ui_curve_colors;
 
-/* the plot w x h cells of cw x ch px into rgba (every pixel written,
+/* the plot w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque): the spectrum behind (bands, NULL none), the grid (100 Hz, 1 k,
  * 10 k; every 6 dB), the curve and what it lifts and cuts tinted, each
  * band's node numbered -- selected the band with a ring, focus the band
  * whose node's focused (-1 none); off: grey */
-void daw_ui_curve_paint(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
+void daw_ui_curve_paint(const DAW_DEVICE *device, const DAW_UI_CURVE *curve,
                         uint32_t rate, const float *bands, int selected,
-                        int focus, int off, const DAW_UI_CURVE_COLORS *k, int w,
-                        int h, int cw, int ch, unsigned char *rgba);
+                        int focus, int off,
+                        const DAW_UI_CURVE_COLORS *curve_colors, int w, int h,
+                        int cell_w, int ch, unsigned char *rgba);
 
 /* the same in two layers, painted once while the curve holds: under with
  * no spectrum, over with it everywhere -- each pixel's colour hangs on its
  * own base alone, so a spectrum's picture is per column the one above its
  * top and the other from it on (daw_ui_curve_compose()) */
-void daw_ui_curve_layers(const DAW_DEVICE *d, const DAW_UI_CURVE *c,
+void daw_ui_curve_layers(const DAW_DEVICE *device, const DAW_UI_CURVE *curve,
                          uint32_t rate, int selected, int focus, int off,
-                         const DAW_UI_CURVE_COLORS *k, int w, int h, int cw,
-                         int ch, unsigned char *under, unsigned char *over);
-/* bands' top a px column, w * cw of them: the first row of spectrum (h *
+                         const DAW_UI_CURVE_COLORS *curve_colors, int w, int h,
+                         int cell_w, int ch, unsigned char *under,
+                         unsigned char *over);
+/* bands' top a px column, w * `cell_w` of them: the first row of spectrum (h *
  * ch: none; bands NULL, none anywhere) */
-void daw_ui_curve_tops(const float *bands, int w, int h, int cw, int ch,
+void daw_ui_curve_tops(const float *bands, int w, int h, int cell_w, int ch,
                        int *top);
 /* the picture of tops into rgba from the layers: was the tops rgba shows
  * now (only the rows between them and top copied; NULL, or a column's -1:
  * the whole column), top's after */
 void daw_ui_curve_compose(const unsigned char *under, const unsigned char *over,
-                          int pw, int ph, const int *top, int *was,
+                          int pw, int px_h, const int *top, int *was,
                           unsigned char *rgba);
 
 #endif

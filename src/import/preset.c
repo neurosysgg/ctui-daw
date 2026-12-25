@@ -17,66 +17,77 @@
 #define FORMAT "preset"
 #define VERSION 1
 
-char *daw_preset_text(const DAW_DEVICE *d) {
-  CTUI_BUF b = {0};
-  ctui_buf_printf(&b,
+char *daw_preset_text(const DAW_DEVICE *device) {
+  CTUI_BUF buf = {0};
+  ctui_buf_printf(&buf,
                   "{\n  \"ctui-daw\": \"%s\",\n  \"version\": %d,\n"
                   "  \"device\": ",
                   FORMAT, VERSION);
-  DAW_DEVJSON j = {0};
-  daw_devjson_device(&j, &b, d, 1);
-  ctui_buf_printf(&b, "\n}\n");
-  return b.s;
+  DAW_DEVJSON json_io = {0};
+
+  daw_devjson_device(&json_io, &buf, device, 1);
+  ctui_buf_printf(&buf, "\n}\n");
+  return buf.s;
 }
 
 static CTUI_JSON *parse(const char *text, char *err, size_t errlen) {
   char why[128];
   CTUI_JSON *root = ctui_json_parse(text, why, sizeof why);
+
   if (!root) {
     snprintf(err, errlen, "not a preset: %s", why);
     return NULL;
   }
+
   if (strcmp(ctui_json_str(ctui_json_get(root, "ctui-daw"), ""), FORMAT) ||
       !ctui_json_get(root, "device")) {
     snprintf(err, errlen, "not a ctui-daw preset");
     ctui_json_free(root);
     return NULL;
   }
+
   if (ctui_json_int(ctui_json_get(root, "version"), 0) > VERSION) {
     snprintf(err, errlen, "a preset from a newer ctui-daw (version %d)",
              ctui_json_int(ctui_json_get(root, "version"), 0));
     ctui_json_free(root);
     return NULL;
   }
+
   return root;
 }
 
-DAW_DEVICE *daw_preset_build(DAW_PROJECT *p, DAW_CHAIN *c, size_t at,
+DAW_DEVICE *daw_preset_build(DAW_PROJECT *project, DAW_CHAIN *chain, size_t at,
                              const char *text, uint64_t head, char *err,
                              size_t errlen) {
   CTUI_JSON *root = parse(text, err, errlen);
   if (!root) {
     return NULL;
   }
-  at = at > c->n_devices ? c->n_devices : at;
-  DAW_DEVJSON r = {.p = p, .head = head, .err = err, .errlen = errlen};
-  const size_t before = c->n_devices;
-  DAW_DEVICE *d =
-      daw_devjson_build(&r, c, at, ctui_json_get(root, "device"), 0);
+
+  at = at > chain->n_devices ? chain->n_devices : at;
+  DAW_DEVJSON json_io = {
+      .p = project, .head = head, .err = err, .errlen = errlen};
+  const size_t before = chain->n_devices;
+  DAW_DEVICE *device =
+      daw_devjson_build(&json_io, chain, at, ctui_json_get(root, "device"), 0);
+
   ctui_json_free(root);
-  if (!d && c->n_devices > before) {
-    daw_chain_remove(c, at); /* what was built of it */
-    daw_project_prune(p);
+  if (!device && chain->n_devices > before) {
+    daw_chain_remove(chain, at); /* what was built of it */
+    daw_project_prune(project);
   }
-  return d;
+
+  return device;
 }
 
 int daw_preset_type(const char *text, char *type, size_t cap) {
   char err[160];
   CTUI_JSON *root = parse(text, err, sizeof err);
+
   if (!root) {
     return 0;
   }
+
   snprintf(
       type, cap, "%s",
       ctui_json_str(ctui_json_get(ctui_json_get(root, "device"), "type"), ""));
@@ -91,16 +102,18 @@ int daw_preset_dir(char *out, size_t cap) {
   if (!daw_os_folder(DAW_OS_DATA, data, sizeof data)) {
     return 0;
   }
-  const int n = snprintf(out, cap, "%s/ctui-daw/presets", data);
-  return n > 0 && (size_t)n < cap;
+
+  const int written = snprintf(out, cap, "%s/ctui-daw/presets", data);
+  return written > 0 && (size_t)written < cap;
 }
 
 int daw_preset_factory_dir(char *out, size_t cap) {
   const char *env = getenv("CTUI_DAW_FACTORY");
   if (env && env[0]) {
-    const int n = snprintf(out, cap, "%s", env);
-    return n > 0 && (size_t)n < cap;
+    const int written = snprintf(out, cap, "%s", env);
+    return written > 0 && (size_t)written < cap;
   }
+
   return daw_installed("share", "presets", out, cap);
 }
 
@@ -108,42 +121,51 @@ int daw_preset_path(const char *dir, const char *sub, const char *name,
                     char *path, size_t cap, char *err, size_t errlen) {
   /* a name is one file's: no folders, not hidden */
   char safe[128];
-  size_t n = 0;
-  for (const char *s = name; *s && n + 1 < sizeof safe; s++) {
-    safe[n++] = *s == '/' ? '-' : *s;
+  size_t count = 0;
+
+  for (const char *text = name; *text && count + 1 < sizeof safe; text++) {
+    safe[count++] = *text == '/' ? '-' : *text;
   }
-  safe[n] = '\0';
+
+  safe[count] = '\0';
   while (safe[0] == '.') {
     memmove(safe, safe + 1, strlen(safe));
   }
+
   if (!safe[0]) {
     snprintf(err, errlen, "a preset needs a name");
     return 0;
   }
+
   char folder[4096];
   snprintf(folder, sizeof folder, "%s/%s", dir, sub);
   int w = snprintf(path, cap, "%s/%s.json", folder, safe);
+
   if (w < 0 || (size_t)w >= cap) {
     snprintf(err, errlen, "the path is too long");
     return 0;
   }
+
   if (!daw_file_mkdirs(folder)) {
     snprintf(err, errlen, "%s: %s", folder, strerror(errno));
     return 0;
   }
+
   return 1;
 }
 
-int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,
+int daw_preset_save(const DAW_DEVICE *device, const char *dir, const char *name,
                     char *path, size_t cap, char *err, size_t errlen) {
-  if (!daw_preset_path(dir, d->type->id, name, path, cap, err, errlen)) {
+  if (!daw_preset_path(dir, device->type->id, name, path, cap, err, errlen)) {
     return 0;
   }
-  char *text = daw_preset_text(d);
+
+  char *text = daw_preset_text(device);
   if (!text) {
     snprintf(err, errlen, "out of memory");
     return 0;
   }
+
   int ok = daw_file_put(path, text, err, errlen);
   free(text);
   return ok;

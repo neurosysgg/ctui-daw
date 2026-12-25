@@ -105,8 +105,8 @@ typedef struct {
   DAW_TS_TRACE_RING trace; /* the panel's, while watched */
 } TS;
 
-static size_t ts_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t ts_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(TS);
 }
 
@@ -115,63 +115,64 @@ static float pole(double ms, uint32_t rate) {
   return 1.0f - (float)udsp_exp2(-1.4426950408889634 * 1000.0 / (ms * rate));
 }
 
-static void ts_times(TS *t) {
-  const double k = 1.0 / t->speed;
-  t->fast_up = pole(TS_FAST_MS, t->rate);
-  t->mid_up = pole(TS_MID_MS, t->rate);
-  t->fall = pole(TS_FALL_MS, t->rate);
-  t->slow_up = pole(TS_SLOW_UP_MS, t->rate);
-  t->slow_down = pole(TS_SLOW_DOWN_MS, t->rate);
-  t->hold_up = pole(TS_HOLD_UP_MS, t->rate);
-  t->hold_down = pole(TS_HOLD_DOWN_MS * k, t->rate);
-  t->sustain_down = pole(TS_SUSTAIN_MS * k, t->rate);
-  t->pump_down = pole(TS_PUMP_MS * k, t->rate);
+static void ts_times(TS *transient) {
+  const double factor = 1.0 / transient->speed;
+  transient->fast_up = pole(TS_FAST_MS, transient->rate);
+  transient->mid_up = pole(TS_MID_MS, transient->rate);
+  transient->fall = pole(TS_FALL_MS, transient->rate);
+  transient->slow_up = pole(TS_SLOW_UP_MS, transient->rate);
+  transient->slow_down = pole(TS_SLOW_DOWN_MS, transient->rate);
+  transient->hold_up = pole(TS_HOLD_UP_MS, transient->rate);
+  transient->hold_down = pole(TS_HOLD_DOWN_MS * factor, transient->rate);
+  transient->sustain_down = pole(TS_SUSTAIN_MS * factor, transient->rate);
+  transient->pump_down = pole(TS_PUMP_MS * factor, transient->rate);
 }
 
-static void ts_init(void *st, const DAW_SETUP *s, const void *data) {
+static void ts_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  TS *t = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  t->rate = s->rate;
-  t->speed = 1.0f;
-  udsp_smooth_init(&t->attack, 0.0f, f);
-  udsp_smooth_init(&t->sustain_k, 0.0f, f);
-  udsp_smooth_init(&t->pump_k, 0.0f, f);
-  udsp_smooth_init(&t->out_k, 1.0f, f);
-  udsp_smooth_init(&t->mix, 1.0f, f);
-  ts_times(t);
+  TS *transient = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  transient->rate = setup->rate;
+  transient->speed = 1.0f;
+  udsp_smooth_init(&transient->attack, 0.0f, frames);
+  udsp_smooth_init(&transient->sustain_k, 0.0f, frames);
+  udsp_smooth_init(&transient->pump_k, 0.0f, frames);
+  udsp_smooth_init(&transient->out_k, 1.0f, frames);
+  udsp_smooth_init(&transient->mix, 1.0f, frames);
+  ts_times(transient);
 }
 
-static void ts_set(void *st, uint32_t i, float x) {
-  TS *t = st;
+static void ts_set(void *state, uint32_t i, float x) {
+  TS *transient = state;
   switch (i) {
   case TS_ATTACK:
-    daw_fx_glide(&t->attack, x * 0.01f, t->live);
+    daw_fx_glide(&transient->attack, x * 0.01f, transient->live);
     break;
   case TS_SUSTAIN:
-    daw_fx_glide(&t->sustain_k, x * 0.01f, t->live);
+    daw_fx_glide(&transient->sustain_k, x * 0.01f, transient->live);
     break;
   case TS_SPEED:
-    t->speed = x;
-    ts_times(t);
+    transient->speed = x;
+    ts_times(transient);
     break;
   case TS_PUMP:
-    daw_fx_glide(&t->pump_k, x * 0.01f, t->live);
+    daw_fx_glide(&transient->pump_k, x * 0.01f, transient->live);
     break;
   case TS_CLIP:
-    t->clip = x >= 0.5f;
+    transient->clip = x >= 0.5f;
     break;
   case TS_OUTPUT:
-    daw_fx_glide(&t->out_k, daw_fx_db(x), t->live);
+    daw_fx_glide(&transient->out_k, daw_fx_db(x), transient->live);
     break;
   default:
-    daw_fx_glide(&t->mix, x * 0.01f, t->live);
+    daw_fx_glide(&transient->mix, x * 0.01f, transient->live);
     break;
   }
 }
 
-static float follow(float e, float x, float up, float down) {
-  return e + (x - e) * (x > e ? up : down);
+static float follow(float env_now, float x, float up, float down) {
+  return env_now + (x - env_now) * (x > env_now ? up : down);
 }
 
 /* a table over [0, 1] in TS_KNOTS - 1 steps */
@@ -179,10 +180,12 @@ static float lookup(const float *tab, float x) {
   if (x <= 0.0f) {
     return tab[0];
   }
+
   float f = x * (TS_KNOTS - 1);
   if (f >= TS_KNOTS - 1) {
     return tab[TS_KNOTS - 1];
   }
+
   const int i = (int)f;
   f -= (float)i;
   return tab[i] + (tab[i + 1] - tab[i]) * f;
@@ -195,42 +198,44 @@ static float khs_clip(float x) {
   if (a <= 0.9f) {
     return x;
   }
+
   const float k = (a - 0.9f) * 10.0f;
   const float y = 1.0f - 0.1f / (1.0f + k + k * k);
   return x < 0 ? -y : y;
 }
 
-static uint32_t bits_of(float v) {
-  uint32_t u;
-  memcpy(&u, &v, sizeof u);
-  return u;
+static uint32_t bits_of(float value) {
+  uint32_t bits;
+  memcpy(&bits, &value, sizeof bits);
+  return bits;
 }
 
-static float float_of(uint32_t u) {
-  float v;
-  memcpy(&v, &u, sizeof v);
-  return v;
+static float float_of(uint32_t bits) {
+  float value;
+  memcpy(&value, &bits, sizeof value);
+  return value;
 }
 
 /* a chunk's levels and gains (dB) into the trace: an entry each
  * DAW_TS_TRACE_FRAMES */
-static void trace(DAW_TS_TRACE_RING *r, const float *lev, const float *g,
-                  uint32_t frames) {
+static void trace(DAW_TS_TRACE_RING *trace, const float *lev,
+                  const float *gains, uint32_t frames) {
   for (uint32_t i = 0; i < frames; i++) {
-    r->peak = lev[i] > r->peak ? lev[i] : r->peak;
-    const float a = g[i] < 0.0f ? -g[i] : g[i];
-    const float f = r->far < 0.0f ? -r->far : r->far;
-    r->far = a > f ? g[i] : r->far;
-    if (++r->frames == DAW_TS_TRACE_FRAMES) {
+    trace->peak = lev[i] > trace->peak ? lev[i] : trace->peak;
+    const float a = gains[i] < 0.0f ? -gains[i] : gains[i];
+    const float far = trace->far < 0.0f ? -trace->far : trace->far;
+
+    trace->far = a > far ? gains[i] : trace->far;
+    if (++trace->frames == DAW_TS_TRACE_FRAMES) {
       const uint32_t w =
-          atomic_load_explicit(&r->written, memory_order_relaxed);
-      atomic_store_explicit(&r->level[w % DAW_TS_TRACE], bits_of(r->peak),
+          atomic_load_explicit(&trace->written, memory_order_relaxed);
+      atomic_store_explicit(&trace->level[w % DAW_TS_TRACE],
+                            bits_of(trace->peak), memory_order_relaxed);
+      atomic_store_explicit(&trace->gain[w % DAW_TS_TRACE], bits_of(trace->far),
                             memory_order_relaxed);
-      atomic_store_explicit(&r->gain[w % DAW_TS_TRACE], bits_of(r->far),
-                            memory_order_relaxed);
-      atomic_store_explicit(&r->written, w + 1, memory_order_release);
-      r->peak = r->far = 0.0f;
-      r->frames = 0;
+      atomic_store_explicit(&trace->written, w + 1, memory_order_release);
+      trace->peak = trace->far = 0.0f;
+      trace->frames = 0;
     }
   }
 }
@@ -240,198 +245,251 @@ static void trace(DAW_TS_TRACE_RING *r, const float *lev, const float *g,
  * ratio; the held onset, the sustain and the pump's states, the gain in
  * dB; the pump's power, if any; the gain; the clip. Under the gate the
  * ratio is 1: log2 0, under the onset's curve, its share 0 as it was. */
-static void ts_chunk(TS *t, float *io, uint32_t frames) {
+static void ts_chunk(TS *transient, float *io, uint32_t frames) {
   const float to_unit = 1.0f / (TS_ONSET_TO - TS_ONSET_FROM);
   for (uint32_t i = 0; i < frames; i++) {
-    const float l = io[2 * i], r = io[2 * i + 1];
-    const float al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+    const float l = io[2 * i];
+    const float r = io[2 * i + 1];
+    const float al = l < 0 ? -l : l;
+    const float ar = r < 0 ? -r : r;
     const float x = al > ar ? al : ar;
-    t->fast = follow(t->fast, x, t->fast_up, t->fall);
-    t->mid = follow(t->mid, x, t->mid_up, t->fall);
-    const float lev = TS_FAST_SHARE * t->fast + (1.0f - TS_FAST_SHARE) * t->mid;
-    t->slow = follow(t->slow, lev, t->slow_up, t->slow_down);
-    if (t->slow < 1e-30f) {
-      t->slow = 0.0f; /* no denormals in silence */
+
+    transient->fast =
+        follow(transient->fast, x, transient->fast_up, transient->fall);
+    transient->mid =
+        follow(transient->mid, x, transient->mid_up, transient->fall);
+    const float lev = TS_FAST_SHARE * transient->fast +
+                      (1.0f - TS_FAST_SHARE) * transient->mid;
+
+    transient->slow =
+        follow(transient->slow, lev, transient->slow_up, transient->slow_down);
+    if (transient->slow < 1e-30f) {
+      transient->slow = 0.0f; /* no denormals in silence */
     }
-    t->lev[i] = lev;
-    t->u[i] = lev <= TS_GATE || t->slow <= 0.0f ? 1.0f : lev / t->slow;
+
+    transient->lev[i] = lev;
+    transient->u[i] = lev <= TS_GATE || transient->slow <= 0.0f
+                          ? 1.0f
+                          : lev / transient->slow;
   }
-  udsp_log2f_n(t->u, frames);
+
+  udsp_log2f_n(transient->u, frames);
   int pump = 0;
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float o = lookup(ONSET, (t->u[i] - TS_ONSET_FROM) * to_unit);
-    t->onset = follow(t->onset, o, t->hold_up, t->hold_down);
-    t->sustain = t->onset > t->sustain
-                     ? t->onset
-                     : t->sustain + (t->onset - t->sustain) * t->sustain_down;
-    t->swell = t->onset > t->swell
-                   ? t->onset
-                   : t->swell + (t->onset - t->swell) * t->pump_down;
-    const float a = udsp_smooth_next(&t->attack),
-                s = udsp_smooth_next(&t->sustain_k),
-                p = udsp_smooth_next(&t->pump_k);
-    float g = 0.0f, pk = 0.0f, d = 1.0f;
-    if (t->lev[i] > TS_FLOOR) {
-      g = a * (TS_ATTACK_DB + TS_ATTACK_SPAN * t->onset) +
-          s * TS_SUSTAIN_DB * (1.0f - lookup(SUSTAIN, t->sustain));
-      if (p != 0.0f && t->swell - t->onset > 0.0f) {
-        d = t->swell - t->onset;
-        pk = p;
+    const float onset =
+        lookup(ONSET, (transient->u[i] - TS_ONSET_FROM) * to_unit);
+    transient->onset = follow(transient->onset, onset, transient->hold_up,
+                              transient->hold_down);
+    transient->sustain =
+        transient->onset > transient->sustain
+            ? transient->onset
+            : transient->sustain + (transient->onset - transient->sustain) *
+                                       transient->sustain_down;
+    transient->swell =
+        transient->onset > transient->swell
+            ? transient->onset
+            : transient->swell +
+                  (transient->onset - transient->swell) * transient->pump_down;
+    const float a = udsp_smooth_next(&transient->attack);
+    const float s = udsp_smooth_next(&transient->sustain_k);
+    const float p = udsp_smooth_next(&transient->pump_k);
+    float gain = 0.0f;
+    float peak = 0.0f;
+    float depth = 1.0f;
+
+    if (transient->lev[i] > TS_FLOOR) {
+      gain = a * (TS_ATTACK_DB + TS_ATTACK_SPAN * transient->onset) +
+             s * TS_SUSTAIN_DB * (1.0f - lookup(SUSTAIN, transient->sustain));
+      if (p != 0.0f && transient->swell - transient->onset > 0.0f) {
+        depth = transient->swell - transient->onset;
+        peak = p;
         pump = 1;
       }
     }
-    t->g[i] = g;
-    t->pk[i] = pk;
-    t->u[i] = d;
-    t->out[i] = udsp_smooth_next(&t->out_k);
+
+    transient->g[i] = gain;
+    transient->pk[i] = peak;
+    transient->u[i] = depth;
+    transient->out[i] = udsp_smooth_next(&transient->out_k);
   }
+
   if (pump) {
-    udsp_log2f_n(t->u, frames);
+    udsp_log2f_n(transient->u, frames);
     for (uint32_t i = 0; i < frames; i++) {
-      t->u[i] = TS_PUMP_POW * t->u[i];
+      transient->u[i] = TS_PUMP_POW * transient->u[i];
     }
-    udsp_exp2f_n(t->u, frames);
+
+    udsp_exp2f_n(transient->u, frames);
     for (uint32_t i = 0; i < frames; i++) {
-      if (t->pk[i] != 0.0f) {
-        t->g[i] -= t->pk[i] * TS_PUMP_DB * t->u[i];
+      if (transient->pk[i] != 0.0f) {
+        transient->g[i] -= transient->pk[i] * TS_PUMP_DB * transient->u[i];
       }
     }
   }
+
   /* udsp_gain_from_db's */
   for (uint32_t i = 0; i < frames; i++) {
-    t->u[i] = t->g[i] * (1.0f / UDSP_DB_PER_LOG2);
+    transient->u[i] = transient->g[i] * (1.0f / UDSP_DB_PER_LOG2);
   }
-  udsp_exp2f_n(t->u, frames);
-  if (t->trace.on) {
-    trace(&t->trace, t->lev, t->g, frames);
+
+  udsp_exp2f_n(transient->u, frames);
+  if (transient->trace.on) {
+    trace(&transient->trace, transient->lev, transient->g, frames);
   }
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float k = (t->g[i] != 0.0f ? t->u[i] : 1.0f) * t->out[i];
-    io[2 * i] = io[2 * i] * k;
-    io[2 * i + 1] = io[2 * i + 1] * k;
+    const float factor =
+        (transient->g[i] != 0.0f ? transient->u[i] : 1.0f) * transient->out[i];
+    io[2 * i] = io[2 * i] * factor;
+    io[2 * i + 1] = io[2 * i + 1] * factor;
   }
-  if (t->clip) {
+
+  if (transient->clip) {
     for (uint32_t i = 0; i < 2 * frames; i++) {
       io[i] = khs_clip(io[i]);
     }
   }
 }
 
-static void ts_render(void *st, float *io, uint32_t frames) {
-  TS *t = st;
-  memcpy(t->dry, io, 2 * frames * sizeof(float));
+static void ts_render(void *state, float *io, uint32_t frames) {
+  TS *transient = state;
+  memcpy(transient->dry, io, 2 * frames * sizeof(float));
+
   for (uint32_t k = 0; k < frames; k += TS_CHUNK) {
-    ts_chunk(t, io + 2 * k, frames - k < TS_CHUNK ? frames - k : TS_CHUNK);
+    ts_chunk(transient, io + 2 * k,
+             frames - k < TS_CHUNK ? frames - k : TS_CHUNK);
   }
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float m = udsp_smooth_next(&t->mix);
-    io[2 * i] = t->dry[2 * i] * (1.0f - m) + io[2 * i] * m;
-    io[2 * i + 1] = t->dry[2 * i + 1] * (1.0f - m) + io[2 * i + 1] * m;
+    const float mix = udsp_smooth_next(&transient->mix);
+    io[2 * i] = transient->dry[2 * i] * (1.0f - mix) + io[2 * i] * mix;
+    io[2 * i + 1] =
+        transient->dry[2 * i + 1] * (1.0f - mix) + io[2 * i + 1] * mix;
   }
 }
 
 static const DAW_SPLIT SPLIT = {ts_set, NULL, ts_render, NULL};
 
-static void ts_process(void *st, const DAW_PROCESS *p) {
-  TS *t = st;
-  t->live = 1;
+static void ts_process(void *state, const DAW_PROCESS *proc) {
+  TS *transient = state;
+  transient->live = 1;
   const uint32_t want =
-      atomic_load_explicit(&t->trace.watch, memory_order_relaxed);
-  t->trace.on = want > 0;
+      atomic_load_explicit(&transient->trace.watch, memory_order_relaxed);
+
+  transient->trace.on = want > 0;
   if (want) {
-    atomic_store_explicit(&t->trace.watch,
-                          want > p->frames ? want - p->frames : 0,
+    atomic_store_explicit(&transient->trace.watch,
+                          want > proc->frames ? want - proc->frames : 0,
                           memory_order_relaxed);
   }
-  daw_process_split(st, p, &SPLIT);
+
+  daw_process_split(state, proc, &SPLIT);
 }
 
 DAW_TS_TRACE_RING *daw_transient_trace(const void *state) {
   return &((TS *)(uintptr_t)state)->trace; /* (the UI side writes its watch) */
 }
 
-void daw_transient_watch(DAW_TS_TRACE_RING *r, uint32_t frames) {
-  atomic_store_explicit(&r->watch, frames, memory_order_relaxed);
+void daw_transient_watch(DAW_TS_TRACE_RING *trace, uint32_t frames) {
+  atomic_store_explicit(&trace->watch, frames, memory_order_relaxed);
 }
 
-uint32_t daw_transient_trace_read(const DAW_TS_TRACE_RING *r, float *level,
-                                  float *gain_db, uint32_t n) {
-  n = n > DAW_TS_TRACE ? DAW_TS_TRACE : n;
-  const uint32_t w = atomic_load_explicit((_Atomic uint32_t *)&r->written,
+uint32_t daw_transient_trace_read(const DAW_TS_TRACE_RING *trace, float *level,
+                                  float *gain_db, uint32_t count) {
+  count = count > DAW_TS_TRACE ? DAW_TS_TRACE : count;
+  const uint32_t w = atomic_load_explicit((_Atomic uint32_t *)&trace->written,
                                           memory_order_acquire);
-  for (uint32_t k = 0; k < n; k++) {
-    if (w < n - k) {
+
+  for (uint32_t k = 0; k < count; k++) {
+    if (w < count - k) {
       level[k] = 0.0f;
       gain_db[k] = 0.0f;
       continue;
     }
-    const uint32_t at = (w - (n - k)) % DAW_TS_TRACE;
-    level[k] = float_of(atomic_load_explicit((_Atomic uint32_t *)&r->level[at],
-                                             memory_order_relaxed));
-    gain_db[k] = float_of(atomic_load_explicit((_Atomic uint32_t *)&r->gain[at],
-                                               memory_order_relaxed));
+
+    const uint32_t at = (w - (count - k)) % DAW_TS_TRACE;
+    level[k] = float_of(atomic_load_explicit(
+        (_Atomic uint32_t *)&trace->level[at], memory_order_relaxed));
+    gain_db[k] = float_of(atomic_load_explicit(
+        (_Atomic uint32_t *)&trace->gain[at], memory_order_relaxed));
   }
+
   return w;
 }
 
-int daw_transient_response(const float *params, uint32_t rate, int n,
+int daw_transient_response(const float *params, uint32_t rate, int count,
                            float span_ms, float *hit_db, float *shaped_db) {
-  TS *t = calloc(1, sizeof *t);
-  if (!t || n < 1) {
-    free(t);
+  TS *transient = calloc(1, sizeof *transient);
+  if (!transient || count < 1) {
+    free(transient);
     return 0;
   }
+
   const DAW_SETUP setup = {.rate = rate, .max_block = DAW_MAX_BLOCK};
-  ts_init(t, &setup, NULL);
+  ts_init(transient, &setup, NULL);
+
   for (uint32_t i = 0; i < TS_PARAMS; i++) {
-    ts_set(t, i, params[i]);
+    ts_set(transient, i, params[i]);
   }
-  t->clip = 0;
+
+  transient->clip = 0;
   const uint32_t pre = rate / 100;
   const uint32_t frames = pre + (uint32_t)((double)span_ms * rate / 1000.0) + 1;
+
   /* a point's frames: from its first, the gain farthest from 0 dB */
-  for (int k = 0; k < n; k++) {
+  for (int k = 0; k < count; k++) {
     shaped_db[k] = -INFINITY;
     hit_db[k] = -INFINITY;
   }
+
   float far[1024];
   int had[1024];
-  const int m = n > 1024 ? 1024 : n;
+  const int part = count > 1024 ? 1024 : count;
   memset(had, 0, sizeof had);
   float io[2 * TS_CHUNK];
-  const double per = (frames - pre) / (double)m;
+  const double period = (frames - pre) / (double)part;
+
   for (uint32_t f0 = 0; f0 < frames; f0 += TS_CHUNK) {
-    const uint32_t c = frames - f0 < TS_CHUNK ? frames - f0 : TS_CHUNK;
-    for (uint32_t i = 0; i < c; i++) {
-      const uint32_t f = f0 + i;
-      const float x = f < pre
-                          ? 0.0f
-                          : 0.5f * (float)udsp_exp2(-(double)(f - pre) / rate *
-                                                    60.0 / 6.020599913279624);
+    const uint32_t chunk = frames - f0 < TS_CHUNK ? frames - f0 : TS_CHUNK;
+    for (uint32_t i = 0; i < chunk; i++) {
+      const uint32_t frame = f0 + i;
+      const float x =
+          frame < pre ? 0.0f
+                      : 0.5f * (float)udsp_exp2(-(double)(frame - pre) / rate *
+                                                60.0 / 6.020599913279624);
+
       io[2 * i] = io[2 * i + 1] = x;
     }
-    ts_chunk(t, io, c);
-    for (uint32_t i = 0; i < c; i++) {
-      const uint32_t f = f0 + i;
-      if (f < pre) {
+
+    ts_chunk(transient, io, chunk);
+    for (uint32_t i = 0; i < chunk; i++) {
+      const uint32_t frame = f0 + i;
+      if (frame < pre) {
         continue;
       }
-      int k = (int)((f - pre) / per);
-      k = k >= m ? m - 1 : k;
-      const float a = t->g[i] < 0.0f ? -t->g[i] : t->g[i];
-      if (!had[k] || a > (far[k] < 0.0f ? -far[k] : far[k])) {
-        far[k] = t->g[i];
+
+      int idx = (int)((frame - pre) / period);
+      idx = idx >= part ? part - 1 : idx;
+      const float a =
+          transient->g[i] < 0.0f ? -transient->g[i] : transient->g[i];
+
+      if (!had[idx] || a > (far[idx] < 0.0f ? -far[idx] : far[idx])) {
+        far[idx] = transient->g[i];
       }
-      if (!had[k]) {
-        hit_db[k] = -6.0206f - 60.0f * (float)(f - pre) / (float)rate;
-        had[k] = 1;
+
+      if (!had[idx]) {
+        hit_db[idx] = -6.0206f - 60.0f * (float)(frame - pre) / (float)rate;
+        had[idx] = 1;
       }
     }
   }
-  for (int k = 0; k < m; k++) {
+
+  for (int k = 0; k < part; k++) {
     shaped_db[k] = had[k] ? hit_db[k] + far[k] : -INFINITY;
   }
-  free(t);
+
+  free(transient);
   return 1;
 }
 

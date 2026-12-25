@@ -81,13 +81,14 @@
 #include "io/plugins/plugins.h"
 
 static double now_us(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (double)now.tv_sec * 1e6 + (double)now.tv_nsec / 1e3;
 }
 
 static int cmp_double(const void *a, const void *b) {
-  const double x = *(const double *)a, y = *(const double *)b;
+  const double x = *(const double *)a;
+  const double y = *(const double *)b;
   return x < y ? -1 : x > y;
 }
 
@@ -136,6 +137,7 @@ static void pin(void) {
     cpu_set_t set;
     CPU_ZERO(&set);
     CPU_SET(i, &set);
+
     if (sched_setaffinity(i ? daw_pool_tid(g_pool, i) : 0, sizeof set, &set)) {
       fprintf(stderr, "dawbench: thread %u not pinned\n", i);
     }
@@ -153,103 +155,127 @@ static void evict(void) {
     g_evict[i]++;
   }
 }
-static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff);
-static void graph_block(GRAPH *g, double d);
+static void graph_open(GRAPH *graph, DAW_PLAN *plan, double handoff);
+static void graph_block(GRAPH *graph, double d);
 static void graph_hook(void *user, const uint64_t *op_ns, uint64_t serial_ns);
 
-static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
-               double *open_us, FILE *dump) {
+static int run(const DAW_PROJECT *project, uint32_t block, uint32_t tail_ms,
+               RUN *run, double *open_us, FILE *dump) {
   static float buf[DAW_MAX_BLOCK * 2 * 8];
   char err[512];
-  DAW_RENDER rd;
+  DAW_RENDER render;
   const double t0 = now_us();
   DAW_HOST host = {.pool = g_pool};
+
   if (g_plugins) {
     daw_plugins_bridge(&host, 1);
   }
-  const int opened =
-      g_split ? daw_render_open_split(&rd, p, tail_ms, &host, err, sizeof err)
-              : daw_render_open_host(&rd, p, tail_ms, &host, err, sizeof err);
+
+  const int opened = g_split ? daw_render_open_split(&render, project, tail_ms,
+                                                     &host, err, sizeof err)
+                             : daw_render_open_host(&render, project, tail_ms,
+                                                    &host, err, sizeof err);
   if (!opened) {
     fprintf(stderr, "dawbench: %s\n", err);
     return 0;
   }
+
   *open_us = now_us() - t0;
-  rd.cut = !g_grid; /* the driver's quantum, not the song's grid */
-  daw_plan_sleep(rd.plan, g_sleep_db);
-  if (g_shuffle && !daw_plan_shuffle(rd.plan, g_shuffle)) {
+  render.cut = !g_grid; /* the driver's quantum, not the song's grid */
+  daw_plan_sleep(render.plan, g_sleep_db);
+
+  if (g_shuffle && !daw_plan_shuffle(render.plan, g_shuffle)) {
     fprintf(stderr, "dawbench: out of memory\n");
     return 0;
   }
+
   if (g_graph) {
-    graph_open(g_graph, rd.plan, g_handoff);
-    daw_plan_profile_hook(rd.plan, graph_hook, g_graph);
+    graph_open(g_graph, render.plan, g_handoff);
+    daw_plan_profile_hook(render.plan, graph_hook, g_graph);
   }
-  r->n = 0;
-  r->frames = 0;
-  r->total = 0;
-  r->hash = DAW_FNV_BASIS;
+
+  run->n = 0;
+  run->frames = 0;
+  run->total = 0;
+  run->hash = DAW_FNV_BASIS;
+
   for (;;) {
     if (g_evict) {
       evict();
     }
+
     if (g_gap_us && g_spin) {
       const double until = now_us() + (double)g_gap_us;
       while (now_us() < until) {
       }
-    } else if (g_gap_us) {
-      const struct timespec ts = {g_gap_us / 1000000,
-                                  g_gap_us % 1000000 * 1000};
-      nanosleep(&ts, NULL);
     }
+
+    else if (g_gap_us) {
+      const struct timespec now = {g_gap_us / 1000000,
+                                   g_gap_us % 1000000 * 1000};
+      nanosleep(&now, NULL);
+    }
+
     const double a = now_us();
-    const size_t n = daw_render_next(&rd, buf, block);
+    const size_t len = daw_render_next(&render, buf, block);
     const double d = now_us() - a;
-    if (!n) {
+
+    if (!len) {
       break;
     }
-    if (r->n == r->cap) {
-      r->cap = r->cap ? r->cap * 2 : 4096;
-      r->block = realloc(r->block, r->cap * sizeof(double));
-      if (!r->block) {
+
+    if (run->n == run->cap) {
+      run->cap = run->cap ? run->cap * 2 : 4096;
+      run->block = realloc(run->block, run->cap * sizeof(double));
+
+      if (!run->block) {
         fprintf(stderr, "dawbench: out of memory\n");
         exit(1);
       }
     }
-    r->hash = daw_fnv(r->hash, buf, n * 2 * sizeof(float));
+
+    run->hash = daw_fnv(run->hash, buf, len * 2 * sizeof(float));
     if (dump) {
-      fwrite(buf, sizeof(float), n * 2, dump);
+      fwrite(buf, sizeof(float), len * 2, dump);
     }
-    if (d > g_slow_us && g_slow_n < 16) { /* --slow: when they happen */
-      g_slow[g_slow_n].at = r->n;
+
+    if (d > g_slow_us && g_slow_n < 16) {
+      /* --slow: when they happen */
+      g_slow[g_slow_n].at = run->n;
       g_slow[g_slow_n++].us = d;
     }
-    r->block[r->n++] = d;
+
+    run->block[run->n++] = d;
     if (g_graph) {
       graph_block(g_graph, d);
     }
-    r->total += d;
-    r->frames += n;
+
+    run->total += d;
+    run->frames += len;
   }
-  r->profiled = daw_plan_profile(rd.plan, r->phase);
-  uint64_t wall, work;
-  daw_plan_cost(rd.plan, &wall, &work);
-  r->pool_wall = (double)wall / 1e3;
-  r->pool_work = (double)work / 1e3;
-  free(r->inst);
-  r->n_inst = daw_plan_instances(rd.plan);
-  r->n_bufs = daw_plan_buffers(rd.plan);
-  r->n_slots = rd.ahead ? daw_plan_slots(rd.ahead) : 0;
-  r->inst = calloc(r->n_inst ? r->n_inst : 1, sizeof(*r->inst));
-  for (size_t i = 0; r->inst && i < r->n_inst; i++) {
+
+  run->profiled = daw_plan_profile(render.plan, run->phase);
+  uint64_t wall;
+  uint64_t work;
+  daw_plan_cost(render.plan, &wall, &work);
+  run->pool_wall = (double)wall / 1e3;
+  run->pool_work = (double)work / 1e3;
+  free(run->inst);
+  run->n_inst = daw_plan_instances(render.plan);
+  run->n_bufs = daw_plan_buffers(render.plan);
+  run->n_slots = render.ahead ? daw_plan_slots(render.ahead) : 0;
+  run->inst = calloc(run->n_inst ? run->n_inst : 1, sizeof(*run->inst));
+
+  for (size_t i = 0; run->inst && i < run->n_inst; i++) {
     const DAW_DEVICE_TYPE *type;
     const void *data;
-    daw_plan_instance(rd.plan, i, &r->inst[i].id, &type, &data);
-    r->inst[i].type = type->id;
-    r->inst[i].size = daw_plan_instance_size(rd.plan, i);
-    daw_plan_profile_inst(rd.plan, i, &r->inst[i].c);
+    daw_plan_instance(render.plan, i, &run->inst[i].id, &type, &data);
+    run->inst[i].type = type->id;
+    run->inst[i].size = daw_plan_instance_size(render.plan, i);
+    daw_plan_profile_inst(render.plan, i, &run->inst[i].c);
   }
-  daw_render_close(&rd);
+
+  daw_render_close(&render);
   return 1;
 }
 
@@ -258,33 +284,37 @@ static int run(const DAW_PROJECT *p, uint32_t block, uint32_t tail_ms, RUN *r,
 /* a device id's track (-1: the master) by walking the project; the band
  * splits' and MIDI merges' instances carry their rack's id in the low
  * bits (plan.c's BANDS_ID, MERGE_ID) */
-static int chain_has(const DAW_CHAIN *c, uint32_t id) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    const DAW_DEVICE *d = c->devices[i];
-    if (d->id == id) {
+static int chain_has(const DAW_CHAIN *chain, uint32_t id) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    const DAW_DEVICE *device = chain->devices[i];
+    if (device->id == id) {
       return 1;
     }
-    for (size_t k = 0; k < d->n_chains; k++) {
-      if (chain_has(d->chains[k], id)) {
+
+    for (size_t k = 0; k < device->n_chains; k++) {
+      if (chain_has(device->chains[k], id)) {
         return 1;
       }
     }
-    for (size_t k = 0; k < d->n_returns; k++) {
-      if (chain_has(d->returns[k], id)) {
+
+    for (size_t k = 0; k < device->n_returns; k++) {
+      if (chain_has(device->returns[k], id)) {
         return 1;
       }
     }
   }
+
   return 0;
 }
 
-static int track_of(const DAW_PROJECT *p, uint32_t id) {
+static int track_of(const DAW_PROJECT *project, uint32_t id) {
   id &= 0x3fffffffu;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    if (chain_has(&p->tracks[i]->chain, id)) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    if (chain_has(&project->tracks[i]->chain, id)) {
       return (int)i;
     }
   }
+
   return -1;
 }
 
@@ -296,82 +326,98 @@ typedef struct {
 } ROW;
 
 static int cmp_row(const void *a, const void *b) {
-  const double x = ((const ROW *)a)->ns, y = ((const ROW *)b)->ns;
+  const double x = ((const ROW *)a)->ns;
+  const double y = ((const ROW *)b)->ns;
   return x < y ? 1 : x > y ? -1 : 0;
 }
 
-static void rows_add(ROW *rows, size_t *n, const char *name, double ns,
+static void rows_add(ROW *rows, size_t *len, const char *name, double ns,
                      uint64_t calls) {
-  for (size_t i = 0; i < *n; i++) {
+  for (size_t i = 0; i < *len; i++) {
     if (!strcmp(rows[i].name, name)) {
       rows[i].ns += ns;
       rows[i].calls += calls;
       rows[i].n++;
+
       return;
     }
   }
-  rows[(*n)++] = (ROW){name, ns, calls, 1};
+
+  rows[(*len)++] = (ROW){name, ns, calls, 1};
 }
 
-static void rows_print(const char *title, ROW *rows, size_t n, size_t top,
+static void rows_print(const char *title, ROW *rows, size_t count, size_t top,
                        double total_ns, double audio_s) {
-  qsort(rows, n, sizeof(*rows), cmp_row);
+  qsort(rows, count, sizeof(*rows), cmp_row);
   printf("  %-28s %5s %9s %7s %8s\n", title, "n", "ms", "%", "% core");
-  for (size_t i = 0; i < n && i < top; i++) {
+
+  for (size_t i = 0; i < count && i < top; i++) {
     printf("  %-28.28s %5d %9.1f %6.1f%% %7.2f%%\n", rows[i].name, rows[i].n,
            rows[i].ns / 1e6, 100 * rows[i].ns / total_ns,
            100 * rows[i].ns / 1e9 / audio_s);
   }
 }
 
-static void profile(const DAW_PROJECT *p, const RUN *r, double audio_s) {
-  const double total = r->total * 1e3; /* ns */
+static void profile(const DAW_PROJECT *project, const RUN *run,
+                    double audio_s) {
+  const double total = run->total * 1e3; /* ns */
   double in_plan = 0;
-  size_t n = 0;
-  ROW *rows =
-      calloc(r->n_inst + DAW_PROF_PHASES + p->n_tracks + 2, sizeof(*rows));
-  char (*names)[96] = calloc(r->n_inst + 1, sizeof(*names));
+  size_t count = 0;
+  ROW *rows = calloc(run->n_inst + DAW_PROF_PHASES + project->n_tracks + 2,
+                     sizeof(*rows));
+
+  char (*names)[96] = calloc(run->n_inst + 1, sizeof(*names));
   if (!rows || !names) {
     fprintf(stderr, "dawbench: out of memory\n");
     exit(1);
   }
+
   printf("\n  where %.1f ms went (%%: of the render, %% core: of a core "
          "while it plays)\n",
          total / 1e6);
   /* by device type, with the plan's own steps among them */
-  for (size_t i = 0; i < r->n_inst; i++) {
-    rows_add(rows, &n, r->inst[i].type, (double)r->inst[i].c.ns,
-             r->inst[i].c.calls);
-    in_plan += (double)r->inst[i].c.ns;
+  for (size_t i = 0; i < run->n_inst; i++) {
+    rows_add(rows, &count, run->inst[i].type, (double)run->inst[i].c.ns,
+             run->inst[i].c.calls);
+    in_plan += (double)run->inst[i].c.ns;
   }
+
   for (int k = 0; k < DAW_PROF_PHASES; k++) {
-    if (r->phase[k].calls) {
-      rows_add(rows, &n, daw_prof_names[k], (double)r->phase[k].ns,
-               r->phase[k].calls);
-      in_plan += (double)r->phase[k].ns;
+    if (run->phase[k].calls) {
+      rows_add(rows, &count, daw_prof_names[k], (double)run->phase[k].ns,
+               run->phase[k].calls);
+      in_plan += (double)run->phase[k].ns;
     }
   }
-  rows_add(rows, &n, "(outside the plan)", total - in_plan, 0);
-  rows_print("by device type / plan step", rows, n, 64, total, audio_s);
+
+  rows_add(rows, &count, "(outside the plan)", total - in_plan, 0);
+  rows_print("by device type / plan step", rows, count, 64, total, audio_s);
   /* by track (a group's or a return's own chain: its devices alone) */
-  n = 0;
-  for (size_t i = 0; i < r->n_inst; i++) {
-    const int t = track_of(p, r->inst[i].id);
-    rows_add(rows, &n, t < 0 ? "(master)" : p->tracks[t]->name,
-             (double)r->inst[i].c.ns, r->inst[i].c.calls);
+  count = 0;
+
+  for (size_t i = 0; i < run->n_inst; i++) {
+    const int track_index = track_of(project, run->inst[i].id);
+    rows_add(rows, &count,
+             track_index < 0 ? "(master)" : project->tracks[track_index]->name,
+             (double)run->inst[i].c.ns, run->inst[i].c.calls);
   }
+
   printf("\n");
-  rows_print("by track (its devices)", rows, n, 20, total, audio_s);
+  rows_print("by track (its devices)", rows, count, 20, total, audio_s);
   /* the costliest instances */
-  n = 0;
-  for (size_t i = 0; i < r->n_inst; i++) {
-    const int t = track_of(p, r->inst[i].id);
+  count = 0;
+
+  for (size_t i = 0; i < run->n_inst; i++) {
+    const int track_index = track_of(project, run->inst[i].id);
     snprintf(names[i], sizeof names[i], "%s: %s",
-             t < 0 ? "master" : p->tracks[t]->name, r->inst[i].type);
-    rows[n++] = (ROW){names[i], (double)r->inst[i].c.ns, r->inst[i].c.calls, 1};
+             track_index < 0 ? "master" : project->tracks[track_index]->name,
+             run->inst[i].type);
+    rows[count++] =
+        (ROW){names[i], (double)run->inst[i].c.ns, run->inst[i].c.calls, 1};
   }
+
   printf("\n");
-  rows_print("instances", rows, n, 20, total, audio_s);
+  rows_print("instances", rows, count, 20, total, audio_s);
   free(rows);
   free(names);
 }
@@ -384,46 +430,57 @@ typedef struct {
 } CENSUS;
 
 static int cmp_census(const void *a, const void *b) {
-  const size_t x = ((const CENSUS *)a)->bytes, y = ((const CENSUS *)b)->bytes;
+  const size_t x = ((const CENSUS *)a)->bytes;
+  const size_t y = ((const CENSUS *)b)->bytes;
   return x < y ? 1 : x > y ? -1 : 0;
 }
 
-static void census(const RUN *r, uint32_t block) {
-  CENSUS *rows = calloc(r->n_inst + 1, sizeof(*rows));
-  size_t n = 0, total = 0;
+static void census(const RUN *run, uint32_t block) {
+  CENSUS *rows = calloc(run->n_inst + 1, sizeof(*rows));
+  size_t count = 0;
+  size_t total = 0;
+
   if (!rows) {
     fprintf(stderr, "dawbench: out of memory\n");
     exit(1);
   }
-  for (size_t i = 0; i < r->n_inst; i++) {
-    size_t k = 0;
-    while (k < n && strcmp(rows[k].type, r->inst[i].type)) {
-      k++;
+
+  for (size_t i = 0; i < run->n_inst; i++) {
+    size_t idx = 0;
+    while (idx < count && strcmp(rows[idx].type, run->inst[i].type)) {
+      idx++;
     }
-    if (k == n) {
-      rows[n++].type = r->inst[i].type;
+
+    if (idx == count) {
+      rows[count++].type = run->inst[i].type;
     }
-    rows[k].n++;
-    rows[k].bytes += r->inst[i].size;
-    if (r->inst[i].size > rows[k].largest) {
-      rows[k].largest = r->inst[i].size;
+
+    rows[idx].n++;
+    rows[idx].bytes += run->inst[i].size;
+
+    if (run->inst[i].size > rows[idx].largest) {
+      rows[idx].largest = run->inst[i].size;
     }
-    total += r->inst[i].size;
+
+    total += run->inst[i].size;
   }
-  qsort(rows, n, sizeof(*rows), cmp_census);
+
+  qsort(rows, count, sizeof(*rows), cmp_census);
   printf("\n  the working set: states by device type (size())\n");
   printf("  %-28s %5s %10s %10s\n", "type", "n", "KB", "largest KB");
-  for (size_t k = 0; k < n; k++) {
+
+  for (size_t k = 0; k < count; k++) {
     printf("  %-28.28s %5zu %10.1f %10.1f\n", rows[k].type, rows[k].n,
            rows[k].bytes / 1024.0, rows[k].largest / 1024.0);
   }
+
   const size_t blk = block < DAW_MAX_BLOCK ? block : DAW_MAX_BLOCK;
-  printf("  %-28s %5zu %10.1f\n", "(all states)", r->n_inst, total / 1024.0);
+  printf("  %-28s %5zu %10.1f\n", "(all states)", run->n_inst, total / 1024.0);
   printf("  %-28s %5zu %10.1f %10.1f  (allocated; touched a %u-frame "
          "block)\n",
-         "(the plan's buffers)", r->n_bufs,
-         r->n_bufs * (double)DAW_MAX_BLOCK * 2 * sizeof(float) / 1024.0,
-         r->n_bufs * (double)blk * 2 * sizeof(float) / 1024.0, (unsigned)blk);
+         "(the plan's buffers)", run->n_bufs,
+         run->n_bufs * (double)DAW_MAX_BLOCK * 2 * sizeof(float) / 1024.0,
+         run->n_bufs * (double)blk * 2 * sizeof(float) / 1024.0, (unsigned)blk);
   free(rows);
 }
 
@@ -458,177 +515,218 @@ struct GRAPH {
   double *crit_ns; /* by op: its time while on a process's critical path */
 };
 
-static void *xcalloc(size_t n, size_t size) {
-  void *p = calloc(n ? n : 1, size);
-  if (!p) {
+static void *xcalloc(size_t count, size_t size) {
+  void *ptr = calloc(count ? count : 1, size);
+  if (!ptr) {
     fprintf(stderr, "dawbench: out of memory\n");
     exit(1);
   }
-  return p;
+
+  return ptr;
 }
 
-static void graph_open(GRAPH *g, DAW_PLAN *pl, double handoff) {
-  memset(g, 0, sizeof *g);
-  g->pl = pl;
-  g->handoff = handoff;
-  const size_t n = g->n_ops = daw_plan_ops(pl);
-  g->n_bufs = daw_plan_buffers(pl);
-  g->task_of = xcalloc(n, sizeof(uint32_t));
-  g->op_kind = xcalloc(n, sizeof(char *));
-  g->op_dev = xcalloc(n, sizeof(uint32_t));
-  for (size_t i = 0; i < n; i++) {
-    g->op_kind[i] = daw_plan_op(pl, i, &g->op_dev[i]);
+static void graph_open(GRAPH *graph, DAW_PLAN *plan, double handoff) {
+  memset(graph, 0, sizeof *graph);
+  graph->pl = plan;
+  graph->handoff = handoff;
+  const size_t count = graph->n_ops = daw_plan_ops(plan);
+
+  graph->n_bufs = daw_plan_buffers(plan);
+  graph->task_of = xcalloc(count, sizeof(uint32_t));
+  graph->op_kind = xcalloc(count, sizeof(char *));
+  graph->op_dev = xcalloc(count, sizeof(uint32_t));
+
+  for (size_t i = 0; i < count; i++) {
+    graph->op_kind[i] = daw_plan_op(plan, i, &graph->op_dev[i]);
   }
-  uint32_t *n_out = xcalloc(n, sizeof(uint32_t));
-  for (size_t i = 0; i < n; i++) {
-    size_t nd;
-    const uint32_t *d = daw_plan_op_deps(pl, i, &nd);
-    for (size_t k = 0; k < nd; k++) {
-      n_out[d[k]]++;
+
+  uint32_t *n_out = xcalloc(count, sizeof(uint32_t));
+  for (size_t i = 0; i < count; i++) {
+    size_t device_count;
+    const uint32_t *data = daw_plan_op_deps(plan, i, &device_count);
+
+    for (size_t k = 0; k < device_count; k++) {
+      n_out[data[k]]++;
     }
   }
+
   /* a run: an op waiting only for the one before, the only one waiting
    * for that -- its first op's waits are the task's */
-  uint32_t *first = xcalloc(n, sizeof(uint32_t));
-  for (size_t i = 0; i < n; i++) {
-    size_t nd;
-    const uint32_t *d = daw_plan_op_deps(pl, i, &nd);
-    if (nd == 1 && n_out[d[0]] == 1) {
-      g->task_of[i] = g->task_of[d[0]];
-    } else {
-      first[g->n_tasks] = (uint32_t)i;
-      g->task_of[i] = (uint32_t)g->n_tasks++;
+  uint32_t *first = xcalloc(count, sizeof(uint32_t));
+  for (size_t i = 0; i < count; i++) {
+    size_t device_count;
+    const uint32_t *data = daw_plan_op_deps(plan, i, &device_count);
+
+    if (device_count == 1 && n_out[data[0]] == 1) {
+      graph->task_of[i] = graph->task_of[data[0]];
+    }
+
+    else {
+      first[graph->n_tasks] = (uint32_t)i;
+      graph->task_of[i] = (uint32_t)graph->n_tasks++;
     }
   }
-  const size_t t = g->n_tasks;
-  g->dep_at = xcalloc(t + 1, sizeof(uint32_t));
-  g->deps = xcalloc(n * 4 + 1, sizeof(uint32_t));
+
+  const size_t n_tasks = graph->n_tasks;
+  graph->dep_at = xcalloc(n_tasks + 1, sizeof(uint32_t));
+  graph->deps = xcalloc(count * 4 + 1, sizeof(uint32_t));
   size_t nd_all = 0;
-  for (size_t k = 0; k < t; k++) {
-    g->dep_at[k] = (uint32_t)nd_all;
-    size_t nd;
-    const uint32_t *d = daw_plan_op_deps(pl, first[k], &nd);
-    for (size_t j = 0; j < nd; j++) {
-      const uint32_t dt = g->task_of[d[j]];
+
+  for (size_t k = 0; k < n_tasks; k++) {
+    graph->dep_at[k] = (uint32_t)nd_all;
+    size_t device_count;
+    const uint32_t *data = daw_plan_op_deps(plan, first[k], &device_count);
+
+    for (size_t j = 0; j < device_count; j++) {
+      const uint32_t dt = graph->task_of[data[j]];
       int seen = 0;
-      for (size_t q = g->dep_at[k]; q < nd_all; q++) {
-        seen |= g->deps[q] == dt;
+
+      for (size_t q = graph->dep_at[k]; q < nd_all; q++) {
+        seen |= graph->deps[q] == dt;
       }
+
       if (!seen) {
-        if (nd_all >= n * 4) {
-          g->deps = realloc(g->deps, (nd_all * 2 + 1) * sizeof(uint32_t));
+        if (nd_all >= count * 4) {
+          graph->deps =
+              realloc(graph->deps, (nd_all * 2 + 1) * sizeof(uint32_t));
         }
-        g->deps[nd_all++] = dt;
+
+        graph->deps[nd_all++] = dt;
       }
     }
   }
-  g->dep_at[t] = (uint32_t)nd_all;
-  g->edges = nd_all;
-  uint32_t *cnt = xcalloc(t + 1, sizeof(uint32_t));
+
+  graph->dep_at[n_tasks] = (uint32_t)nd_all;
+  graph->edges = nd_all;
+  uint32_t *cnt = xcalloc(n_tasks + 1, sizeof(uint32_t));
+
   for (size_t q = 0; q < nd_all; q++) {
-    cnt[g->deps[q]]++;
+    cnt[graph->deps[q]]++;
   }
-  g->out_at = xcalloc(t + 1, sizeof(uint32_t));
-  for (size_t k = 0; k < t; k++) {
-    g->out_at[k + 1] = g->out_at[k] + cnt[k];
-    cnt[k] = g->out_at[k];
+
+  graph->out_at = xcalloc(n_tasks + 1, sizeof(uint32_t));
+  for (size_t k = 0; k < n_tasks; k++) {
+    graph->out_at[k + 1] = graph->out_at[k] + cnt[k];
+    cnt[k] = graph->out_at[k];
   }
-  g->outs = xcalloc(nd_all, sizeof(uint32_t));
-  for (size_t k = 0; k < t; k++) {
-    for (size_t q = g->dep_at[k]; q < g->dep_at[k + 1]; q++) {
-      g->outs[cnt[g->deps[q]]++] = (uint32_t)k;
+
+  graph->outs = xcalloc(nd_all, sizeof(uint32_t));
+  for (size_t k = 0; k < n_tasks; k++) {
+    for (size_t q = graph->dep_at[k]; q < graph->dep_at[k + 1]; q++) {
+      graph->outs[cnt[graph->deps[q]]++] = (uint32_t)k;
     }
   }
+
   /* the widest level (tasks by depth) */
-  uint32_t *depth = xcalloc(t, sizeof(uint32_t)), *at = xcalloc(t + 1, 4);
-  for (size_t k = 0; k < t; k++) {
-    for (size_t q = g->dep_at[k]; q < g->dep_at[k + 1]; q++) {
-      const uint32_t dd = depth[g->deps[q]] + 1;
+  uint32_t *depth = xcalloc(n_tasks, sizeof(uint32_t));
+  uint32_t *at = xcalloc(n_tasks + 1, 4);
+
+  for (size_t k = 0; k < n_tasks; k++) {
+    for (size_t q = graph->dep_at[k]; q < graph->dep_at[k + 1]; q++) {
+      const uint32_t dd = depth[graph->deps[q]] + 1;
       depth[k] = dd > depth[k] ? dd : depth[k];
     }
-    if (++at[depth[k]] > g->max_width) {
-      g->max_width = at[depth[k]];
+
+    if (++at[depth[k]] > graph->max_width) {
+      graph->max_width = at[depth[k]];
     }
   }
+
   free(depth);
   free(at);
   free(cnt);
   free(first);
   free(n_out);
-  g->w = xcalloc(t, sizeof(double));
-  g->bl = xcalloc(t, sizeof(double));
-  g->ready = xcalloc(t, sizeof(double));
-  g->left = xcalloc(t, sizeof(uint32_t));
-  g->heap = xcalloc(t, sizeof(uint32_t));
-  g->crit_ns = xcalloc(n, sizeof(double));
-  g->on_path = xcalloc(t, 1);
+  graph->w = xcalloc(n_tasks, sizeof(double));
+  graph->bl = xcalloc(n_tasks, sizeof(double));
+  graph->ready = xcalloc(n_tasks, sizeof(double));
+  graph->left = xcalloc(n_tasks, sizeof(uint32_t));
+  graph->heap = xcalloc(n_tasks, sizeof(uint32_t));
+  graph->crit_ns = xcalloc(count, sizeof(double));
+  graph->on_path = xcalloc(n_tasks, 1);
 }
 
-static void heap_push(GRAPH *g, uint32_t k) {
-  size_t i = g->n_heap++;
-  while (i && g->bl[g->heap[(i - 1) / 2]] < g->bl[k]) {
-    g->heap[i] = g->heap[(i - 1) / 2];
+static void heap_push(GRAPH *graph, uint32_t idx) {
+  size_t i = graph->n_heap++;
+  while (i && graph->bl[graph->heap[(i - 1) / 2]] < graph->bl[idx]) {
+    graph->heap[i] = graph->heap[(i - 1) / 2];
     i = (i - 1) / 2;
   }
-  g->heap[i] = k;
+
+  graph->heap[i] = idx;
 }
 
-static uint32_t heap_pop(GRAPH *g) {
-  const uint32_t top = g->heap[0], last = g->heap[--g->n_heap];
+static uint32_t heap_pop(GRAPH *graph) {
+  const uint32_t top = graph->heap[0];
+  const uint32_t last = graph->heap[--graph->n_heap];
   size_t i = 0;
+
   for (;;) {
-    size_t c = 2 * i + 1;
-    if (c >= g->n_heap) {
+    size_t child = 2 * i + 1;
+    if (child >= graph->n_heap) {
       break;
     }
-    if (c + 1 < g->n_heap && g->bl[g->heap[c + 1]] > g->bl[g->heap[c]]) {
-      c++;
+
+    if (child + 1 < graph->n_heap &&
+        graph->bl[graph->heap[child + 1]] > graph->bl[graph->heap[child]]) {
+      child++;
     }
-    if (g->bl[g->heap[c]] <= g->bl[last]) {
+
+    if (graph->bl[graph->heap[child]] <= graph->bl[last]) {
       break;
     }
-    g->heap[i] = g->heap[c];
-    i = c;
+
+    graph->heap[i] = graph->heap[child];
+    i = child;
   }
-  if (g->n_heap) {
-    g->heap[i] = last;
+
+  if (graph->n_heap) {
+    graph->heap[i] = last;
   }
+
   return top;
 }
 
 /* the tasks (w, bl set) on p threads: when the last ends (ns) */
-static double simulate(GRAPH *g, int p) {
-  const size_t t = g->n_tasks;
+static double simulate(GRAPH *graph, int p) {
+  const size_t n_tasks = graph->n_tasks;
   double until[16];
   int64_t cur[16];
-  g->n_heap = 0;
-  for (size_t k = 0; k < t; k++) {
-    g->left[k] = g->dep_at[k + 1] - g->dep_at[k];
-    if (!g->left[k]) {
-      g->ready[k] = 0;
-      heap_push(g, (uint32_t)k);
+
+  graph->n_heap = 0;
+  for (size_t k = 0; k < n_tasks; k++) {
+    graph->left[k] = graph->dep_at[k + 1] - graph->dep_at[k];
+    if (!graph->left[k]) {
+      graph->ready[k] = 0;
+      heap_push(graph, (uint32_t)k);
     }
   }
+
   /* the calling thread starts at once, the others are woken */
   for (int i = 0; i < p; i++) {
     cur[i] = -1;
-    until[i] = i ? g->handoff : 0;
+    until[i] = i ? graph->handoff : 0;
   }
+
   double end = 0;
   size_t done = 0;
   int fresh = 1; /* the calling thread's first: its own */
-  while (done < t) {
+
+  while (done < n_tasks) {
     /* idle threads take from the queue */
-    for (int i = 0; i < p && g->n_heap; i++) {
+    for (int i = 0; i < p && graph->n_heap; i++) {
       if (cur[i] < 0) {
-        const uint32_t k = heap_pop(g);
-        const double from = g->ready[k] + (fresh && !i ? 0 : g->handoff);
+        const uint32_t idx = heap_pop(graph);
+        const double from =
+            graph->ready[idx] + (fresh && !i ? 0 : graph->handoff);
         fresh = 0;
         const double start = until[i] > from ? until[i] : from;
-        cur[i] = k;
-        until[i] = start + g->w[k];
+
+        cur[i] = idx;
+        until[i] = start + graph->w[idx];
       }
     }
+
     /* the next to end */
     int e = -1;
     for (int i = 0; i < p; i++) {
@@ -636,268 +734,368 @@ static double simulate(GRAPH *g, int p) {
         e = i;
       }
     }
+
     if (e < 0) {
       fprintf(stderr, "dawbench: the tasks wait in a loop\n");
       exit(1);
     }
-    const uint32_t k = (uint32_t)cur[e];
+
+    const uint32_t idx = (uint32_t)cur[e];
     const double f = until[e];
+
     end = f > end ? f : end;
     done++;
     cur[e] = -1;
     int64_t mine = -1;
-    for (size_t q = g->out_at[k]; q < g->out_at[k + 1]; q++) {
-      const uint32_t o = g->outs[q];
-      if (--g->left[o]) {
+
+    for (size_t q = graph->out_at[idx]; q < graph->out_at[idx + 1]; q++) {
+      const uint32_t out = graph->outs[q];
+      if (--graph->left[out]) {
         continue;
       }
-      g->ready[o] = f;
-      if (mine < 0 || g->bl[o] > g->bl[mine]) {
+
+      graph->ready[out] = f;
+      if (mine < 0 || graph->bl[out] > graph->bl[mine]) {
         if (mine >= 0) {
-          heap_push(g, (uint32_t)mine);
+          heap_push(graph, (uint32_t)mine);
         }
-        mine = o;
-      } else {
-        heap_push(g, o);
+
+        mine = out;
+      }
+
+      else {
+        heap_push(graph, out);
       }
     }
-    if (mine >= 0) { /* goes on with it, no hand-off */
+
+    if (mine >= 0) {
+      /* goes on with it, no hand-off */
       cur[e] = mine;
-      until[e] = f + g->w[mine];
-    } else {
+      until[e] = f + graph->w[mine];
+    }
+
+    else {
       /* idle from f: what it picks up next comes a hand-off later */
       until[e] = f;
     }
     /* an idle thread waits from when it went idle; one woken pays the
      * hand-off from the task's readiness (above) */
   }
+
   return end;
 }
 
 static void graph_hook(void *user, const uint64_t *op_ns, uint64_t serial_ns) {
-  GRAPH *g = user;
+  GRAPH *graph = user;
   const double h0 = now_us();
-  const size_t t = g->n_tasks;
-  memset(g->w, 0, t * sizeof(double));
+  const size_t n_tasks = graph->n_tasks;
+  memset(graph->w, 0, n_tasks * sizeof(double));
   double sum = 0;
-  for (size_t i = 0; i < g->n_ops; i++) {
-    g->w[g->task_of[i]] += (double)op_ns[i];
+
+  for (size_t i = 0; i < graph->n_ops; i++) {
+    graph->w[graph->task_of[i]] += (double)op_ns[i];
     sum += (double)op_ns[i];
   }
+
   double crit = 0;
-  for (size_t k = t; k-- > 0;) {
+  for (size_t k = n_tasks; k-- > 0;) {
     double m = 0;
-    for (size_t q = g->out_at[k]; q < g->out_at[k + 1]; q++) {
-      m = g->bl[g->outs[q]] > m ? g->bl[g->outs[q]] : m;
+    for (size_t q = graph->out_at[k]; q < graph->out_at[k + 1]; q++) {
+      m = graph->bl[graph->outs[q]] > m ? graph->bl[graph->outs[q]] : m;
     }
-    g->bl[k] = g->w[k] + m;
-    crit = g->bl[k] > crit ? g->bl[k] : crit;
+
+    graph->bl[k] = graph->w[k] + m;
+    crit = graph->bl[k] > crit ? graph->bl[k] : crit;
   }
+
   /* the critical path, from its first task down the longest */
   int64_t c = -1;
-  for (size_t k = 0; k < t; k++) {
-    if (g->dep_at[k + 1] == g->dep_at[k] && (c < 0 || g->bl[k] > g->bl[c])) {
+  for (size_t k = 0; k < n_tasks; k++) {
+    if (graph->dep_at[k + 1] == graph->dep_at[k] &&
+        (c < 0 || graph->bl[k] > graph->bl[c])) {
       c = (int64_t)k;
     }
   }
+
   while (c >= 0) {
-    g->on_path[c] = 1;
+    graph->on_path[c] = 1;
     int64_t next = -1;
-    for (size_t q = g->out_at[c]; q < g->out_at[c + 1]; q++) {
-      const uint32_t o = g->outs[q];
-      if (next < 0 || g->bl[o] > g->bl[next]) {
-        next = o;
+
+    for (size_t q = graph->out_at[c]; q < graph->out_at[c + 1]; q++) {
+      const uint32_t out = graph->outs[q];
+      if (next < 0 || graph->bl[out] > graph->bl[next]) {
+        next = out;
       }
     }
+
     c = next;
   }
-  for (size_t i = 0; i < g->n_ops; i++) {
-    if (g->on_path[g->task_of[i]]) {
-      g->crit_ns[i] += (double)op_ns[i];
+
+  for (size_t i = 0; i < graph->n_ops; i++) {
+    if (graph->on_path[graph->task_of[i]]) {
+      graph->crit_ns[i] += (double)op_ns[i];
     }
   }
-  memset(g->on_path, 0, t);
-  g->measured += sum + (double)serial_ns;
+
+  memset(graph->on_path, 0, n_tasks);
+  graph->measured += sum + (double)serial_ns;
+
   for (int j = 0; j < G_THREADS; j++) {
-    g->sim[j] +=
-        (double)serial_ns + (g_threads[j] ? simulate(g, g_threads[j]) : crit);
+    graph->sim[j] += (double)serial_ns +
+                     (g_threads[j] ? simulate(graph, g_threads[j]) : crit);
   }
-  g->calls++;
-  g->hook_ns += (now_us() - h0) * 1e3;
+
+  graph->calls++;
+  graph->hook_ns += (now_us() - h0) * 1e3;
 }
 
 /* the block measured d us (the hook's own time in it): on paper */
-static void graph_block(GRAPH *g, double d) {
-  if (g->n_blocks == g->cap_blocks) {
-    g->cap_blocks = g->cap_blocks ? g->cap_blocks * 2 : 4096;
-    g->one = realloc(g->one, g->cap_blocks * sizeof(double));
+static void graph_block(GRAPH *graph, double d) {
+  if (graph->n_blocks == graph->cap_blocks) {
+    graph->cap_blocks = graph->cap_blocks ? graph->cap_blocks * 2 : 4096;
+    graph->one = realloc(graph->one, graph->cap_blocks * sizeof(double));
+
     for (int j = 0; j < G_THREADS; j++) {
-      g->blocks[j] = realloc(g->blocks[j], g->cap_blocks * sizeof(double));
-      if (!g->blocks[j] || !g->one) {
+      graph->blocks[j] =
+          realloc(graph->blocks[j], graph->cap_blocks * sizeof(double));
+      if (!graph->blocks[j] || !graph->one) {
         fprintf(stderr, "dawbench: out of memory\n");
         exit(1);
       }
     }
   }
-  g->one[g->n_blocks] = d - g->hook_ns / 1e3;
-  const double outside = g->one[g->n_blocks] - g->measured / 1e3;
+
+  graph->one[graph->n_blocks] = d - graph->hook_ns / 1e3;
+  const double outside = graph->one[graph->n_blocks] - graph->measured / 1e3;
+
   for (int j = 0; j < G_THREADS; j++) {
-    g->blocks[j][g->n_blocks] = (outside > 0 ? outside : 0) + g->sim[j] / 1e3;
-    g->sim[j] = 0;
+    graph->blocks[j][graph->n_blocks] =
+        (outside > 0 ? outside : 0) + graph->sim[j] / 1e3;
+    graph->sim[j] = 0;
   }
-  g->n_blocks++;
-  g->measured = g->hook_ns = 0;
+
+  graph->n_blocks++;
+  graph->measured = graph->hook_ns = 0;
 }
 
-static void graph_print(GRAPH *g, const DAW_PROJECT *p, double audio_s,
-                        double dl) {
+static void graph_print(GRAPH *graph, const DAW_PROJECT *project,
+                        double audio_s, double dl) {
   double one = 0;
-  for (size_t i = 0; i < g->n_blocks; i++) {
-    one += g->one[i];
+  for (size_t i = 0; i < graph->n_blocks; i++) {
+    one += graph->one[i];
   }
+
   printf("\n  on paper (--graph): %zu ops in %zu tasks, %zu waits, the widest "
          "level %zu, %zu buffers; %.2f processes a block; hand-off %.0f ns\n",
-         g->n_ops, g->n_tasks, g->edges, g->max_width, g->n_bufs,
-         (double)g->calls / (double)(g->n_blocks ? g->n_blocks : 1),
-         g->handoff);
+         graph->n_ops, graph->n_tasks, graph->edges, graph->max_width,
+         graph->n_bufs,
+         (double)graph->calls / (double)(graph->n_blocks ? graph->n_blocks : 1),
+         graph->handoff);
   printf("  %-12s %9s %7s %8s %8s %8s %8s\n", "threads", "render ms", "% core",
          "blk med", "blk p99", "blk max", "speedup");
+
   for (int j = -1; j < G_THREADS; j++) {
-    double *b = j < 0 ? g->one : g->blocks[j];
-    const size_t n = g->n_blocks;
+    double *band = j < 0 ? graph->one : graph->blocks[j];
+    const size_t n_blocks = graph->n_blocks;
     double tot = 0;
-    for (size_t i = 0; i < n; i++) {
-      tot += b[i];
+
+    for (size_t i = 0; i < n_blocks; i++) {
+      tot += band[i];
     }
-    qsort(b, n, sizeof(double), cmp_double);
+
+    qsort(band, n_blocks, sizeof(double), cmp_double);
     char name[32];
+
     if (j < 0) {
       snprintf(name, sizeof name, "1 (measured)");
-    } else if (g_threads[j]) {
+    }
+
+    else if (g_threads[j]) {
       snprintf(name, sizeof name, "%d", g_threads[j]);
-    } else {
+    }
+
+    else {
       snprintf(name, sizeof name, "crit. path");
     }
+
     printf("  %-12s %9.1f %6.1f%% %6.1fus %6.1fus %6.0fus %7.2fx\n", name,
-           tot / 1e3, 100.0 * tot / 1e6 / audio_s, b[n / 2], b[n * 99 / 100],
-           b[n - 1], one / tot);
+           tot / 1e3, 100.0 * tot / 1e6 / audio_s, band[n_blocks / 2],
+           band[n_blocks * 99 / 100], band[n_blocks - 1], one / tot);
   }
+
   printf("  (deadline %.0f us)\n", dl);
   /* what the critical paths were made of: by track, the master's by kind */
-  ROW *rows = xcalloc(g->n_ops + 1, sizeof(ROW));
-  char (*names)[96] = xcalloc(g->n_ops + 1, sizeof(*names));
-  size_t nr = 0;
+  ROW *rows = xcalloc(graph->n_ops + 1, sizeof(ROW));
+  char (*names)[96] = xcalloc(graph->n_ops + 1, sizeof(*names));
+  size_t row_count = 0;
   double crit = 0;
-  for (size_t i = 0; i < g->n_ops; i++) {
-    if (!g->crit_ns[i]) {
+
+  for (size_t i = 0; i < graph->n_ops; i++) {
+    if (!graph->crit_ns[i]) {
       continue;
     }
-    const uint32_t id = g->op_dev[i];
-    const char *kind = g->op_kind[i];
-    const int tr = id ? track_of(p, id) : -2;
+
+    const uint32_t id = graph->op_dev[i];
+    const char *kind = graph->op_kind[i];
+    const int tr = id ? track_of(project, id) : -2;
+
     snprintf(names[i], sizeof names[i], "%s",
-             tr >= 0    ? p->tracks[tr]->name
+             tr >= 0    ? project->tracks[tr]->name
              : tr == -1 ? "(master)"
                         : kind);
-    rows_add(rows, &nr, names[i], g->crit_ns[i], 0);
-    crit += g->crit_ns[i];
+    rows_add(rows, &row_count, names[i], graph->crit_ns[i], 0);
+    crit += graph->crit_ns[i];
   }
+
   printf("\n");
-  rows_print("critical path (devices: track)", rows, nr, 15, crit, audio_s);
+  rows_print("critical path (devices: track)", rows, row_count, 15, crit,
+             audio_s);
   free(rows);
   free(names);
 }
 
-/* c's devices and chains all on */
-static void chain_on(DAW_CHAIN *c) {
-  c->mixer.mute = 0;
-  for (size_t i = 0; i < c->n_devices; i++) {
-    DAW_DEVICE *d = c->devices[i];
-    d->bypass = 0;
-    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      chain_on(daw_rack_inner(d, k));
+/* `chain`'s devices and chains all on */
+static void chain_on(DAW_CHAIN *chain) {
+  chain->mixer.mute = 0;
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    DAW_DEVICE *device = chain->devices[i];
+    device->bypass = 0;
+
+    for (size_t k = 0; k < daw_rack_inner_n(device); k++) {
+      chain_on(daw_rack_inner(device, k));
     }
   }
 }
 
 static int fx_on, clips_on;
 
-static void all_on(DAW_PROJECT *p) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_TRACK *t = p->tracks[i];
+static void all_on(DAW_PROJECT *project) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    DAW_TRACK *track = project->tracks[i];
     if (fx_on) {
-      chain_on(&t->chain);
+      chain_on(&track->chain);
     }
-    for (size_t k = 0; clips_on && k < t->n_clips; k++) {
-      t->clips[k]->muted = 0;
+
+    for (size_t k = 0; clips_on && k < track->n_clips; k++) {
+      track->clips[k]->muted = 0;
     }
   }
+
   if (fx_on) {
-    chain_on(&p->master);
+    chain_on(&project->master);
   }
 }
 
 int main(int argc, char **argv) {
-  uint32_t block = 256, tail_ms = 1000;
+  uint32_t block = 256;
+  uint32_t tail_ms = 1000;
   int runs = 3;
-  const char *paths[64], *dump_path = NULL;
-  int n_paths = 0, graph = 0, want_census = 0, want_pin = 0;
+  const char *paths[64];
+  const char *dump_path = NULL;
+  int n_paths = 0;
+  int graph = 0;
+  int want_census = 0;
+  int want_pin = 0;
+
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--block") && i + 1 < argc) {
       block = (uint32_t)strtoul(argv[++i], NULL, 10);
-    } else if (!strcmp(argv[i], "--runs") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--runs") && i + 1 < argc) {
       runs = atoi(argv[++i]);
-    } else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--tail-ms") && i + 1 < argc) {
       tail_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
-    } else if (!strcmp(argv[i], "--sleep") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--sleep") && i + 1 < argc) {
       g_sleep_db = strtof(argv[++i], NULL);
-    } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
-      const unsigned n = (unsigned)strtoul(argv[++i], NULL, 10);
-      if (n > 1 && !(g_pool = daw_pool_new(n))) {
-        fprintf(stderr, "dawbench: no pool of %u threads\n", n);
+    }
+
+    else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
+      const unsigned value = (unsigned)strtoul(argv[++i], NULL, 10);
+      if (value > 1 && !(g_pool = daw_pool_new(value))) {
+        fprintf(stderr, "dawbench: no pool of %u threads\n", value);
         return 1;
       }
-    } else if (!strcmp(argv[i], "--shuffle") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--shuffle") && i + 1 < argc) {
       g_shuffle = strtoull(argv[++i], NULL, 0);
-    } else if (!strcmp(argv[i], "--graph")) {
+    }
+
+    else if (!strcmp(argv[i], "--graph")) {
       graph = 1;
-    } else if (!strcmp(argv[i], "--gap") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--gap") && i + 1 < argc) {
       g_gap_us = strtol(argv[++i], NULL, 10);
-    } else if (!strcmp(argv[i], "--spin")) {
+    }
+
+    else if (!strcmp(argv[i], "--spin")) {
       g_spin = 1;
-    } else if (!strcmp(argv[i], "--pin")) {
+    }
+
+    else if (!strcmp(argv[i], "--pin")) {
       want_pin = 1;
-    } else if (!strcmp(argv[i], "--census")) {
+    }
+
+    else if (!strcmp(argv[i], "--census")) {
       want_census = 1;
-    } else if (!strcmp(argv[i], "--evict") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--evict") && i + 1 < argc) {
       g_evict_n = (size_t)strtoul(argv[++i], NULL, 10) << 20;
       if (!g_evict_n || !(g_evict = calloc(g_evict_n, 1))) {
         fprintf(stderr, "dawbench: no %zu bytes to evict with\n", g_evict_n);
         return 1;
       }
-    } else if (!strcmp(argv[i], "--split")) {
+    }
+
+    else if (!strcmp(argv[i], "--split")) {
       g_split = 1;
-    } else if (!strcmp(argv[i], "--fx-on")) {
+    }
+
+    else if (!strcmp(argv[i], "--fx-on")) {
       fx_on = 1;
-    } else if (!strcmp(argv[i], "--clips-on")) {
+    }
+
+    else if (!strcmp(argv[i], "--clips-on")) {
       clips_on = 1;
-    } else if (!strcmp(argv[i], "--slow") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--slow") && i + 1 < argc) {
       g_slow_us = atof(argv[++i]);
-    } else if (!strcmp(argv[i], "--grid")) {
+    }
+
+    else if (!strcmp(argv[i], "--grid")) {
       g_grid = 1;
-    } else if (!strcmp(argv[i], "--plugins")) {
+    }
+
+    else if (!strcmp(argv[i], "--plugins")) {
       g_plugins = 1;
-    } else if (!strcmp(argv[i], "--handoff") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--handoff") && i + 1 < argc) {
       g_handoff = strtod(argv[++i], NULL);
-    } else if (!strcmp(argv[i], "--dump") && i + 1 < argc) {
+    }
+
+    else if (!strcmp(argv[i], "--dump") && i + 1 < argc) {
       dump_path = argv[++i];
-    } else if (argv[i][0] != '-' && n_paths < 64) {
+    }
+
+    else if (argv[i][0] != '-' && n_paths < 64) {
       paths[n_paths++] = argv[i];
-    } else {
+    }
+
+    else {
       n_paths = 0;
       break;
     }
   }
+
   if (!n_paths || block < 1 || block > DAW_MAX_BLOCK * 8 || runs < 1) {
     fprintf(stderr, "usage: dawbench PROJECT... [--block N] [--runs N] "
                     "[--tail-ms N] [--dump F] [--sleep DB] [--graph] "
@@ -906,115 +1104,145 @@ int main(int argc, char **argv) {
                     "[--gap US [--spin]] [--split]\n");
     return 2;
   }
+
   if (want_pin && g_pool) {
     pin();
   }
+
   if (g_plugins && !daw_plugins_init()) {
     fprintf(stderr, "dawbench: no plugins (ctui-daw-vst3, its cache)\n");
     return 1;
   }
+
   printf("%-10s %8s %8s %8s %9s %7s %8s %8s %8s %8s  %s\n", "project",
          "load ms", "plan ms", "audio s", "render ms", "% core", "blk med",
          "blk p99", "blk max", "deadline", "hash");
   for (int k = 0; k < n_paths; k++) {
-    char err[512], warn[2048] = "";
+    char err[512];
+    char warn[2048] = "";
     const double t0 = now_us();
-    DAW_PROJECT *p =
+    DAW_PROJECT *project =
         daw_project_load(paths[k], 0, err, sizeof err, warn, sizeof warn);
     const double load_us = now_us() - t0;
-    if (!p) {
+
+    if (!project) {
       fprintf(stderr, "dawbench: %s: %s\n", paths[k], err);
       return 1;
     }
+
     if (warn[0]) {
       fprintf(stderr, "dawbench: %s: %s", paths[k], warn);
     }
-    all_on(p);
+
+    all_on(project);
     if (g_plugins) {
       char report[2048] = "";
-      daw_plugins_resolve(p, report, sizeof report);
+      daw_plugins_resolve(project, report, sizeof report);
       fprintf(stderr, "%s", report);
     }
-    RUN best = {0}, cur = {0};
-    double open_us = 0, best_open = 1e30;
+
+    RUN best = {0};
+    RUN cur = {0};
+    double open_us = 0;
+    double best_open = 1e30;
+
     for (int i = 0; i < runs; i++) {
       FILE *dump = NULL;
       if (dump_path && i == runs - 1 && !(dump = fopen(dump_path, "wb"))) {
         fprintf(stderr, "dawbench: %s: cannot write\n", dump_path);
         return 1;
       }
-      const int ok = run(p, block, tail_ms, &cur, &open_us, dump);
+
+      const int ok = run(project, block, tail_ms, &cur, &open_us, dump);
       if (dump) {
         fclose(dump);
       }
+
       if (!ok) {
         return 1;
       }
+
       best_open = open_us < best_open ? open_us : best_open;
       if (!i || cur.total < best.total) {
-        RUN t = best;
+        RUN run = best;
         best = cur;
-        cur = t;
+        cur = run;
       }
     }
+
     qsort(best.block, best.n, sizeof(double), cmp_double);
-    const double audio_s = (double)best.frames / p->rate;
+    const double audio_s = (double)best.frames / project->rate;
     const char *name = strrchr(paths[k], '/');
+
     name = name && name[1] ? name + 1 : paths[k];
     printf("%-10.10s %8.1f %8.1f %8.2f %9.1f %6.1f%% %6.1fus %6.1fus "
            "%6.0fus %6.0fus  %016llx\n",
            name, load_us / 1e3, best_open / 1e3, audio_s, best.total / 1e3,
            100.0 * best.total / 1e6 / audio_s, best.block[best.n / 2],
            best.block[best.n * 99 / 100], best.block[best.n - 1],
-           1e6 * block / p->rate, (unsigned long long)best.hash);
+           1e6 * block / project->rate, (unsigned long long)best.hash);
     size_t over = 0;
+
     while (over < best.n &&
-           best.block[best.n - 1 - over] > 1e6 * block / p->rate) {
+           best.block[best.n - 1 - over] > 1e6 * block / project->rate) {
       over++;
     }
+
     printf("  over the deadline: %zu of %zu blocks\n", over, best.n);
     for (int i = 0; i < g_slow_n; i++) {
       printf("  slow: block %zu (%.3f s) %.0f us\n", g_slow[i].at,
-             (double)g_slow[i].at * block / p->rate, g_slow[i].us);
+             (double)g_slow[i].at * block / project->rate, g_slow[i].us);
     }
+
     if (g_split) {
-      printf("  ahead: %zu of %zu tracks\n", best.n_slots, p->n_tracks);
+      printf("  ahead: %zu of %zu tracks\n", best.n_slots, project->n_tracks);
     }
+
     if (g_pool) {
       /* the threads' summed work against the same plan on one: what
        * running on several costs (caches, a task moving cores) */
       printf("  the pool: %.1f ms on the caller, %.1f ms of work\n",
              best.pool_wall / 1e3, best.pool_work / 1e3);
     }
+
     if (want_census) {
       census(&best, g_grid ? DAW_MAX_BLOCK : block);
     }
+
     if (best.profiled) {
-      profile(p, &best, audio_s);
+      profile(project, &best, audio_s);
       printf("\n");
     }
+
     if (graph && best.profiled) {
       /* once more, timed op by op: the measured blocks are this run's */
-      GRAPH g;
-      g_graph = &g;
-      if (!run(p, block, tail_ms, &cur, &open_us, NULL)) {
+      GRAPH other_graph;
+      g_graph = &other_graph;
+
+      if (!run(project, block, tail_ms, &cur, &open_us, NULL)) {
         return 1;
       }
+
       g_graph = NULL;
-      graph_print(&g, p, audio_s, 1e6 * block / p->rate);
+      graph_print(&other_graph, project, audio_s, 1e6 * block / project->rate);
       printf("\n");
-    } else if (graph) {
+    }
+
+    else if (graph) {
       fprintf(stderr, "dawbench: --graph wants a PROFILE=1 build\n");
     }
+
     free(best.block);
     free(cur.block);
     free(best.inst);
     free(cur.inst);
-    daw_project_free(p);
+    daw_project_free(project);
   }
+
   free(g_evict);
   if (g_plugins) {
     daw_plugins_fini();
   }
+
   return 0;
 }

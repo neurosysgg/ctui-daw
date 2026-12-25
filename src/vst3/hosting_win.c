@@ -79,6 +79,7 @@ static DWORD WINAPI edits_thread(void *arg) {
     daw_vst3_core_flush(&h->core);
     LeaveCriticalSection(&h->channel);
   }
+
   return 0;
 }
 
@@ -95,13 +96,16 @@ static void pump(void) {
 /* the main thread's messages served for about ms */
 static void idle(DAW_VST3_HOSTED *core, int ms) {
   (void)core;
-  const DWORD t0 = GetTickCount();
+  const DWORD first_track = GetTickCount();
+
   for (;;) {
     pump();
-    const DWORD gone = GetTickCount() - t0;
+    const DWORD gone = GetTickCount() - first_track;
+
     if (gone >= (DWORD)ms) {
       return;
     }
+
     MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)ms - gone, QS_ALLINPUT);
   }
 }
@@ -113,18 +117,22 @@ static HANDLE fd_handle(int pid, int fd, DWORD access) {
                      OPEN_EXISTING, 0, NULL);
 }
 
-static int io(HANDLE h, void *buf, size_t n, int out) {
-  char *p = buf;
-  while (n) {
-    DWORD got = 0, ask = n > (1u << 30) ? (1u << 30) : (DWORD)n;
-    if (!(out ? WriteFile(h, p, ask, &got, NULL)
-              : ReadFile(h, p, ask, &got, NULL)) ||
+static int io(HANDLE h, void *buf, size_t len, int out) {
+  char *cur = buf;
+  while (len) {
+    DWORD got = 0;
+    DWORD ask = len > (1u << 30) ? (1u << 30) : (DWORD)len;
+
+    if (!(out ? WriteFile(h, cur, ask, &got, NULL)
+              : ReadFile(h, cur, ask, &got, NULL)) ||
         !got) {
       return 0;
     }
-    p += got;
-    n -= got;
+
+    cur += got;
+    len -= got;
   }
+
   return 1;
 }
 
@@ -141,32 +149,39 @@ static int send_pipe(void *ctx, uint32_t kind, const void *a, uint32_t alen,
 static int recv_pipe(HOST *h, uint32_t *kind, void **data, uint32_t *len) {
   uint32_t head[2];
   *data = NULL;
+
   if (!io(h->in, head, sizeof head, 0) || head[1] > DAW_VST3_MSG_MAX) {
     return 0;
   }
-  char *d = malloc((size_t)head[1] + 1);
-  if (!d || (head[1] && !io(h->in, d, head[1], 0))) {
-    free(d);
+
+  char *buf = malloc((size_t)head[1] + 1);
+  if (!buf || (head[1] && !io(h->in, buf, head[1], 0))) {
+    free(buf);
     return 0;
   }
-  d[head[1]] = 0;
+
+  buf[head[1]] = 0;
   *kind = head[0];
-  *data = d;
+  *data = buf;
   *len = head[1];
+
   return 1;
 }
 
 /* the pipe read, each request posted to the main thread, then its end */
 static DWORD WINAPI reader_thread(void *arg) {
   HOST *h = arg;
-  REQ *r;
+  REQ *request;
+
   do {
-    r = malloc(sizeof *r);
-    if (r && !recv_pipe(h, &r->kind, &r->data, &r->len)) {
-      free(r);
-      r = NULL;
+    request = malloc(sizeof *request);
+    if (request &&
+        !recv_pipe(h, &request->kind, &request->data, &request->len)) {
+      free(request);
+      request = NULL;
     }
-  } while (PostMessageW(h->win, WM_REQUEST, 0, (LPARAM)r) && r);
+  } while (PostMessageW(h->win, WM_REQUEST, 0, (LPARAM)request) && request);
+
   return 0;
 }
 
@@ -183,39 +198,50 @@ static void editor_closed(HOST *h) {
 }
 
 /* the editor shown (u32 1, the title) or closed (u32 0) */
-static void editor(DAW_VST3_HOSTED *core, const uint8_t *d, uint32_t len) {
+static void editor(DAW_VST3_HOSTED *core, const uint8_t *data, uint32_t len) {
   HOST *h = (HOST *)core;
   uint32_t open = 0;
   char err[256] = "";
+
   if (len >= 4) {
-    memcpy(&open, d, 4);
+    memcpy(&open, data, 4);
   }
+
   if (h->editor && !daw_vst3_editor_dispatch(h->editor)) {
     editor_closed(h); /* closed a moment ago, not seen to yet */
   }
+
   if (open && !h->editor) {
     daw_vst3_core_sync(core); /* it opens on the values the DAW set */
-    h->editor = daw_vst3_editor_open(core->in.ctl,
-                                     len > 4 ? (const char *)d + 4 : "ctui-daw",
-                                     err, sizeof err);
+    h->editor = daw_vst3_editor_open(
+        core->in.ctl, len > 4 ? (const char *)data + 4 : "ctui-daw", err,
+        sizeof err);
+
     if (h->editor) {
       SetTimer(h->win, 1, EDIT_TICK_MS, NULL);
     }
-  } else if (open) {
+  }
+
+  else if (open) {
     daw_vst3_editor_raise(h->editor); /* the DAW lost track of it */
-  } else if (h->editor) {
+  }
+
+  else if (h->editor) {
     KillTimer(h->win, 1);
     daw_vst3_editor_close(h->editor);
     h->editor = NULL;
   }
+
   uint32_t r[4] = {open ? h->editor != NULL : 1, 0, 0, 0};
   if (h->editor) {
-    int w, ht;
+    int w;
+    int ht;
     daw_vst3_editor_size(h->editor, &w, &ht);
     r[1] = (uint32_t)w;
     r[2] = (uint32_t)ht;
     r[3] = daw_vst3_editor_window(h->editor);
   }
+
   send_pipe(h, DAW_VST3_REPLY, r, sizeof r, err, (uint32_t)strlen(err));
 }
 
@@ -226,57 +252,67 @@ static void answer(HOST *h) {
   if (h->answering) {
     return;
   }
+
   h->answering = 1;
   for (REQ *r; (r = h->first);) {
     h->first = r->next;
     if (!h->first) {
       h->last = &h->first;
     }
+
     EnterCriticalSection(&h->channel);
     daw_vst3_core_request(&h->core, r->kind, r->data, r->len);
     LeaveCriticalSection(&h->channel);
     free(r->data);
     free(r);
   }
+
   h->answering = 0;
 }
 
-static LRESULT CALLBACK requests(HWND win, UINT msg, WPARAM wp, LPARAM lp) {
+static LRESULT CALLBACK requests(HWND win, UINT msg, WPARAM wparam, LPARAM lp) {
   HOST *h = (HOST *)GetWindowLongPtrW(win, GWLP_USERDATA);
   if (h && msg == WM_REQUEST) {
-    REQ *r = (REQ *)lp;
-    if (!r) {
+    REQ *request = (REQ *)lp;
+    if (!request) {
       PostQuitMessage(0);
       return 0;
     }
-    r->next = NULL;
-    *h->last = r;
-    h->last = &r->next;
+
+    request->next = NULL;
+    *h->last = request;
+    h->last = &request->next;
     answer(h);
+
     return 0;
   }
+
   if (h && msg == WM_TIMER) {
     daw_vst3_core_sync(&h->core);
     return 0;
   }
-  return DefWindowProcW(win, msg, wp, lp);
+
+  return DefWindowProcW(win, msg, wparam, lp);
 }
 
 /* the requests' window, never shown */
 static HWND request_window(HOST *h) {
-  WNDCLASSEXW c;
-  memset(&c, 0, sizeof c);
-  c.cbSize = sizeof c;
-  c.lpfnWndProc = requests;
-  c.hInstance = GetModuleHandleW(NULL);
-  c.lpszClassName = L"ctui-daw-vst3 requests";
-  RegisterClassExW(&c);
-  HWND w = CreateWindowExW(0, c.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
-                           NULL, c.hInstance, NULL);
-  if (w) {
-    SetWindowLongPtrW(w, GWLP_USERDATA, (LONG_PTR)h);
+  WNDCLASSEXW window_class;
+  memset(&window_class, 0, sizeof window_class);
+  window_class.cbSize = sizeof window_class;
+  window_class.lpfnWndProc = requests;
+  window_class.hInstance = GetModuleHandleW(NULL);
+  window_class.lpszClassName = L"ctui-daw-vst3 requests";
+  RegisterClassExW(&window_class);
+  HWND window =
+      CreateWindowExW(0, window_class.lpszClassName, L"", 0, 0, 0, 0, 0,
+                      HWND_MESSAGE, NULL, window_class.hInstance, NULL);
+
+  if (window) {
+    SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)h);
   }
-  return w;
+
+  return window;
 }
 
 /* --- the blocks ----------------------------------------------------------- */
@@ -284,51 +320,60 @@ static HWND request_window(HOST *h) {
 /* until the DAW asks for a block; 0: it's gone (a Windows DAW's end shows
  * on the channel, which wakes this: the event has no end) */
 static int wait_asked(HOST *h) {
-  char c;
+  char letter;
   return h->native ? WaitForSingleObject(h->asked, INFINITE) == WAIT_OBJECT_0
-                   : io(h->asked, &c, 1, 0);
+                   : io(h->asked, &letter, 1, 0);
 }
 
 static void tell_done(HOST *h) {
   if (h->native) {
     SetEvent(h->done);
-  } else {
+  }
+
+  else {
     io(h->done, "", 1, 1);
   }
 }
 
 static DWORD WINAPI process_thread(void *arg) {
   HOST *h = arg;
-  DAW_BRIDGE_SHM *s = h->core.shm;
+  DAW_BRIDGE_SHM *shm = h->core.shm;
 #if defined(__SSE__)
   _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ, DAZ: as the engine's thread */
 #endif
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-  if (h->native) { /* as the DAW's own (io/win_internal.h) */
+
+  if (h->native) {
+    /* as the DAW's own (io/win_internal.h) */
     DWORD task = 0;
     AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
   }
-  uint32_t seen = atomic_load_explicit(&s->done, memory_order_relaxed);
+
+  uint32_t seen = atomic_load_explicit(&shm->done, memory_order_relaxed);
   for (;;) {
-    uint32_t r = atomic_load_explicit(&s->request, memory_order_acquire);
-    if (atomic_load_explicit(&s->state, memory_order_acquire) ==
+    uint32_t row = atomic_load_explicit(&shm->request, memory_order_acquire);
+    if (atomic_load_explicit(&shm->state, memory_order_acquire) ==
         DAW_BRIDGE_QUIT) {
       break;
     }
-    if (r == seen) {
+
+    if (row == seen) {
       if (!wait_asked(h)) {
         break; /* the DAW's gone */
       }
+
       continue;
     }
+
     pthread_mutex_lock(&h->core.proc); /* a restart's: the block late */
     daw_vst3_core_process(&h->core);
     pthread_mutex_unlock(&h->core.proc);
     daw_vst3_core_settled(&h->core);
-    seen = r;
-    atomic_store_explicit(&s->done, r, memory_order_release);
+    seen = row;
+    atomic_store_explicit(&shm->done, row, memory_order_release);
     tell_done(h);
   }
+
   return 0;
 }
 
@@ -339,6 +384,7 @@ static int connect_daw(HOST *h, const char *fds) {
   size_t size = 0;
   unsigned long long n[5];
   int pid;
+
   h->native = sscanf(fds, "h:%llu,%llu,%llu,%llu,%llu", &n[0], &n[1], &n[2],
                      &n[3], &n[4]) == 5;
   if (h->native) {
@@ -347,18 +393,22 @@ static int connect_daw(HOST *h, const char *fds) {
     h->out = (HANDLE)(uintptr_t)n[2];
     h->asked = (HANDLE)(uintptr_t)n[3];
     h->done = (HANDLE)(uintptr_t)n[4];
+
     /* ours alone: no program the plugin starts gets them, or a pipe
      * would outlive us */
     for (int i = 0; i < 5; i++) {
       SetHandleInformation((HANDLE)(uintptr_t)n[i], HANDLE_FLAG_INHERIT, 0);
     }
-  } else if (sscanf(fds, "%d:%llu,%llu,%llu,%llu,%llu", &pid, &n[0], &n[1],
-                    &n[2], &n[3], &n[4]) == 6) {
+  }
+
+  else if (sscanf(fds, "%d:%llu,%llu,%llu,%llu,%llu", &pid, &n[0], &n[1], &n[2],
+                  &n[3], &n[4]) == 6) {
     HANDLE mem = fd_handle(pid, (int)n[0], GENERIC_READ | GENERIC_WRITE);
     h->in = fd_handle(pid, (int)n[1], GENERIC_READ);
     h->out = fd_handle(pid, (int)n[2], GENERIC_WRITE);
     h->asked = fd_handle(pid, (int)n[3], GENERIC_READ);
     h->done = fd_handle(pid, (int)n[4], GENERIC_WRITE);
+
     if (mem == INVALID_HANDLE_VALUE || h->in == INVALID_HANDLE_VALUE ||
         h->out == INVALID_HANDLE_VALUE || h->asked == INVALID_HANDLE_VALUE ||
         h->done == INVALID_HANDLE_VALUE) {
@@ -366,30 +416,37 @@ static int connect_daw(HOST *h, const char *fds) {
               GetLastError());
       return 0;
     }
+
     map = CreateFileMappingA(mem, NULL, PAGE_READWRITE, 0, 0, NULL);
-    LARGE_INTEGER s;
-    size = GetFileSizeEx(mem, &s) ? (size_t)s.QuadPart : 0;
-  } else {
+    LARGE_INTEGER counter;
+    size = GetFileSizeEx(mem, &counter) ? (size_t)counter.QuadPart : 0;
+  }
+
+  else {
     fprintf(stderr, "ctui-daw-vst3.exe: not h:N,N,N,N,N or PID:N,N,N,N,N: %s\n",
             fds);
     return 0;
   }
-  DAW_BRIDGE_SHM *s =
+
+  DAW_BRIDGE_SHM *shm =
       map ? MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, 0) : NULL;
-  MEMORY_BASIC_INFORMATION m;
-  if (h->native && s && VirtualQuery(s, &m, sizeof m)) {
-    size = m.RegionSize; /* a mapping without a file: its view's */
+  MEMORY_BASIC_INFORMATION region;
+
+  if (h->native && shm && VirtualQuery(shm, &region, sizeof region)) {
+    size = region.RegionSize; /* a mapping without a file: its view's */
   }
-  if (!s || size < sizeof *s || s->magic != DAW_BRIDGE_MAGIC ||
-      s->version != DAW_BRIDGE_VERSION || !s->max_block ||
-      s->max_block > 65536 || daw_bridge_shm_size(s->max_block) > size) {
+
+  if (!shm || size < sizeof *shm || shm->magic != DAW_BRIDGE_MAGIC ||
+      shm->version != DAW_BRIDGE_VERSION || !shm->max_block ||
+      shm->max_block > 65536 || daw_bridge_shm_size(shm->max_block) > size) {
     fprintf(stderr,
             "ctui-daw-vst3.exe: the block not mapped or not ours "
             "(%lu)\n",
             GetLastError());
     return 0;
   }
-  h->core.shm = s;
+
+  h->core.shm = shm;
   return 1;
 }
 
@@ -398,9 +455,11 @@ int daw_vst3_host_win(const char *bundle, const char *cid, const char *fds) {
   HOST h;
   memset(&h, 0, sizeof h);
   h.last = &h.first;
+
   if (!connect_daw(&h, fds)) {
     return 1;
   }
+
   if (h.native) {
     /* what a plugin's editor counts on: OLE on its thread (files dropped,
      * dialogs), its pixels the display's own */
@@ -408,6 +467,7 @@ int daw_vst3_host_win(const char *bundle, const char *cid, const char *fds) {
     OleInitialize(NULL);
     h.core.editor = editor;
   }
+
   h.core.send = send_pipe;
   h.core.send_ctx = &h;
   h.core.idle = idle;
@@ -415,71 +475,87 @@ int daw_vst3_host_win(const char *bundle, const char *cid, const char *fds) {
   InitializeCriticalSection(&h.channel);
   edited = CreateEventA(NULL, FALSE, FALSE, NULL);
   char err[256];
-  DAW_VST3_MODULE m;
+  DAW_VST3_MODULE module;
   Steinberg_TUID id;
+
   if (!daw_vst3_tuid_parse(cid, id)) {
     daw_vst3_core_fail(&h.core, "not a class id");
     return 1;
   }
+
   daw_vst3_tuid_com(id); /* the scan's text order into the plugin's */
-  if (!daw_vst3_module_open(&m, bundle, err, sizeof err)) {
+  if (!daw_vst3_module_open(&module, bundle, err, sizeof err)) {
     daw_vst3_core_fail(&h.core, err);
     return 1;
   }
-  if (!daw_vst3_instance_open(&h.core.in, m.factory, id,
+
+  if (!daw_vst3_instance_open(&h.core.in, module.factory, id,
                               daw_vst3_core_handler(wake_edits), err,
                               sizeof err)) {
     daw_vst3_core_fail(&h.core, err);
-    daw_vst3_module_close(&m);
+    daw_vst3_module_close(&module);
     return 1;
   }
+
   HANDLE thread = NULL;
   h.win = request_window(&h);
+
   if (!h.win) {
     snprintf(err, sizeof err, "no window for its requests");
   }
+
   if (!h.win || !daw_vst3_core_start(&h.core, err, sizeof err) ||
       !(thread = CreateThread(NULL, 0, process_thread, &h, 0, NULL))) {
     daw_vst3_core_fail(&h.core, err);
     daw_vst3_instance_close(&h.core.in);
-    daw_vst3_module_close(&m);
+    daw_vst3_module_close(&module);
+
     return 1;
   }
+
   atomic_store_explicit(&h.core.shm->state, DAW_BRIDGE_READY,
                         memory_order_release);
   if (h.native) {
     SetEvent(h.done); /* the DAW may be waiting for us to be up */
   }
+
   if (edited) {
     CreateThread(NULL, 0, edits_thread, &h, 0, NULL);
     SetEvent(edited); /* what it reported loading */
   }
+
   if (!CreateThread(NULL, 0, reader_thread, &h, 0, NULL)) {
     atomic_store_explicit(&h.core.shm->state, DAW_BRIDGE_QUIT,
                           memory_order_release);
   }
+
   MSG msg;
   while (atomic_load_explicit(&h.core.shm->state, memory_order_acquire) !=
              DAW_BRIDGE_QUIT &&
          GetMessageW(&msg, NULL, 0, 0) > 0) {
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
+
     if (h.editor && !daw_vst3_editor_dispatch(h.editor)) {
       editor_closed(&h);
     }
   }
+
   daw_vst3_editor_close(h.editor);
   h.editor = NULL;
   /* the channel closed or QUIT: the thread let go, the plugin shut down */
   atomic_store_explicit(&h.core.shm->state, DAW_BRIDGE_QUIT,
                         memory_order_release);
   atomic_fetch_add_explicit(&h.core.shm->request, 1, memory_order_release);
+
   if (h.native) {
     SetEvent(h.asked); /* the DAW gone without a word: ours to wake it */
   }
+
   WaitForSingleObject(thread, 2000); /* else the DAW's QUIT does */
   EnterCriticalSection(&h.channel);  /* the edits' thread kept out for good */
   daw_vst3_core_stop(&h.core);
-  daw_vst3_module_close(&m);
+  daw_vst3_module_close(&module);
+
   return 0;
 }

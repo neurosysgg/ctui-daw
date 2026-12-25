@@ -43,12 +43,12 @@ typedef struct DAW_VST3_HOSTED DAW_VST3_HOSTED;
 
 /* the editor shown (u32 1, the title) or closed (u32 0): the reply's
  * the caller's to send (none: "no editor here") */
-typedef void (*DAW_VST3_EDITOR_FN)(DAW_VST3_HOSTED *h, const uint8_t *d,
+typedef void (*DAW_VST3_EDITOR_FN)(DAW_VST3_HOSTED *hosted, const uint8_t *data,
                                    uint32_t len);
 
 /* the main thread's own for about ms: the plugin's run loop served
  * (Linux), its messages (Windows) -- an offline load's settling */
-typedef void (*DAW_VST3_IDLE_FN)(DAW_VST3_HOSTED *h, int ms);
+typedef void (*DAW_VST3_IDLE_FN)(DAW_VST3_HOSTED *hosted, int ms);
 
 /* what an offline load gives its plugin after setState for a latency it
  * reports late (Serum 2: from its run loop, 0-2 ms after) to come */
@@ -88,24 +88,24 @@ daw_vst3_core_handler(void (*wake)(void));
 
 /* h's lists and sync slots made, the instance (opened by the caller,
  * with the handler) set up and active; 0 and why into err */
-int daw_vst3_core_start(DAW_VST3_HOSTED *h, char *err, size_t cap);
+int daw_vst3_core_start(DAW_VST3_HOSTED *hosted, char *err, size_t cap);
 /* failed loading: why into the block, FAILED */
-void daw_vst3_core_fail(DAW_VST3_HOSTED *h, const char *why);
-/* the block (shm's) processed: the process thread's, under h->proc */
-void daw_vst3_core_process(DAW_VST3_HOSTED *h);
+void daw_vst3_core_fail(DAW_VST3_HOSTED *hosted, const char *why);
+/* the block (shm's) processed: the process thread's, under hosted->proc */
+void daw_vst3_core_process(DAW_VST3_HOSTED *hosted);
 /* offline, after a block and before its answer: a latency it changed read
  * now, for the plan (a render aligns once) */
-void daw_vst3_core_settled(DAW_VST3_HOSTED *h);
+void daw_vst3_core_settled(DAW_VST3_HOSTED *hosted);
 /* one request from the channel answered */
-void daw_vst3_core_request(DAW_VST3_HOSTED *h, uint32_t kind, void *data,
+void daw_vst3_core_request(DAW_VST3_HOSTED *hosted, uint32_t kind, void *data,
                            uint32_t len);
 /* the controller's edits told to the DAW, and a restart it asked for
  * done (kLatencyChanged; live only, offline daw_vst3_core_settled's):
  * the main loop's */
-void daw_vst3_core_flush(DAW_VST3_HOSTED *h);
+void daw_vst3_core_flush(DAW_VST3_HOSTED *hosted);
 /* the controller told what the processor saw since (an editor's tick) */
-void daw_vst3_core_sync(DAW_VST3_HOSTED *h);
+void daw_vst3_core_sync(DAW_VST3_HOSTED *hosted);
 /* processing stopped, the instance closed, h's lists freed */
-void daw_vst3_core_stop(DAW_VST3_HOSTED *h);
+void daw_vst3_core_stop(DAW_VST3_HOSTED *hosted);
 
 #endif

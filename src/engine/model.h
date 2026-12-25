@@ -156,8 +156,8 @@ static inline float daw_clip_fade_k(float curve) {
                                                : curve;
   return (1.0f - c) / (1.0f + c);
 }
-static inline float daw_clip_fade(float x, float k) {
-  return k == 1.0f ? x : x / (x + k * (1.0f - x));
+static inline float daw_clip_fade(float x, float factor) {
+  return factor == 1.0f ? x : x / (x + factor * (1.0f - x));
 }
 
 typedef struct {
@@ -359,7 +359,7 @@ typedef struct {
  * be the target of an outer rack's. control.h moves them. */
 #define DAW_MACROS 8
 /* rack parameter index of macro k (0 .. DAW_MACROS - 1) */
-#define DAW_RACK_MACRO(k) (1u + (uint32_t)(k))
+#define DAW_RACK_MACRO(macro) (1u + (uint32_t)(macro))
 
 /* An effect rack's split (d10d, Kilohearts' Multipass): what each of its
  * chains takes of the rack's input. Whole: all of it (Ableton's racks);
@@ -390,7 +390,7 @@ static inline int daw_rack_banded(int split) {
 }
 #define DAW_RACK_BANDS_MAX 5
 /* an effect rack's parameter index of split point k (0 .. MAX - 2) */
-#define DAW_RACK_SPLIT(k) (DAW_RACK_MACRO(DAW_MACROS) + (uint32_t)(k))
+#define DAW_RACK_SPLIT(split) (DAW_RACK_MACRO(DAW_MACROS) + (uint32_t)(split))
 #define DAW_RACK_PARAMS DAW_RACK_SPLIT(DAW_RACK_BANDS_MAX - 1)
 static inline int daw_rack_split_param(uint32_t param) {
   return param >= DAW_RACK_SPLIT(0) && param < DAW_RACK_PARAMS;
@@ -441,8 +441,8 @@ typedef enum {
 enum { DAW_MOD_OFF, DAW_MOD_LFO, DAW_MOD_RANDOM, DAW_MOD_ENV, DAW_MOD_KINDS_N };
 enum { DAW_RETRIG_OFF, DAW_RETRIG_ON, DAW_RETRIG_ONCE, DAW_MOD_RETRIGS_N };
 /* rack parameter index of modulator k's field f */
-#define DAW_RACK_MOD(k, f)                                                     \
-  (DAW_RACK_PARAMS + (uint32_t)(k) * DAW_MOD_FIELDS + (uint32_t)(f))
+#define DAW_RACK_MOD(mod, field)                                               \
+  (DAW_RACK_PARAMS + (uint32_t)(mod) * DAW_MOD_FIELDS + (uint32_t)(field))
 /* every rack's parameters */
 #define DAW_RACK_ALL DAW_RACK_MOD(DAW_RACK_MODS, 0)
 /* an effect rack's own dry / wet (% of its chains' sum, the rest what
@@ -822,109 +822,111 @@ typedef struct {
 
 /* 120 BPM in 4/4, nothing in it; NULL out of memory */
 DAW_PROJECT *daw_project_new(uint32_t rate);
-void daw_project_free(DAW_PROJECT *p);
+void daw_project_free(DAW_PROJECT *project);
 /* field's key in project.json ("title", "artist", ...); NULL past them */
 const char *daw_info_key(DAW_INFO field);
-/* field set to a copy of s, blanks at its ends trimmed (empty: unset); 0
+/* field set to a copy of `text`, blanks at its ends trimmed (empty: unset); 0
  * out of memory, the field as it was */
-int daw_project_set_info(DAW_PROJECT *p, DAW_INFO field, const char *s);
+int daw_project_set_info(DAW_PROJECT *project, DAW_INFO field,
+                         const char *text);
 /* whether the clock goes to port; it turned on or off there (0 out of
- * memory, p as it was) */
-int daw_project_clock(const DAW_PROJECT *p, const char *port);
-int daw_project_set_clock(DAW_PROJECT *p, const char *port, int on);
+ * memory, `project` as it was) */
+int daw_project_clock(const DAW_PROJECT *project, const char *port);
+int daw_project_set_clock(DAW_PROJECT *project, const char *port, int on);
 
 /* a track at the end, inside group `parent` (-1: the master); NULL if
  * parent isn't a group track. A return track goes at the very end (in
  * the master; NULL past DAW_SENDS of them), any other before the
  * returns. */
-DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
-                         int parent);
-int daw_track_index(const DAW_PROJECT *p, const DAW_TRACK *t);
+DAW_TRACK *daw_track_add(DAW_PROJECT *project, const char *name,
+                         DAW_TRACK_KIND kind, int parent);
+int daw_track_index(const DAW_PROJECT *project, const DAW_TRACK *track);
 /* the first return track's index (n_tracks: none), how many there are,
  * track i's return order (-1: not one), return k's track index */
-size_t daw_project_first_return(const DAW_PROJECT *p);
-int daw_project_returns(const DAW_PROJECT *p);
-int daw_return_order(const DAW_PROJECT *p, int i);
-int daw_return_track(const DAW_PROJECT *p, int k);
+size_t daw_project_first_return(const DAW_PROJECT *project);
+int daw_project_returns(const DAW_PROJECT *project);
+int daw_return_order(const DAW_PROJECT *project, int i);
+int daw_return_track(const DAW_PROJECT *project, int idx);
 /* where track i's output is summed: its group's index, a return's the
  * group it goes into (its `into`, while that's a group track); -1 the
  * master */
-int daw_track_up(const DAW_PROJECT *p, int i);
-/* track i's send into return k is heard: a return's only into those
+int daw_track_up(const DAW_PROJECT *project, int i);
+/* track i's send into return `idx` is heard: a return's only into those
  * after it; one into a group only from inside it (not the group
  * itself), or from a return into it or into a group inside it */
-int daw_send_reaches(const DAW_PROJECT *p, int i, int k);
+int daw_send_reaches(const DAW_PROJECT *project, int i, int idx);
 
 /* a device of type id at the end of a chain, its parameters at their
  * defaults; NULL for an unknown id */
-DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id);
+DAW_DEVICE *daw_chain_add(DAW_CHAIN *chain, const char *id);
 
 /* the same at index at (clamped to the end), the rest moved along */
-DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id);
+DAW_DEVICE *daw_chain_insert(DAW_CHAIN *chain, size_t at, const char *id);
 /* the device at index at gone, freed (racks with their chains); the
  * mappings onto it go with daw_project_prune */
-void daw_chain_remove(DAW_CHAIN *c, size_t at);
+void daw_chain_remove(DAW_CHAIN *chain, size_t at);
 /* the device at index at put into a rack of its own (Ableton's ctrl+G:
  * an instrument rack around an instrument or an instrument rack, a MIDI
  * Effect Rack around a MIDI effect or one, an effect rack around the
  * rest) in its place, in a chain named after
  * it; the rack, or NULL out of memory. The device keeps its id (a plan
  * keeps its instance). */
-DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at);
+DAW_DEVICE *daw_chain_group(DAW_CHAIN *chain, size_t at);
 /* the device at index at out of its chain, not freed (the undo history
  * keeps it); NULL if there's none */
-DAW_DEVICE *daw_chain_detach(DAW_CHAIN *c, size_t at);
+DAW_DEVICE *daw_chain_detach(DAW_CHAIN *chain, size_t at);
 /* a detached device back at index at (<= n_devices); 0 out of memory */
-int daw_chain_attach(DAW_CHAIN *c, size_t at, DAW_DEVICE *d);
+int daw_chain_attach(DAW_CHAIN *chain, size_t at, DAW_DEVICE *device);
 /* a device, a chain (a rack's, malloc'd), a track, a clip freed with all
  * they hold: what's detached and no longer wanted (a NULL clip: nothing) */
-void daw_device_free(DAW_DEVICE *d);
+void daw_device_free(DAW_DEVICE *device);
 /* d's port (a copy; NULL or "" none); 0 out of memory (d's as it was) */
-int daw_device_set_port(DAW_DEVICE *d, const char *port);
+int daw_device_set_port(DAW_DEVICE *device, const char *port);
 /* d's audio source (a copy of source; NULL or "" none), its first
  * channel and how many (1 or 2); 0 out of memory (d's as it was) */
-int daw_device_set_audio(DAW_DEVICE *d, const char *source, uint32_t channel,
-                         uint32_t channels);
-void daw_chain_free(DAW_CHAIN *c);
-void daw_track_free(DAW_TRACK *t);
-void daw_clip_free(DAW_CLIP *c);
+int daw_device_set_audio(DAW_DEVICE *device, const char *source,
+                         uint32_t channel, uint32_t channels);
+void daw_chain_free(DAW_CHAIN *chain);
+void daw_track_free(DAW_TRACK *track);
+void daw_clip_free(DAW_CLIP *clip);
 /* a rack's chains and then its returns (d5b), as one list: what a walk
  * over everything inside it goes through */
-static inline size_t daw_rack_inner_n(const DAW_DEVICE *d) {
-  return d->n_chains + d->n_returns;
+static inline size_t daw_rack_inner_n(const DAW_DEVICE *device) {
+  return device->n_chains + device->n_returns;
 }
-static inline DAW_CHAIN *daw_rack_inner(const DAW_DEVICE *d, size_t k) {
-  return k < d->n_chains ? d->chains[k] : d->returns[k - d->n_chains];
+static inline DAW_CHAIN *daw_rack_inner(const DAW_DEVICE *device, size_t idx) {
+  return idx < device->n_chains ? device->chains[idx]
+                                : device->returns[idx - device->n_chains];
 }
 
 /* a rack's chain out and back, as daw_chain_detach / attach */
 DAW_CHAIN *daw_rack_detach_chain(DAW_DEVICE *rack, size_t at);
-int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c);
+int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *chain);
 /* a drum rack's return at the end (named, empty; NULL past DAW_SENDS
  * or out of memory); out and back as a chain */
 DAW_CHAIN *daw_rack_add_return(DAW_DEVICE *rack, const char *name);
 DAW_CHAIN *daw_rack_detach_return(DAW_DEVICE *rack, size_t at);
-int daw_rack_attach_return(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c);
+int daw_rack_attach_return(DAW_DEVICE *rack, size_t at, DAW_CHAIN *chain);
 /* track at out of the project, the later tracks' parents following;
  * NULL for a group with tracks still in it */
-DAW_TRACK *daw_track_detach(DAW_PROJECT *p, size_t at);
+DAW_TRACK *daw_track_detach(DAW_PROJECT *project, size_t at);
 /* a detached track back at index at, its parent an index before it (as
- * it is in the project with t there); 0 if it isn't, out of memory */
-int daw_track_attach(DAW_PROJECT *p, size_t at, DAW_TRACK *t);
+ * it is in the project with `track` there); 0 if it isn't, out of memory */
+int daw_track_attach(DAW_PROJECT *project, size_t at, DAW_TRACK *track);
 /* a take lane named name at the end of t's (its kind); NULL out of
  * memory */
-DAW_TRACK *daw_take_add(DAW_TRACK *t, const char *name);
-/* a take lane out of t and back */
-DAW_TRACK *daw_take_detach(DAW_TRACK *t, size_t at);
-int daw_take_attach(DAW_TRACK *t, size_t at, DAW_TRACK *lane);
+DAW_TRACK *daw_take_add(DAW_TRACK *track, const char *name);
+/* a take lane out of `track` and back */
+DAW_TRACK *daw_take_detach(DAW_TRACK *track, size_t at);
+int daw_take_attach(DAW_TRACK *track, size_t at, DAW_TRACK *lane);
 /* a clip out of its track and back */
-DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at);
-int daw_clip_attach(DAW_TRACK *t, size_t at, DAW_CLIP *c);
+DAW_CLIP *daw_clip_detach(DAW_TRACK *track, size_t at);
+int daw_clip_attach(DAW_TRACK *track, size_t at, DAW_CLIP *clip);
 /* a device by id anywhere in the project; NULL if none */
-DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id);
-/* the rack whose chain (or return) has mixer m, its daw_rack_inner index
- * in *index; NULL: m is a track's or the master's */
-DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *p, const DAW_MIXER *m,
+DAW_DEVICE *daw_project_device(DAW_PROJECT *project, uint32_t id);
+/* the rack whose chain (or return) has `mixer`, its daw_rack_inner index
+ * in *index; NULL: `mixer` is a track's or the master's */
+DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *project, const DAW_MIXER *mixer,
                                    size_t *index);
 /* whether the device with id is inside rack (in a chain of it, at any
  * depth) */
@@ -936,69 +938,69 @@ int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id);
 size_t daw_rack_parts(const DAW_DEVICE *rack);
 /* the mappings, modulators' routes and learned controllers whose target
  * is gone, dropped */
-void daw_project_prune(DAW_PROJECT *p);
-/* the chain holding d anywhere in the project (a track's, a rack's, the
- * master's), d's index in it, and the track it's on (-1 the master);
+void daw_project_prune(DAW_PROJECT *project);
+/* the chain holding `device` anywhere in the project (a track's, a rack's, the
+ * master's), `device`'s index in it, and the track it's on (-1 the master);
  * NULL if it isn't there */
-DAW_CHAIN *daw_project_find(DAW_PROJECT *p, const DAW_DEVICE *d, size_t *at,
-                            int *track);
+DAW_CHAIN *daw_project_find(DAW_PROJECT *project, const DAW_DEVICE *device,
+                            size_t *at, int *track);
 
-/* a chain at the end of rack d's; NULL if d isn't a rack */
-DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name);
+/* a chain at the end of rack `device`'s; NULL if `device` isn't a rack */
+DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *device, const char *name);
 /* a drum pad: a chain taking note alone, playing it as C3 (60) */
-DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note);
+DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *device, const char *name, uint8_t note);
 
-/* input bus `bus` of d fed from track `from` (NULL: none) at tap; 0 if d
- * has no such aux input (a placeholder takes any bus past its main one:
- * kept for the plugin it stands for) */
-int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
+/* input bus `bus` of `device` fed from track `from` (NULL: none) at tap; 0 if
+ * `device` has no such aux input (a placeholder takes any bus past its main
+ * one: kept for the plugin it stands for) */
+int daw_device_route(DAW_DEVICE *device, uint32_t bus, const DAW_TRACK *from,
                      DAW_TAP tap);
 
 /* by name; 0 if the device has none */
-int daw_device_set(DAW_DEVICE *d, const char *param, float v);
+int daw_device_set(DAW_DEVICE *device, const char *param, float value);
 
 /* d's groups folded as its type starts them (DAW_DEVICE_TYPE.folded),
  * from its parameters now; what daw_chain_add does */
-void daw_device_fold_default(DAW_DEVICE *d);
+void daw_device_fold_default(DAW_DEVICE *device);
 
-/* parameter i's place among d's picked knobs, -1 not there; picked (at
- * the end) or not -- d configured from then on. 0 out of memory */
-int daw_device_shown(const DAW_DEVICE *d, uint32_t i);
-int daw_device_show(DAW_DEVICE *d, uint32_t i, int on);
+/* parameter i's place among `device`'s picked knobs, -1 not there; picked (at
+ * the end) or not -- device configured from then on. 0 out of memory */
+int daw_device_shown(const DAW_DEVICE *device, uint32_t i);
+int daw_device_show(DAW_DEVICE *device, uint32_t i, int on);
 
-/* whether d stands for a plugin that can't be played (missing.h: its
+/* whether `device` stands for a plugin that can't be played (missing.h: its
  * data the DAW_PLUGIN) */
-int daw_device_missing(const DAW_DEVICE *d);
-/* t is a placeholder's type ("daw.missing", "daw.missing_instrument") */
-int daw_type_missing(const DAW_DEVICE_TYPE *t);
-/* what the screen calls d into buf: a placeholder by its plugin
+int daw_device_missing(const DAW_DEVICE *device);
+/* `type` is a placeholder's type ("daw.missing", "daw.missing_instrument") */
+int daw_type_missing(const DAW_DEVICE_TYPE *type);
+/* what the screen calls `device` into buf: a placeholder by its plugin
  * ("Serum 2 (vst3, missing)"), the rest by their type's name */
-const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap);
+const char *daw_device_title(const DAW_DEVICE *device, char *buf, size_t cap);
 
 /* a track's colour set (DAW_TRACK.color's flag) */
 #define DAW_COLOR_SET 0x1000000u
 /* the colour track i shows: its own, else its nearest group's that has
  * one; 0 none */
-uint32_t daw_track_color(const DAW_PROJECT *p, size_t i);
+uint32_t daw_track_color(const DAW_PROJECT *project, size_t i);
 /* "#rrggbb" (the # optional, either case) as a colour set; 0 if it isn't
  * one */
-uint32_t daw_color_parse(const char *s);
+uint32_t daw_color_parse(const char *text);
 
-DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length);
+DAW_CLIP *daw_clip_add(DAW_TRACK *track, int64_t start, int64_t length);
 /* an audio clip of sample s from its frame offset (no gain, the default
  * fades: DAW_CLIP_FADE_MS each, a click's worth); NULL out of memory */
 #define DAW_CLIP_FADE_MS 4
-DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,
-                             const DAW_SAMPLE *s, int64_t offset,
+DAW_CLIP *daw_clip_add_audio(DAW_TRACK *track, int64_t start, int64_t length,
+                             const DAW_SAMPLE *sample, int64_t offset,
                              uint32_t rate);
-void daw_peaks_free(DAW_PEAKS *pk);
+void daw_peaks_free(DAW_PEAKS *peaks);
 /* a warp marker at tick (from c's start) pinning frame, kept in order:
  * its index, -1 if it would cross another (a tick or a frame not
  * between its neighbours'), the clip holds DAW_CLIP_MARKERS_MAX or out
  * of memory */
-int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame);
-void daw_clip_marker_remove(DAW_CLIP *c, size_t i);
-int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
+int daw_clip_marker_add(DAW_CLIP *clip, int64_t tick, int64_t frame);
+void daw_clip_marker_remove(DAW_CLIP *clip, size_t i);
+int daw_clip_note(DAW_CLIP *clip, int64_t start, int64_t length, uint8_t pitch,
                   float velocity);
 
 /* a lane's kind as the file names it ("cc", "cc14", "rpn", "nrpn", "bend",
@@ -1011,16 +1013,16 @@ int daw_clip_ctl_lane_ok(uint8_t kind, uint16_t number);
  * straight segment after it: after any already at tick, a third at one
  * tick replacing the second; its index, -1 a lane it can't have or out of
  * memory */
-int daw_clip_ctl_add(DAW_CLIP *c, uint8_t kind, uint16_t number, int64_t tick,
-                     float value);
-void daw_clip_ctl_remove(DAW_CLIP *c, size_t i);
+int daw_clip_ctl_add(DAW_CLIP *clip, uint8_t kind, uint16_t number,
+                     int64_t tick, float value);
+void daw_clip_ctl_remove(DAW_CLIP *clip, size_t i);
 /* the lane's points: the first's index, how many (0: none, *first where
  * they'd go) */
-size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint16_t number,
+size_t daw_clip_ctl_lane(const DAW_CLIP *clip, uint8_t kind, uint16_t number,
                          size_t *first);
-/* a lane's value (0..1) at tick from its n points -- the first's before
+/* a lane's value (0..1) at tick from its `count` points -- the first's before
  * it, the last's after it, a program's held -- -1 when it has none */
-double daw_clip_ctl_at(const DAW_CLIP_CTL *pts, size_t n, int64_t tick);
+double daw_clip_ctl_at(const DAW_CLIP_CTL *point, size_t count, int64_t tick);
 /* from's lanes over [lo, hi) of its ticks into to, `shift` earlier: the
  * points inside, and where a cut falls inside a lane (points either side
  * of it) a point there with the value there (approached from inside the
@@ -1029,16 +1031,16 @@ double daw_clip_ctl_at(const DAW_CLIP_CTL *pts, size_t n, int64_t tick);
  * memory */
 int daw_clip_ctl_copy(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
                       int64_t hi, int64_t shift);
-/* c's lanes cut at tick: the points before it kept, a point at it where a
- * lane goes on past it; 0 out of memory (c as it was) */
-int daw_clip_ctl_keep_before(DAW_CLIP *c, int64_t tick);
+/* `clip`'s lanes cut at tick: the points before it kept, a point at it where a
+ * lane goes on past it; 0 out of memory (`clip` as it was) */
+int daw_clip_ctl_keep_before(DAW_CLIP *clip, int64_t tick);
 /* the resolution a lane's kind is sent at: 127 or 16383 steps (a 14-bit
  * CC's, an RPN's or NRPN's, a bend's) */
 uint32_t daw_clip_ctl_steps(uint8_t kind);
-/* a lane's value v (0..1) as the event it sends: its step's (0..steps)
- * value in ev (a bend -1..1, 0 at rest; a program's number); the step */
-uint32_t daw_clip_ctl_event(uint8_t kind, uint16_t number, double v,
-                            DAW_CTL_EVENT *ev);
+/* a lane's `value` (0..1) as the event it sends: its step's (0..steps)
+ * value in `event` (a bend -1..1, 0 at rest; a program's number); the step */
+uint32_t daw_clip_ctl_event(uint8_t kind, uint16_t number, double value,
+                            DAW_CTL_EVENT *event);
 
 /* --- its notes' expressions (DAW_NOTE_EXPR), noteex.c --- */
 
@@ -1048,88 +1050,89 @@ int daw_expr_of(const char *id);
 /* a dimension's value clamped to its range */
 float daw_expr_clamp(uint8_t dim, float value);
 /* note i's key, a new one made when it has none (the clip's highest + 1) */
-uint32_t daw_note_ex_key(DAW_CLIP *c, size_t i);
+uint32_t daw_note_ex_key(DAW_CLIP *clip, size_t i);
 /* key's points of dimension dim: how many, the first's index in *first
  * (where they'd go when none) */
-size_t daw_note_ex_lane(const DAW_CLIP *c, uint32_t key, uint8_t dim,
+size_t daw_note_ex_lane(const DAW_CLIP *clip, uint32_t key, uint8_t dim,
                         size_t *first);
 /* a point at tick (from the note's start) of note key's dim, its value
  * clamped, a straight segment after it: after any at tick, a third at one
  * tick replacing the second; its index, -1 a dimension that isn't one or
  * out of memory */
-int daw_note_ex_add(DAW_CLIP *c, uint32_t key, uint8_t dim, int64_t tick,
+int daw_note_ex_add(DAW_CLIP *clip, uint32_t key, uint8_t dim, int64_t tick,
                     float value);
-/* a curve's value at tick of its n points; its rest (0) for none */
-double daw_note_ex_at(const DAW_NOTE_EXPR *pts, size_t n, int64_t tick);
+/* a curve's value at tick of its `count` points; its rest (0) for none */
+double daw_note_ex_at(const DAW_NOTE_EXPR *expr, size_t count, int64_t tick);
 /* note's value of dim at tick, its rest when it has none */
-double daw_note_ex_value(const DAW_CLIP *c, const DAW_NOTE *note, uint8_t dim,
-                         int64_t tick);
+double daw_note_ex_value(const DAW_CLIP *clip, const DAW_NOTE *note,
+                         uint8_t dim, int64_t tick);
 /* whether note has a curve at all */
-int daw_note_ex_has(const DAW_CLIP *c, const DAW_NOTE *note);
-/* n (a note of from, by value: from may be to) into to at start with its
+int daw_note_ex_has(const DAW_CLIP *clip, const DAW_NOTE *note);
+/* `note` (a note of from, by value: from may be to) into to at start with its
  * curves, under a new key of to's; 0 out of memory */
-int daw_clip_note_copy(DAW_CLIP *to, const DAW_CLIP *from, DAW_NOTE n,
+int daw_clip_note_copy(DAW_CLIP *to, const DAW_CLIP *from, DAW_NOTE note,
                        int64_t start);
-/* the points no note of c has a key for taken out (what deleted notes
+/* the points no note of `clip` has a key for taken out (what deleted notes
  * left); how many */
-size_t daw_note_ex_prune(DAW_CLIP *c);
+size_t daw_note_ex_prune(DAW_CLIP *clip);
 
 /* --- a clip's SysEx (DAW_CLIP_SYSEX), clipsx.c --- */
 
-/* the message b (len bytes, checked whole) at tick, after any already
+/* the message `bytes` (len of them, checked whole) at tick, after any already
  * there; its index, -1 not one or out of memory */
-int daw_clip_sysex_add(DAW_CLIP *c, int64_t tick, const uint8_t *b,
+int daw_clip_sysex_add(DAW_CLIP *clip, int64_t tick, const uint8_t *bytes,
                        uint32_t len);
-void daw_clip_sysex_remove(DAW_CLIP *c, size_t i);
+void daw_clip_sysex_remove(DAW_CLIP *clip, size_t i);
 /* message i to tick (after any already there): its index now */
-size_t daw_clip_sysex_move(DAW_CLIP *c, size_t i, int64_t tick);
+size_t daw_clip_sysex_move(DAW_CLIP *clip, size_t i, int64_t tick);
 /* message i's bytes */
-const uint8_t *daw_clip_sysex_bytes(const DAW_CLIP *c, size_t i);
+const uint8_t *daw_clip_sysex_bytes(const DAW_CLIP *clip, size_t i);
 /* the message nearest tick within `near` ticks of it (the first of those
  * at one tick), -1 none */
-int daw_clip_sysex_at(const DAW_CLIP *c, int64_t tick, int64_t near);
+int daw_clip_sysex_at(const DAW_CLIP *clip, int64_t tick, int64_t near);
 /* from's messages at ticks in [lo, hi) into to, `shift` earlier; 0 out of
  * memory */
 int daw_clip_sysex_copy(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
                         int64_t hi, int64_t shift);
 /* c's messages from tick on dropped */
-void daw_clip_sysex_keep_before(DAW_CLIP *c, int64_t tick);
+void daw_clip_sysex_keep_before(DAW_CLIP *clip, int64_t tick);
 
 /* takes frames (malloc'd, interleaved) into the project, freeing them on
  * failure */
-DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
-                           uint32_t frame_count, uint32_t rate,
+DAW_SAMPLE *daw_sample_add(DAW_PROJECT *project, const char *path,
+                           float *frames, uint32_t frame_count, uint32_t rate,
                            uint32_t channels);
 
 /* a plugin's description in the project (the strings copied, NULL ones
  * as ""; no state); NULL out of memory */
-DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,
-                           const char *vendor, const char *id);
+DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *project, const char *format,
+                           const char *name, const char *vendor,
+                           const char *id);
 /* a bridged device's data in the project: a copy of the state (NULL:
  * none -- fresh, its values the plugin's own to read back); NULL out of
  * memory */
-DAW_BRIDGE_DATA *daw_bridge_data_add(DAW_PROJECT *p, const void *state,
+DAW_BRIDGE_DATA *daw_bridge_data_add(DAW_PROJECT *project, const void *state,
                                      size_t len);
 /* a marker at tick, kept in order (after any already there); 0 out of
  * memory */
-int daw_marker_add(DAW_PROJECT *p, int64_t tick, const char *name);
+int daw_marker_add(DAW_PROJECT *project, int64_t tick, const char *name);
 
 /* an empty keymap in the project (no envelope asked for); NULL out of
  * memory */
-DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name);
-/* where k came from (path copied); 0 out of memory */
-int daw_keymap_source(DAW_KEYMAP *k, DAW_KEYMAP_SOURCE source,
+DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *project, const char *name);
+/* where `keymap` came from (path copied); 0 out of memory */
+int daw_keymap_source(DAW_KEYMAP *keymap, DAW_KEYMAP_SOURCE source,
                       const char *path);
-/* what k (from's: a scratch project a loader's thread filled) holds,
- * moved into into (p's placeholder, u1c): its regions, envelope and
- * source; each sample they play moved into p -- or p's own whole one of
- * the same path instead -- and into's loading 0. 0 out of memory
+/* what `keymap` (from's: a scratch project a loader's thread filled) holds,
+ * moved into into (`project`'s placeholder, u1c): its regions, envelope and
+ * source; each sample they play moved into `project` -- or `project`'s own
+ * whole one of the same path instead -- and into's loading 0. 0 out of memory
  * (nothing moved) */
-int daw_keymap_take(DAW_PROJECT *p, DAW_KEYMAP *into, DAW_PROJECT *from,
-                    DAW_KEYMAP *k);
+int daw_keymap_take(DAW_PROJECT *project, DAW_KEYMAP *into, DAW_PROJECT *from,
+                    DAW_KEYMAP *keymap);
 /* a region at the end, at the defaults (every key and velocity, root
  * C3 = 60, no loop, a semitone a key, full velocity tracking, always);
  * NULL out of memory or at DAW_KEYMAP_MAX */
-DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s);
+DAW_REGION *daw_keymap_region(DAW_KEYMAP *keymap, const DAW_SAMPLE *sample);
 
 #endif

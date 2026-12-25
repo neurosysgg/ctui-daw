@@ -55,13 +55,13 @@ enum {
  * lasting beats beats (-1 none does) */
 #define DAW_DELAY_DIVS 12
 extern const char *const daw_delay_divs[DAW_DELAY_DIVS];
-double daw_delay_beats(int div);
+double daw_delay_beats(int division);
 int daw_delay_division(double beats);
-/* the Delay's repeats (its panel's picture): an impulse on both sides
- * through its own lines at rate and bpm, the wet alone (no duck); n points
- * over span_ms, each side's loudest |sample| in each. 0: no room for it */
-int daw_delay_response(const float *params, uint32_t rate, double bpm, int n,
-                       float span_ms, float *left, float *right);
+/* the Delay's repeats (its panel's picture): an impulse on both sides through
+ * its own lines at rate and bpm, the wet alone (no duck); `count` points over
+ * span_ms, each side's loudest |sample| in each. 0: no room for it */
+int daw_delay_response(const float *params, uint32_t rate, double bpm,
+                       int count, float span_ms, float *left, float *right);
 
 enum {
   CHO_MODE,
@@ -103,7 +103,7 @@ typedef struct {
   float level;
   uint32_t blocks;
 } DAW_SAT_READING;
-void daw_saturator_read(const void *st, DAW_SAT_READING *out);
+void daw_saturator_read(const void *state, DAW_SAT_READING *out);
 
 enum { DIS_AMOUNT, DIS_FREQ, DIS_PINCH, DIS_SPREAD, DIS_MIX, DIS_PARAMS };
 

@@ -51,8 +51,9 @@ extern DAW_UI_PALETTE daw_ui_palette;
 /* the roles' names as a theme file has them ("bg", "grid", ...) */
 extern const char *const daw_ui_palette_names[DAW_PAL_ROLES];
 
-/* p the current palette, every device panel's colour set made from it */
-void daw_ui_palette_set(const DAW_UI_PALETTE *p);
+/* `palette` the current palette, every device panel's colour set made from it
+ * */
+void daw_ui_palette_set(const DAW_UI_PALETTE *palette);
 
 /* the role a default colour follows: its own when it is one, else the
  * nearest */
@@ -61,10 +62,10 @@ int daw_ui_pal_role(const unsigned char def[3]);
 void daw_ui_pal(const unsigned char def[3], unsigned char out[3]);
 /* ... into one of a ring of buffers (good for a few at a time) */
 const unsigned char *daw_ui_pal_c(const unsigned char def[3]);
-/* role k now */
-const unsigned char *daw_ui_pal_get(int k);
+/* role `idx` now */
+const unsigned char *daw_ui_pal_get(int idx);
 
 /* "#rrggbb" (or "rrggbb") into out: 1, 0 when it isn't one */
-int daw_ui_pal_hex(const char *s, unsigned char out[3]);
+int daw_ui_pal_hex(const char *text, unsigned char out[3]);
 
 #endif

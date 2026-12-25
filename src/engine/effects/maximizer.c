@@ -37,52 +37,55 @@ typedef struct {
   DAW_FX_METER meter; /* the input's peak, the gain: the panel's */
 } MX;
 
-static size_t mx_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t mx_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(MX);
 }
 
-static void mx_init(void *st, const DAW_SETUP *s, const void *data) {
+static void mx_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  MX *v = st;
-  v->rate = s->rate;
-  udsp_maxim_reset(&v->m);
-  udsp_maxim_set(&v->m, &FIT, 0.0f, -0.1f, v->rate);
-  daw_fx_meter_init(&v->meter);
+  MX *maximizer = state;
+
+  maximizer->rate = setup->rate;
+  udsp_maxim_reset(&maximizer->m);
+  udsp_maxim_set(&maximizer->m, &FIT, 0.0f, -0.1f, maximizer->rate);
+  daw_fx_meter_init(&maximizer->meter);
 }
 
-static void mx_set(void *st, uint32_t i, float x) {
-  MX *v = st;
-  v->p[i] = x;
-  udsp_maxim_set(&v->m, &FIT, v->p[MX_GAIN], v->p[MX_CEILING], v->rate);
+static void mx_set(void *state, uint32_t i, float x) {
+  MX *maximizer = state;
+  maximizer->p[i] = x;
+  udsp_maxim_set(&maximizer->m, &FIT, maximizer->p[MX_GAIN],
+                 maximizer->p[MX_CEILING], maximizer->rate);
 }
 
-static void mx_render(void *st, float *io, uint32_t frames) {
-  MX *v = st;
-  daw_fx_meter_peak(&v->meter, io, frames);
-  udsp_maxim_stereo(&v->m, io, frames);
+static void mx_render(void *state, float *io, uint32_t frames) {
+  MX *maximizer = state;
+  daw_fx_meter_peak(&maximizer->meter, io, frames);
+  udsp_maxim_stereo(&maximizer->m, io, frames);
 }
 
 static const DAW_SPLIT SPLIT = {mx_set, NULL, mx_render, NULL};
 
-static void mx_process(void *st, const DAW_PROCESS *p) {
-  MX *v = st;
-  daw_process_split(st, p, &SPLIT);
-  daw_fx_meter_publish(&v->meter, udsp_gain_from_db(-v->m.reduction));
+static void mx_process(void *state, const DAW_PROCESS *proc) {
+  MX *maximizer = state;
+  daw_process_split(state, proc, &SPLIT);
+  daw_fx_meter_publish(&maximizer->meter,
+                       udsp_gain_from_db(-maximizer->m.reduction));
 }
 
-static void mx_idle(void *st, uint32_t frames) {
-  udsp_maxim_idle(&((MX *)st)->m, frames);
+static void mx_idle(void *state, uint32_t frames) {
+  udsp_maxim_idle(&((MX *)state)->m, frames);
 }
 
-static uint32_t mx_latency(const void *st) {
-  (void)st;
+static uint32_t mx_latency(const void *state) {
+  (void)state;
   return 2 * FIT.lookahead - 1;
 }
 
 /* the delay, then the crossover's low pass ringing out (10 ms) */
-static uint32_t mx_tail(const void *st) {
-  return mx_latency(st) + ((const MX *)st)->rate / 100;
+static uint32_t mx_tail(const void *state) {
+  return mx_latency(state) + ((const MX *)state)->rate / 100;
 }
 
 static const uint32_t HANDLES[] = {MX_CEILING};
@@ -108,13 +111,13 @@ const DAW_DEVICE_TYPE daw_maximizer_type = {
     .n_pictures = N(PICTURES),
 };
 
-void daw_maximizer_read(const void *st, DAW_DYN_READING *out) {
-  daw_fx_meter_read(&((const MX *)st)->meter, &out->level, &out->gain,
+void daw_maximizer_read(const void *state, DAW_DYN_READING *out) {
+  daw_fx_meter_read(&((const MX *)state)->meter, &out->level, &out->gain,
                     &out->blocks);
 }
 
 /* its gain into the ceiling (the soft clip's knee under it left out) */
-float daw_maximizer_curve(const float *p, float in_db) {
-  const float x = in_db + p[MX_GAIN];
-  return x < p[MX_CEILING] ? x : p[MX_CEILING];
+float daw_maximizer_curve(const float *params, float in_db) {
+  const float x = in_db + params[MX_GAIN];
+  return x < params[MX_CEILING] ? x : params[MX_CEILING];
 }

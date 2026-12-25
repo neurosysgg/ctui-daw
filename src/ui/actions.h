@@ -123,11 +123,11 @@ typedef struct {
   int n[DAW_ACTS];
 } DAW_ACTMAP;
 
-/* text into k: 1, or 0 when it isn't a key */
-int daw_key_parse(const char *text, DAW_KEY *k);
+/* text into `out`: 1, or 0 when it isn't a key */
+int daw_key_parse(const char *text, DAW_KEY *out);
 /* k as the help spells it ("ctrl+S", "shift+Space", "F9", "←"); menu: as
  * the menus do ("Ctrl+S", "Shift+Space") */
-void daw_key_text(DAW_KEY k, int menu, char *out, size_t cap);
+void daw_key_text(DAW_KEY key, int menu, char *out, size_t cap);
 /* a key from what a terminal sent: a character (ch, control characters
  * and all) or a DAW_K_* (special), and its modifiers */
 DAW_KEY daw_key_normal(uint32_t ch, int special, unsigned mods);
@@ -137,33 +137,34 @@ int daw_key_same(DAW_KEY a, DAW_KEY b);
 int daw_action_find(const char *name);
 
 /* every action its defaults */
-void daw_actmap_init(DAW_ACTMAP *km);
-/* act's keys from texts (n of them, at most DAW_ACT_KEYS; 0: none): 1, or 0
- * with why in err (a key that isn't one; km untouched) */
-int daw_actmap_set(DAW_ACTMAP *km, int act, const char *const *texts, int n,
-                   char *err, size_t cap);
+void daw_actmap_init(DAW_ACTMAP *actmap);
+/* act's keys from texts (`count` of them, at most DAW_ACT_KEYS; 0: none): 1,
+ * or 0 with why in err (a key that isn't one; `actmap` untouched) */
+int daw_actmap_set(DAW_ACTMAP *actmap, int act, const char *const *texts,
+                   int count, char *err, size_t cap);
 /* act back to its defaults */
-void daw_actmap_reset(DAW_ACTMAP *km, int act);
+void daw_actmap_reset(DAW_ACTMAP *actmap, int act);
 /* act at its defaults */
-int daw_actmap_is_default(const DAW_ACTMAP *km, int act);
-/* the action k is a key of, -1 for none (the first in the table when two
+int daw_actmap_is_default(const DAW_ACTMAP *actmap, int act);
+/* the action `key` is a key of, -1 for none (the first in the table when two
  * share it) */
-int daw_actmap_find(const DAW_ACTMAP *km, DAW_KEY k);
+int daw_actmap_find(const DAW_ACTMAP *actmap, DAW_KEY key);
 /* act's keys as text, two spaces between ("ctrl+Y  ctrl+shift+Z"; "" for
  * none) */
-void daw_actmap_text(const DAW_ACTMAP *km, int act, int menu, char *out,
+void daw_actmap_text(const DAW_ACTMAP *actmap, int act, int menu, char *out,
                      size_t cap);
-/* k onto act (add: beside its keys, the first going when there are
- * DAW_ACT_KEYS; else in their place): -1 when done, or -- k another
- * action's and take 0 -- that action, nothing changed (take: it loses k) */
-int daw_actmap_bind(DAW_ACTMAP *km, int act, DAW_KEY k, int add, int take);
+/* `key` onto act (add: beside its keys, the first going when there are
+ * DAW_ACT_KEYS; else in their place): -1 when done, or -- key another
+ * action's and take 0 -- that action, nothing changed (take: it loses `key`) */
+int daw_actmap_bind(DAW_ACTMAP *actmap, int act, DAW_KEY key, int add,
+                    int take);
 /* config.json's "keys" (NULL: none) over km: {"save": ["ctrl+s"], "play":
  * "space", "metronome": []}; 1, or 0 with the first fault in err (an unknown
  * command, a key that isn't one: that one skipped, the rest read) */
 typedef struct CTUI_JSON CTUI_JSON;
-int daw_actmap_load(DAW_ACTMAP *km, const CTUI_JSON *keys, char *err,
+int daw_actmap_load(DAW_ACTMAP *actmap, const CTUI_JSON *keys, char *err,
                     size_t cap);
-/* k taken by act alone: every other action that has it loses it */
-void daw_actmap_take(DAW_ACTMAP *km, int act, DAW_KEY k);
+/* `key` taken by act alone: every other action that has it loses it */
+void daw_actmap_take(DAW_ACTMAP *actmap, int act, DAW_KEY key);
 
 #endif

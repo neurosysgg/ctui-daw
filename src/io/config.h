@@ -32,32 +32,33 @@ typedef struct {
   int n_held;
 } DAW_CONFIG;
 
-/* path read into c: 1 (a missing file is an empty config), 0 when it
- * doesn't parse (why in c->error; its keys read as missing) */
-int daw_config_load(DAW_CONFIG *c, const char *path);
-void daw_config_free(DAW_CONFIG *c);
+/* path read into `config`: 1 (a missing file is an empty config), 0 when it
+ * doesn't parse (why in config->error; its keys read as missing) */
+int daw_config_load(DAW_CONFIG *config, const char *path);
+void daw_config_free(DAW_CONFIG *config);
 
 /* key's value, NULL when it isn't set */
-const CTUI_JSON *daw_config_get(const DAW_CONFIG *c, const char *key);
+const CTUI_JSON *daw_config_get(const DAW_CONFIG *config, const char *key);
 /* key set at all (not a default) */
-int daw_config_has(const DAW_CONFIG *c, const char *key);
-double daw_config_number(const DAW_CONFIG *c, const char *key, double fallback);
-int daw_config_bool(const DAW_CONFIG *c, const char *key, int fallback);
-const char *daw_config_str(const DAW_CONFIG *c, const char *key,
+int daw_config_has(const DAW_CONFIG *config, const char *key);
+double daw_config_number(const DAW_CONFIG *config, const char *key,
+                         double fallback);
+int daw_config_bool(const DAW_CONFIG *config, const char *key, int fallback);
+const char *daw_config_str(const DAW_CONFIG *config, const char *key,
                            const char *fallback);
 
-/* key set to v (NULL: removed, the default again; "a.b": a's member b, a
+/* key set to `value` (NULL: removed, the default again; "a.b": a's member b, a
  * made when missing) and the file written
  * (made, its folder too, when there was none): 1, or 0 with why in err
  * -- the change then held for the session */
-int daw_config_set(DAW_CONFIG *c, const char *key, const CTUI_JSON *v,
+int daw_config_set(DAW_CONFIG *config, const char *key, const CTUI_JSON *value,
                    char *err, size_t cap);
-int daw_config_set_number(DAW_CONFIG *c, const char *key, double n, char *err,
-                          size_t cap);
-int daw_config_set_bool(DAW_CONFIG *c, const char *key, int b, char *err,
+int daw_config_set_number(DAW_CONFIG *config, const char *key, double n,
+                          char *err, size_t cap);
+int daw_config_set_bool(DAW_CONFIG *config, const char *key, int b, char *err,
                         size_t cap);
-int daw_config_set_str(DAW_CONFIG *c, const char *key, const char *s, char *err,
-                       size_t cap);
+int daw_config_set_str(DAW_CONFIG *config, const char *key, const char *text,
+                       char *err, size_t cap);
 
 /* $XDG_CONFIG_HOME/APP/config.json (else ~/.config/...): 1, 0 with no
  * home */

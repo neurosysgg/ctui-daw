@@ -67,9 +67,10 @@ static FILE *g_csv;
 static float g_floor = -80.0f; /* the squash's floor (e5 moves it) */
 
 static void csv(const char *exp, const char *chain, const char *mode,
-                const char *sig, const char *metric, double v) {
+                const char *sig, const char *metric, double value) {
   if (g_csv) {
-    fprintf(g_csv, "%s,%s,%s,%s,%s,%.3f\n", exp, chain, mode, sig, metric, v);
+    fprintf(g_csv, "%s,%s,%s,%s,%s,%.3f\n", exp, chain, mode, sig, metric,
+            value);
   }
 }
 
@@ -108,149 +109,175 @@ static const float SQUASH[][2] = {
     {146, 132},    {147, 10.3f}};
 static const float SAT[][2] = {{1, 18}, {2, 1}, {9, 0}};
 
-static void set_id(const DAW_DEVICE_TYPE *t, void *st, uint32_t id, float v) {
-  for (uint32_t i = 0; i < t->n_params; i++) {
-    if (t->params[i].id == id) {
-      t->set_param(st, i, v);
+static void set_id(const DAW_DEVICE_TYPE *type, void *state, uint32_t id,
+                   float value) {
+  for (uint32_t i = 0; i < type->n_params; i++) {
+    if (type->params[i].id == id) {
+      type->set_param(state, i, value);
       return;
     }
   }
-  fprintf(stderr, "dirt: %s has no parameter %u\n", t->id, id);
+
+  fprintf(stderr, "dirt: %s has no parameter %u\n", type->id, id);
   exit(1);
 }
 
-static void node_make(NODE *nd, char kind, uint32_t rate, float time_pct) {
+static void node_make(NODE *node, char kind, uint32_t rate, float time_pct) {
   const char *id = kind == 'o' ? "daw.multiband" : "daw.saturator";
-  nd->t = daw_device_type(id);
-  if (!nd->t) {
+  node->t = daw_device_type(id);
+
+  if (!node->t) {
     fprintf(stderr, "dirt: no %s\n", id);
     exit(1);
   }
-  DAW_SETUP su = {rate, BLOCK * OS, NULL, nd->t, NULL, NULL};
-  nd->st = calloc(1, nd->t->size(&su));
-  nd->t->init(nd->st, &su, NULL);
-  for (uint32_t i = 0; i < nd->t->n_params; i++) {
-    nd->t->set_param(nd->st, i, nd->t->params[i].def);
+
+  DAW_SETUP setup = {rate, BLOCK * OS, NULL, node->t, NULL, NULL};
+  node->st = calloc(1, node->t->size(&setup));
+  node->t->init(node->st, &setup, NULL);
+
+  for (uint32_t i = 0; i < node->t->n_params; i++) {
+    node->t->set_param(node->st, i, node->t->params[i].def);
   }
+
   if (kind == 'o') {
     for (size_t i = 0; i < sizeof SQUASH / sizeof *SQUASH; i++) {
-      set_id(nd->t, nd->st, (uint32_t)SQUASH[i][0], SQUASH[i][1]);
+      set_id(node->t, node->st, (uint32_t)SQUASH[i][0], SQUASH[i][1]);
     }
-    set_id(nd->t, nd->st, 2, time_pct);
-    set_id(nd->t, nd->st, 8, g_floor);
-  } else {
+
+    set_id(node->t, node->st, 2, time_pct);
+    set_id(node->t, node->st, 8, g_floor);
+  }
+
+  else {
     for (size_t i = 0; i < sizeof SAT / sizeof *SAT; i++) {
-      set_id(nd->t, nd->st, (uint32_t)SAT[i][0], SAT[i][1]);
+      set_id(node->t, node->st, (uint32_t)SAT[i][0], SAT[i][1]);
     }
   }
-  if (nd->t->prepare) {
-    nd->t->prepare(nd->st);
+
+  if (node->t->prepare) {
+    node->t->prepare(node->st);
   }
-  nd->tr = (DAW_TRANSPORT){.rate = rate,
-                           .playing = 1,
-                           .bpm = 120.0,
-                           .beats_per_bar = 4,
-                           .beat_unit = 4};
+
+  node->tr = (DAW_TRANSPORT){.rate = rate,
+                             .playing = 1,
+                             .bpm = 120.0,
+                             .beats_per_bar = 4,
+                             .beat_unit = 4};
 }
 
 static SEG *seg_new(uint32_t factor) {
-  SEG *s = calloc(1, sizeof *s);
-  s->factor = factor;
-  udsp_os_reset(&s->os);
-  return s;
+  SEG *seg = calloc(1, sizeof *seg);
+  seg->factor = factor;
+  udsp_os_reset(&seg->os);
+
+  return seg;
 }
 
-static void chain_make(CHAIN *c, const char *spec, MODE mode, float time_pct,
-                       double eps) {
-  memset(c, 0, sizeof *c);
-  c->eps = eps;
-  c->rng = 0x9e3779b9u;
+static void chain_make(CHAIN *chain, const char *spec, MODE mode,
+                       float time_pct, double eps) {
+  memset(chain, 0, sizeof *chain);
+  chain->eps = eps;
+  chain->rng = 0x9e3779b9u;
   SEG *cur = NULL;
-  for (const char *p = spec; *p; p++) {
-    if (*p != 'o' && *p != 's') {
+
+  for (const char *text = spec; *text; text++) {
+    if (*text != 'o' && *text != 's') {
       fprintf(stderr, "dirt: a chain is o's and s's: %s\n", spec);
       exit(1);
     }
-    uint32_t f = mode == M_ISLAND || (mode == M_NL && *p == 's') ? OS : 1;
+
+    uint32_t factor =
+        mode == M_ISLAND || (mode == M_NL && *text == 's') ? OS : 1;
     /* nl: each s a segment of its own, the o's between them one */
-    if (!cur || cur->factor != f || (mode == M_NL && *p == 's')) {
-      cur = c->seg[c->n++] = seg_new(f);
+    if (!cur || cur->factor != factor || (mode == M_NL && *text == 's')) {
+      cur = chain->seg[chain->n++] = seg_new(factor);
     }
-    node_make(&cur->node[cur->n++], *p, RATE * f, time_pct);
+
+    node_make(&cur->node[cur->n++], *text, RATE * factor, time_pct);
   }
 }
 
-static void chain_free(CHAIN *c) {
-  for (uint32_t i = 0; i < c->n; i++) {
-    for (uint32_t j = 0; j < c->seg[i]->n; j++) {
-      NODE *nd = &c->seg[i]->node[j];
-      if (nd->t->fini) {
-        nd->t->fini(nd->st);
+static void chain_free(CHAIN *chain) {
+  for (uint32_t i = 0; i < chain->n; i++) {
+    for (uint32_t j = 0; j < chain->seg[i]->n; j++) {
+      NODE *node = &chain->seg[i]->node[j];
+      if (node->t->fini) {
+        node->t->fini(node->st);
       }
-      free(nd->st);
+
+      free(node->st);
     }
-    free(c->seg[i]);
+
+    free(chain->seg[i]);
   }
 }
 
-static void node_run(NODE *nd, float *x, uint32_t frames) {
+static void node_run(NODE *node, float *x, uint32_t frames) {
   DAW_BUS in[DAW_MAX_BUSES] = {{x, 2, 1, 0}};
   DAW_BUS out[DAW_MAX_BUSES] = {{x, 2, 1, 0}};
-  uint32_t ni = nd->t->n_inputs ? nd->t->n_inputs : 1;
-  uint32_t no = nd->t->n_outputs ? nd->t->n_outputs : 1;
+  uint32_t n_inputs = node->t->n_inputs ? node->t->n_inputs : 1;
+  uint32_t n_outputs = node->t->n_outputs ? node->t->n_outputs : 1;
+
   for (uint32_t i = 1; i < DAW_MAX_BUSES; i++) {
     in[i] = (DAW_BUS){NULL, 2, 0, 0};
     out[i] = (DAW_BUS){NULL, 2, 0, 0};
   }
-  DAW_PROCESS p = {x,  frames, NULL, 0,    NULL, 0, &nd->tr, in,
-                   ni, out,    no,   NULL, NULL, 0, NULL};
-  nd->t->process(nd->st, &p);
-  nd->tr.frame += frames;
+
+  DAW_PROCESS proc = {x,        frames, NULL,      0,    NULL, 0, &node->tr, in,
+                      n_inputs, out,    n_outputs, NULL, NULL, 0, NULL};
+  node->t->process(node->st, &proc);
+  node->tr.frame += frames;
 }
 
 /* every sample times 1 + eps u */
-static void perturb(CHAIN *c, float *x, uint32_t n) {
-  for (uint32_t i = 0; i < n; i++) {
-    c->rng ^= c->rng << 13;
-    c->rng ^= c->rng >> 17;
-    c->rng ^= c->rng << 5;
-    double u = (double)(int32_t)c->rng / 2147483648.0;
-    x[i] = (float)((double)x[i] * (1.0 + c->eps * u));
+static void perturb(CHAIN *chain, float *x, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++) {
+    chain->rng ^= chain->rng << 13;
+    chain->rng ^= chain->rng >> 17;
+    chain->rng ^= chain->rng << 5;
+    double u = (double)(int32_t)chain->rng / 2147483648.0;
+
+    x[i] = (float)((double)x[i] * (1.0 + chain->eps * u));
   }
 }
 
 static double now(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (double)now.tv_sec + 1e-9 * (double)now.tv_nsec;
 }
 
 /* io (stereo, FRAMES) in place; the seconds it took */
-static double chain_run(CHAIN *c, float *io) {
+static double chain_run(CHAIN *chain, float *io) {
   double t0 = now();
   for (uint32_t at = 0; at < FRAMES; at += BLOCK) {
-    uint32_t k = FRAMES - at < BLOCK ? FRAMES - at : BLOCK;
+    uint32_t part = FRAMES - at < BLOCK ? FRAMES - at : BLOCK;
     float *x = io + 2 * (size_t)at;
-    for (uint32_t i = 0; i < c->n; i++) {
-      SEG *s = c->seg[i];
+
+    for (uint32_t i = 0; i < chain->n; i++) {
+      SEG *seg = chain->seg[i];
       float *y = x;
-      uint32_t m = k;
-      if (s->factor > 1) {
-        udsp_os_up(&s->os, x, s->hi, k, s->factor);
-        y = s->hi;
-        m = k * s->factor;
+      uint32_t count = part;
+
+      if (seg->factor > 1) {
+        udsp_os_up(&seg->os, x, seg->hi, part, seg->factor);
+        y = seg->hi;
+        count = part * seg->factor;
       }
-      for (uint32_t j = 0; j < s->n; j++) {
-        node_run(&s->node[j], y, m);
-        if (c->eps > 0.0) {
-          perturb(c, y, 2 * m);
+
+      for (uint32_t j = 0; j < seg->n; j++) {
+        node_run(&seg->node[j], y, count);
+        if (chain->eps > 0.0) {
+          perturb(chain, y, 2 * count);
         }
       }
-      if (s->factor > 1) {
-        udsp_os_down(&s->os, s->hi, x, k, s->factor);
+
+      if (seg->factor > 1) {
+        udsp_os_down(&seg->os, seg->hi, x, part, seg->factor);
       }
     }
   }
+
   return now() - t0;
 }
 
@@ -261,8 +288,8 @@ static float *signal_new(void) {
   return calloc(2 * (size_t)FRAMES, sizeof(float));
 }
 
-static void put(float *x, uint32_t i, double v) {
-  x[2 * i] = x[2 * i + 1] = (float)v;
+static void put(float *x, uint32_t i, double value) {
+  x[2 * i] = x[2 * i + 1] = (float)value;
 }
 
 static void tones(float *x, double f1, double a1, double f2, double a2) {
@@ -277,43 +304,51 @@ static const char *const OSCS[] = {"naive", "polyblep", "additive"};
 
 /* a saw at amp; *f0 the frequency it is exactly (the phase's increment) */
 static void saw(float *x, double hz, double amp, OSC_KIND kind, double *f0) {
-  UDSP_OSC o;
-  udsp_osc_init(&o, UDSP_OSC_SAW, 1);
-  o.inc = udsp_osc_inc_hz(hz, RATE);
-  *f0 = (double)o.inc * RATE / 4294967296.0;
+  UDSP_OSC osc;
+  udsp_osc_init(&osc, UDSP_OSC_SAW, 1);
+  osc.inc = udsp_osc_inc_hz(hz, RATE);
+  *f0 = (double)osc.inc * RATE / 4294967296.0;
+
   if (kind == OSC_BLEP) {
-    float *m = malloc(FRAMES * sizeof(float));
-    udsp_osc_render(&o, m, FRAMES);
+    float *mono = malloc(FRAMES * sizeof(float));
+    udsp_osc_render(&osc, mono, FRAMES);
+
     for (uint32_t i = 0; i < FRAMES; i++) {
-      put(x, i, amp * m[i]);
+      put(x, i, amp * mono[i]);
     }
-    free(m);
+
+    free(mono);
     return;
   }
+
   for (uint32_t i = 0; i < FRAMES; i++) {
-    double v = 0.0;
+    double value = 0.0;
     if (kind == OSC_NAIVE) {
-      v = (double)o.phase / 2147483648.0 - 1.0;
-      o.phase += o.inc;
-    } else {
+      value = (double)osc.phase / 2147483648.0 - 1.0;
+      osc.phase += osc.inc;
+    }
+
+    else {
       double t = (double)i / RATE;
       for (int h = 1; h * *f0 < RATE / 2.0; h++) {
-        v -= (2.0 / PI) * sin(2 * PI * h * *f0 * t) / h;
+        value -= (2.0 / PI) * sin(2 * PI * h * *f0 * t) / h;
       }
     }
-    put(x, i, amp * v);
+
+    put(x, i, amp * value);
   }
 }
 
 /* --- measuring -------------------------------------------------------------
  */
 
-static void fft(double *re, double *im, uint32_t n) {
-  for (uint32_t i = 1, j = 0; i < n; i++) {
-    uint32_t b = n >> 1;
+static void fft(double *re, double *im, uint32_t count) {
+  for (uint32_t i = 1, j = 0; i < count; i++) {
+    uint32_t b = count >> 1;
     for (; j & b; b >>= 1) {
       j ^= b;
     }
+
     j ^= b;
     if (i < j) {
       double t = re[i];
@@ -324,18 +359,23 @@ static void fft(double *re, double *im, uint32_t n) {
       im[j] = t;
     }
   }
-  for (uint32_t len = 2; len <= n; len <<= 1) {
+
+  for (uint32_t len = 2; len <= count; len <<= 1) {
     for (uint32_t k = 0; k < len / 2; k++) {
       double a = -2 * PI * k / len;
-      double wr = cos(a), wi = sin(a);
-      for (uint32_t i = 0; i < n; i += len) {
-        uint32_t u = i + k, v = i + k + len / 2;
-        double xr = re[v] * wr - im[v] * wi;
-        double xi = re[v] * wi + im[v] * wr;
-        re[v] = re[u] - xr;
-        im[v] = im[u] - xi;
-        re[u] += xr;
-        im[u] += xi;
+      double wr = cos(a);
+      double wi = sin(a);
+
+      for (uint32_t i = 0; i < count; i += len) {
+        uint32_t upper = i + k;
+        uint32_t value = i + k + len / 2;
+        double xr = re[value] * wr - im[value] * wi;
+        double xi = re[value] * wi + im[value] * wr;
+
+        re[value] = re[upper] - xr;
+        im[value] = im[upper] - xi;
+        re[upper] += xr;
+        im[upper] += xi;
       }
     }
   }
@@ -345,25 +385,33 @@ static void fft(double *re, double *im, uint32_t n) {
 static double *spectrum(const float *x) {
   double *re = calloc(NFFT, sizeof(double));
   double *im = calloc(NFFT, sizeof(double));
+
   for (uint32_t i = 0; i < NFFT; i++) {
     static const double BH7[] = {
         0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
         0.01081174209837, 0.00077658482522, 0.00001388721735};
-    double t = 2 * PI * i / NFFT, w = 0.0;
+    double t = 2 * PI * i / NFFT;
+    double w = 0.0;
+
     for (int j = 0; j < 7; j++) {
       w += (j % 2 ? -1.0 : 1.0) * BH7[j] * cos(j * t);
     }
+
     re[i] = w * x[2 * ((size_t)WARM + i)];
   }
+
   fft(re, im, NFFT);
   for (uint32_t k = 0; k <= NFFT / 2; k++) {
     re[k] = re[k] * re[k] + im[k] * im[k];
   }
+
   free(im);
   return re;
 }
 
-static double db(double p) { return p > 1e-300 ? 10.0 * log10(p) : -3000.0; }
+static double db(double power) {
+  return power > 1e-300 ? 10.0 * log10(power) : -3000.0;
+}
 
 static int64_t bin_of(double hz) {
   return (int64_t)floor(hz * NFFT / RATE + 0.5);
@@ -372,30 +420,34 @@ static int64_t bin_of(double hz) {
 #define SPLIT_LOW 88.0
 #define SPLIT_HIGH 2500.0
 
-static int band_of(uint32_t k) {
-  double hz = (double)k * RATE / NFFT;
+static int band_of(uint32_t idx) {
+  double hz = (double)idx * RATE / NFFT;
   return hz < SPLIT_LOW ? 0 : hz < SPLIT_HIGH ? 1 : 2;
 }
 
-static double line(const double *p, double hz) {
+static double line(const double *params, double hz) {
   double e = 0.0;
   int64_t c = bin_of(hz);
+
   for (int64_t k = c - W; k <= c + W; k++) {
     if (k >= 1 && k <= NFFT / 2) {
-      e += p[k];
+      e += params[k];
     }
   }
+
   return e;
 }
 
 /* the energy off f0's harmonics against the whole (dB); band (NULL: not
  * wanted) the same by the squash's bands */
-static double off_bands(const double *p, double f0, double band[3]) {
+static double off_bands(const double *params, double f0, double band[3]) {
   static unsigned char mask[NFFT / 2 + 1];
   memset(mask, 0, sizeof mask);
+
   for (int k = 0; k <= W; k++) {
     mask[k] = 1; /* DC */
   }
+
   for (int h = 1; h * f0 < RATE / 2.0; h++) {
     int64_t c = bin_of(h * f0);
     for (int64_t k = c - W; k <= c + W; k++) {
@@ -404,75 +456,90 @@ static double off_bands(const double *p, double f0, double band[3]) {
       }
     }
   }
-  double all = 0.0, off = 0.0, b[3] = {0};
+
+  double all = 0.0;
+  double off = 0.0;
+  double bands[3] = {0};
+
   for (uint32_t k = 1; k <= NFFT / 2; k++) {
-    all += p[k];
+    all += params[k];
     if (!mask[k]) {
-      off += p[k];
-      b[band_of(k)] += p[k];
+      off += params[k];
+      bands[band_of(k)] += params[k];
     }
   }
+
   for (int i = 0; band && i < 3; i++) {
-    band[i] = db(b[i]) - db(all);
+    band[i] = db(bands[i]) - db(all);
   }
+
   return db(off) - db(all);
 }
 
-static double off_harmonics(const double *p, double f0) {
-  return off_bands(p, f0, NULL);
+static double off_harmonics(const double *params, double f0) {
+  return off_bands(params, f0, NULL);
 }
 
 #define F_ALIAS 2345.6
 #define F_LOW 110.3
 #define F_HIGH 1712.9
 
-static double sidebands(const double *p) {
+static double sidebands(const double *params) {
   double e = 0.0;
   for (int k = 1; k <= 8; k++) {
-    e += line(p, F_HIGH + k * F_LOW) + line(p, F_HIGH - k * F_LOW);
+    e += line(params, F_HIGH + k * F_LOW) + line(params, F_HIGH - k * F_LOW);
   }
-  return db(e) - db(line(p, F_HIGH));
+
+  return db(e) - db(line(params, F_HIGH));
 }
 
 static double rms_db(const float *x) {
   double e = 0.0;
   for (uint32_t i = 0; i < NFFT; i++) {
-    double v = x[2 * ((size_t)WARM + i)];
-    e += v * v;
+    double value = x[2 * ((size_t)WARM + i)];
+    e += value * value;
   }
+
   return db(e / NFFT);
 }
 
-static double residual_db(const float *a, const float *b) {
+static double residual_db(const float *a, const float *band) {
   double e = 0.0;
   for (uint32_t i = 0; i < NFFT; i++) {
-    double v = (double)a[2 * ((size_t)WARM + i)] - b[2 * ((size_t)WARM + i)];
-    e += v * v;
+    double value =
+        (double)a[2 * ((size_t)WARM + i)] - band[2 * ((size_t)WARM + i)];
+    e += value * value;
   }
+
   return db(e / NFFT);
 }
 
 /* the energy in the squash's bands against the whole (dB) */
-static void bands(const double *p, double band[3]) {
-  double all = 0.0, b[3] = {0};
+static void bands(const double *params, double band[3]) {
+  double all = 0.0;
+  double bands[3] = {0};
+
   for (uint32_t k = 1; k <= NFFT / 2; k++) {
-    all += p[k];
-    b[band_of(k)] += p[k];
+    all += params[k];
+    bands[band_of(k)] += params[k];
   }
+
   for (int i = 0; i < 3; i++) {
-    band[i] = db(b[i]) - db(all);
+    band[i] = db(bands[i]) - db(all);
   }
 }
 
-/* a - b into d, then the residual's level (dBFS rms) in the bands */
-static void residual_bands(const float *a, const float *b, float *d, double res,
-                           double band[3]) {
+/* a - b into `data`, then the residual's level (dBFS rms) in the bands */
+static void residual_bands(const float *a, const float *b, float *data,
+                           double res, double band[3]) {
   for (size_t i = 0; i < 2 * (size_t)FRAMES; i++) {
-    d[i] = a[i] - b[i];
+    data[i] = a[i] - b[i];
   }
-  double *p = spectrum(d);
-  bands(p, band);
-  free(p);
+
+  double *params = spectrum(data);
+  bands(params, band);
+  free(params);
+
   for (int i = 0; i < 3; i++) {
     band[i] += res;
   }
@@ -481,16 +548,17 @@ static void residual_bands(const float *a, const float *b, float *d, double res,
 /* a chain over a signal: out (FRAMES stereo, the caller's), the seconds */
 static double render(const char *spec, MODE mode, float time_pct, double eps,
                      const float *in, float *out) {
-  CHAIN c;
-  chain_make(&c, spec, mode, time_pct, eps);
+  CHAIN chain;
+  chain_make(&chain, spec, mode, time_pct, eps);
   memcpy(out, in, 2 * (size_t)FRAMES * sizeof(float));
-  double s = chain_run(&c, out);
-  chain_free(&c);
+  double s = chain_run(&chain, out);
+
+  chain_free(&chain);
   return s;
 }
 
-static void spec_name(char *buf, size_t n, const char *spec) {
-  snprintf(buf, n, "%s", *spec ? spec : "-");
+static void spec_name(char *buf, size_t len, const char *spec) {
+  snprintf(buf, len, "%s", *spec ? spec : "-");
 }
 
 /* --- the experiments --------------------------------------------------------
@@ -500,6 +568,7 @@ static void e1(void) {
   static const char *const CHAINS[] = {"o", "oooo", "oooooooo", "sosososo"};
   static const double LEVELS[] = {-18, -50, -70};
   const double eps = ldexp(1.0, -20);
+
   printf("\ne1  precision: every stage's output x (1 + eps u), eps 2^-20 "
          "(16 ULP)\n");
   printf("    two tones %.1f + %.1f Hz, each at the level; out: the clean "
@@ -514,25 +583,32 @@ static void e1(void) {
          "out dB", "res dB", "gain dB", "2eps", "res <88", "res mid",
          "res >2k5");
   const double eps_db = 20.0 * log10(eps / sqrt(3.0));
-  float *in = signal_new(), *a = signal_new(), *b = signal_new(),
-        *d = signal_new();
+  float *in = signal_new();
+  float *a = signal_new();
+  float *band = signal_new();
+  float *data = signal_new();
+
   for (size_t ci = 0; ci < sizeof CHAINS / sizeof *CHAINS; ci++) {
     for (size_t li = 0; li < sizeof LEVELS / sizeof *LEVELS; li++) {
       double amp = pow(10.0, LEVELS[li] / 20.0);
       tones(in, F_LOW, amp, F_HIGH, amp);
       render(CHAINS[ci], M_BASE, 100, 0.0, in, a);
-      render(CHAINS[ci], M_BASE, 100, eps, in, b);
-      render(CHAINS[ci], M_BASE, 100, 2 * eps, in, d);
-      double out = rms_db(a), res = residual_db(a, b);
-      double res2 = residual_db(a, d);
-      double gain = res - out - eps_db, rb[3];
+      render(CHAINS[ci], M_BASE, 100, eps, in, band);
+      render(CHAINS[ci], M_BASE, 100, 2 * eps, in, data);
+      double out = rms_db(a);
+      double res = residual_db(a, band);
+      double res2 = residual_db(a, data);
+      double gain = res - out - eps_db;
+      double rb[3];
       float *r = signal_new();
-      residual_bands(a, b, r, res, rb);
+
+      residual_bands(a, band, r, res, rb);
       free(r);
       printf("    %-10s %6.0f %9.1f %9.1f %8.1f %6.1f %8.1f %8.1f %8.1f\n",
              CHAINS[ci], LEVELS[li], out, res, gain, res2 - res, rb[0], rb[1],
              rb[2]);
       char sig[32];
+
       snprintf(sig, sizeof sig, "tones%.0f", LEVELS[li]);
       csv("e1", CHAINS[ci], "base", sig, "out_db", out);
       csv("e1", CHAINS[ci], "base", sig, "res_db", res);
@@ -540,10 +616,11 @@ static void e1(void) {
       csv("e1", CHAINS[ci], "base", sig, "lin_db", res2 - res);
     }
   }
+
   free(in);
   free(a);
-  free(b);
-  free(d);
+  free(band);
+  free(data);
 }
 
 static void e2(void) {
@@ -556,33 +633,41 @@ static void e2(void) {
          F_ALIAS, F_LOW, F_HIGH);
   printf("    %-10s %-7s %9s %8s %8s %8s %9s %8s\n", "chain", "mode", "alias",
          "<88", "mid", ">2k5", "sb", "cost %");
-  float *sine = signal_new(), *two = signal_new(), *out = signal_new();
+  float *sine = signal_new();
+  float *two = signal_new();
+  float *out = signal_new();
+
   tones(sine, F_ALIAS, pow(10.0, -12 / 20.0), 0.0, 0.0);
   tones(two, F_LOW, pow(10.0, -18 / 20.0), F_HIGH, pow(10.0, -18 / 20.0));
+
   for (size_t ci = 0; ci < sizeof CHAINS / sizeof *CHAINS; ci++) {
-    for (int m = M_BASE; m <= M_ISLAND; m++) {
-      if (!*CHAINS[ci] && m != M_BASE) {
+    for (int count = M_BASE; count <= M_ISLAND; count++) {
+      if (!*CHAINS[ci] && count != M_BASE) {
         continue;
       }
-      double s = render(CHAINS[ci], (MODE)m, 100, 0.0, sine, out);
-      double *p = spectrum(out);
+
+      double s = render(CHAINS[ci], (MODE)count, 100, 0.0, sine, out);
+      double *params = spectrum(out);
       double ab[3];
-      double alias = off_bands(p, F_ALIAS, ab);
-      free(p);
-      s += render(CHAINS[ci], (MODE)m, 100, 0.0, two, out);
-      p = spectrum(out);
-      double sb = sidebands(p);
-      free(p);
+      double alias = off_bands(params, F_ALIAS, ab);
+
+      free(params);
+      s += render(CHAINS[ci], (MODE)count, 100, 0.0, two, out);
+      params = spectrum(out);
+      double sb = sidebands(params);
+      free(params);
       double cost = 100.0 * s / (2.0 * FRAMES / RATE);
       char name[32];
+
       spec_name(name, sizeof name, CHAINS[ci]);
       printf("    %-10s %-7s %9.1f %8.1f %8.1f %8.1f %9.1f %8.2f\n", name,
-             MODES[m], alias, ab[0], ab[1], ab[2], sb, cost);
-      csv("e2", name, MODES[m], "sine", "alias_db", alias);
-      csv("e2", name, MODES[m], "tones", "sb_db", sb);
-      csv("e2", name, MODES[m], "both", "cost_pct", cost);
+             MODES[count], alias, ab[0], ab[1], ab[2], sb, cost);
+      csv("e2", name, MODES[count], "sine", "alias_db", alias);
+      csv("e2", name, MODES[count], "tones", "sb_db", sb);
+      csv("e2", name, MODES[count], "both", "cost_pct", cost);
     }
   }
+
   free(sine);
   free(two);
   free(out);
@@ -595,31 +680,39 @@ static void e3(void) {
          "    sb and alias, dB, at the rate and at 4x\n\n");
   printf("    %6s %10s %10s %10s %10s\n", "time %", "sb base", "sb 4x",
          "alias base", "alias 4x");
-  float *sine = signal_new(), *two = signal_new(), *out = signal_new();
+  float *sine = signal_new();
+  float *two = signal_new();
+  float *out = signal_new();
+
   tones(sine, F_ALIAS, pow(10.0, -12 / 20.0), 0.0, 0.0);
   tones(two, F_LOW, pow(10.0, -18 / 20.0), F_HIGH, pow(10.0, -18 / 20.0));
+
   for (size_t ti = 0; ti < sizeof TIMES / sizeof *TIMES; ti++) {
-    double v[4];
-    for (int m = 0; m < 2; m++) {
-      MODE mode = m ? M_ISLAND : M_BASE;
+    double values[4];
+    for (int count = 0; count < 2; count++) {
+      MODE mode = count ? M_ISLAND : M_BASE;
       render("o", mode, TIMES[ti], 0.0, two, out);
-      double *p = spectrum(out);
-      v[m] = sidebands(p);
-      free(p);
+      double *params = spectrum(out);
+
+      values[count] = sidebands(params);
+      free(params);
       render("o", mode, TIMES[ti], 0.0, sine, out);
-      p = spectrum(out);
-      v[2 + m] = off_harmonics(p, F_ALIAS);
-      free(p);
+      params = spectrum(out);
+      values[2 + count] = off_harmonics(params, F_ALIAS);
+      free(params);
     }
-    printf("    %6.0f %10.1f %10.1f %10.1f %10.1f\n", TIMES[ti], v[0], v[1],
-           v[2], v[3]);
+
+    printf("    %6.0f %10.1f %10.1f %10.1f %10.1f\n", TIMES[ti], values[0],
+           values[1], values[2], values[3]);
     char sig[32];
+
     snprintf(sig, sizeof sig, "time%.0f", TIMES[ti]);
-    csv("e3", "o", "base", sig, "sb_db", v[0]);
-    csv("e3", "o", "island", sig, "sb_db", v[1]);
-    csv("e3", "o", "base", sig, "alias_db", v[2]);
-    csv("e3", "o", "island", sig, "alias_db", v[3]);
+    csv("e3", "o", "base", sig, "sb_db", values[0]);
+    csv("e3", "o", "island", sig, "sb_db", values[1]);
+    csv("e3", "o", "base", sig, "alias_db", values[2]);
+    csv("e3", "o", "island", sig, "alias_db", values[3]);
   }
+
   free(sine);
   free(two);
   free(out);
@@ -635,47 +728,60 @@ static void e4(void) {
   static const char *const NOTE_NAMES[] = {"C6", "C7"};
   static const DEPTH DEPTHS[] = {{0, M_BASE}, {1, M_BASE}, {2, M_BASE},
                                  {4, M_BASE}, {8, M_BASE}, {8, M_ISLAND}};
-  const size_t nd = sizeof DEPTHS / sizeof *DEPTHS;
+  const size_t device_count = sizeof DEPTHS / sizeof *DEPTHS;
+
   printf("\ne4  a saw (-6 dBFS) through 0-8 squashes (8i: at 4x), then (+s) "
          "a saturator\n    too: inh, dB\n\n");
   printf("    %-4s %-9s", "note", "osc");
+
   for (int sat = 0; sat < 2; sat++) {
-    for (size_t di = 0; di < nd; di++) {
+    for (size_t di = 0; di < device_count; di++) {
       char h[16];
       snprintf(h, sizeof h, "%d%s%s", DEPTHS[di].depth,
                DEPTHS[di].mode == M_ISLAND ? "i" : "", sat ? "+s" : "");
       printf(" %6s", h);
     }
   }
+
   printf("\n");
-  float *in = signal_new(), *out = signal_new();
-  for (size_t ni = 0; ni < 2; ni++) {
+  float *in = signal_new();
+  float *out = signal_new();
+
+  for (size_t in_count = 0; in_count < 2; in_count++) {
     for (int k = OSC_NAIVE; k <= OSC_ADDITIVE; k++) {
       double f0;
-      saw(in, NOTES[ni], 0.5, (OSC_KIND)k, &f0);
-      printf("    %-4s %-9s", NOTE_NAMES[ni], OSCS[k]);
+      saw(in, NOTES[in_count], 0.5, (OSC_KIND)k, &f0);
+      printf("    %-4s %-9s", NOTE_NAMES[in_count], OSCS[k]);
+
       for (int sat = 0; sat < 2; sat++) {
-        for (size_t di = 0; di < nd; di++) {
+        for (size_t di = 0; di < device_count; di++) {
           char spec[MAXN + 1] = "";
-          int d = DEPTHS[di].depth;
-          memset(spec, 'o', (size_t)d);
+          int depth = DEPTHS[di].depth;
+
+          memset(spec, 'o', (size_t)depth);
           if (sat) {
-            spec[d] = 's';
+            spec[depth] = 's';
           }
+
           render(spec, DEPTHS[di].mode, 100, 0.0, in, out);
-          double *p = spectrum(out);
-          double inh = off_harmonics(p, f0);
-          free(p);
+          double *params = spectrum(out);
+          double inh = off_harmonics(params, f0);
+
+          free(params);
           printf(" %6.1f", inh);
-          char sig[32], name[32];
-          snprintf(sig, sizeof sig, "%s-%s", NOTE_NAMES[ni], OSCS[k]);
+          char sig[32];
+          char name[32];
+
+          snprintf(sig, sizeof sig, "%s-%s", NOTE_NAMES[in_count], OSCS[k]);
           spec_name(name, sizeof name, spec);
           csv("e4", name, MODES[DEPTHS[di].mode], sig, "inh_db", inh);
         }
       }
+
       printf("\n");
     }
   }
+
   free(in);
   free(out);
 }
@@ -691,56 +797,72 @@ static void e5(void) {
   const double eps = ldexp(1.0, -20);
   const double eps_db = 20.0 * log10(eps / sqrt(3.0));
   const double amp = pow(10.0, -18 / 20.0);
-  float *two = signal_new(), *sine = signal_new(), *blep = signal_new(),
-        *add = signal_new(), *a = signal_new(), *b = signal_new();
+  float *two = signal_new();
+  float *sine = signal_new();
+  float *blep = signal_new();
+  float *add = signal_new();
+  float *a = signal_new();
+  float *band = signal_new();
+
   tones(two, F_LOW, amp, F_HIGH, amp);
   tones(sine, F_ALIAS, pow(10.0, -12 / 20.0), 0.0, 0.0);
   double f0;
   saw(blep, 1046.502, 0.5, OSC_BLEP, &f0);
   saw(add, 1046.502, 0.5, OSC_ADDITIVE, &f0);
+
   for (size_t fi = 0; fi < sizeof FLOORS / sizeof *FLOORS; fi++) {
     g_floor = FLOORS[fi];
-    double v[5];
+    double values[5];
+
     render("oooooooo", M_BASE, 100, 0.0, two, a);
-    render("oooooooo", M_BASE, 100, eps, two, b);
-    v[0] = residual_db(a, b) - rms_db(a) - eps_db;
-    for (int m = 0; m < 2; m++) {
-      render("sosososo", m ? M_ISLAND : M_BASE, 100, 0.0, sine, a);
-      double *p = spectrum(a);
-      v[1 + m] = off_harmonics(p, F_ALIAS);
-      free(p);
+    render("oooooooo", M_BASE, 100, eps, two, band);
+    values[0] = residual_db(a, band) - rms_db(a) - eps_db;
+
+    for (int count = 0; count < 2; count++) {
+      render("sosososo", count ? M_ISLAND : M_BASE, 100, 0.0, sine, a);
+      double *params = spectrum(a);
+
+      values[1 + count] = off_harmonics(params, F_ALIAS);
+      free(params);
     }
+
     const float *saws[] = {blep, add};
     for (int k = 0; k < 2; k++) {
       render("oooooooo", M_BASE, 100, 0.0, saws[k], a);
-      double *p = spectrum(a);
-      v[3 + k] = off_harmonics(p, f0);
-      free(p);
+      double *params = spectrum(a);
+
+      values[3 + k] = off_harmonics(params, f0);
+      free(params);
     }
-    printf("    %6.0f %8.1f %10.1f %10.1f %10.1f %10.1f\n", FLOORS[fi], v[0],
-           v[1], v[2], v[3], v[4]);
+
+    printf("    %6.0f %8.1f %10.1f %10.1f %10.1f %10.1f\n", FLOORS[fi],
+           values[0], values[1], values[2], values[3], values[4]);
     char sig[32];
+
     snprintf(sig, sizeof sig, "floor%.0f", FLOORS[fi]);
-    csv("e5", "oooooooo", "base", sig, "gain_db", v[0]);
-    csv("e5", "sosososo", "base", sig, "alias_db", v[1]);
-    csv("e5", "sosososo", "island", sig, "alias_db", v[2]);
-    csv("e5", "oooooooo", "base", sig, "inh_blep_db", v[3]);
-    csv("e5", "oooooooo", "base", sig, "inh_add_db", v[4]);
+    csv("e5", "oooooooo", "base", sig, "gain_db", values[0]);
+    csv("e5", "sosososo", "base", sig, "alias_db", values[1]);
+    csv("e5", "sosososo", "island", sig, "alias_db", values[2]);
+    csv("e5", "oooooooo", "base", sig, "inh_blep_db", values[3]);
+    csv("e5", "oooooooo", "base", sig, "inh_add_db", values[4]);
   }
+
   g_floor = -80.0f;
   free(two);
   free(sine);
   free(blep);
   free(add);
   free(a);
-  free(b);
+  free(band);
 }
 
 int main(int argc, char **argv) {
 #if defined(__SSE__)
   _mm_setcsr(_mm_getcsr() | 0x8040); /* FTZ, DAZ: as the engine's threads */
 #endif
-  int want[5] = {0}, any = 0;
+  int want[5] = {0};
+  int any = 0;
+
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--csv") && i + 1 < argc) {
       g_csv = fopen(argv[++i], "w");
@@ -748,15 +870,21 @@ int main(int argc, char **argv) {
         perror(argv[i]);
         return 1;
       }
+
       fprintf(g_csv, "exp,chain,mode,signal,metric,value\n");
-    } else if (argv[i][0] == 'e' && argv[i][1] >= '1' && argv[i][1] <= '5' &&
-               !argv[i][2]) {
+    }
+
+    else if (argv[i][0] == 'e' && argv[i][1] >= '1' && argv[i][1] <= '5' &&
+             !argv[i][2]) {
       want[argv[i][1] - '1'] = any = 1;
-    } else {
+    }
+
+    else {
       fprintf(stderr, "usage: dirt [e1|e2|e3|e4|e5]... [--csv FILE]\n");
       return 2;
     }
   }
+
   void (*const RUN[5])(void) = {e1, e2, e3, e4, e5};
   for (int i = 0; i < 5; i++) {
     if (!any || want[i]) {
@@ -764,8 +892,10 @@ int main(int argc, char **argv) {
       fflush(stdout);
     }
   }
+
   if (g_csv) {
     fclose(g_csv);
   }
+
   return 0;
 }

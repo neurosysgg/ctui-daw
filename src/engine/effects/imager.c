@@ -82,11 +82,12 @@ typedef struct {
   float mem[];
 } IM;
 
-static uint32_t pow2(uint32_t n) {
+static uint32_t pow2(uint32_t count) {
   uint32_t p = 1;
-  while (p < n) {
+  while (p < count) {
     p <<= 1;
   }
+
   return p;
 }
 
@@ -97,29 +98,32 @@ static uint32_t line_floats(uint32_t rate) {
 /* the geometry from the rate and what's built: the halves, the latency,
  * the partitions (the kernels' first block dropped: their output comes a
  * block early, the convolution's block late) */
-static void geometry(uint32_t rate, int rec, uint32_t *c, uint32_t *e,
-                     uint32_t *d, size_t *parts) {
-  *c = (uint32_t)(rate * IM_CENTRE_MS / 1000.0 + 0.5);
-  *c = *c < IM_BLOCK ? IM_BLOCK : *c;
-  *e = (uint32_t)(rate * IM_RECOVER_MS / 1000.0 + 0.5);
-  *d = *c + (rec ? *e : 0);
-  *parts = udsp_conv_parts(2 * (size_t)*d + 1 - IM_BLOCK, IM_BLOCK);
+static void geometry(uint32_t rate, int rec, uint32_t *cur, uint32_t *end,
+                     uint32_t *data, size_t *parts) {
+  *cur = (uint32_t)(rate * IM_CENTRE_MS / 1000.0 + 0.5);
+  *cur = *cur < IM_BLOCK ? IM_BLOCK : *cur;
+  *end = (uint32_t)(rate * IM_RECOVER_MS / 1000.0 + 0.5);
+  *data = *cur + (rec ? *end : 0);
+  *parts = udsp_conv_parts(2 * (size_t)*data + 1 - IM_BLOCK, IM_BLOCK);
 }
 
 /* the floats past the struct, and (with im) where each part goes */
 static size_t layout(IM *im, uint32_t rate, int rec) {
-  uint32_t c, e, d;
+  uint32_t c;
+  uint32_t edge;
+  uint32_t d;
   size_t parts;
-  geometry(rate, rec, &c, &e, &d, &parts);
+  geometry(rate, rec, &c, &edge, &d, &parts);
+
   const uint32_t hist = pow2(d + IM_BLOCK);
   const size_t spec = UDSP_CONV_SPECTRUM(IM_BLOCK);
   size_t used = 0;
-#define TAKE(ptr, n)                                                           \
+#define TAKE(ptr, count)                                                       \
   do {                                                                         \
     if (im) {                                                                  \
       (ptr) = im->mem + used;                                                  \
     }                                                                          \
-    used += (n);                                                               \
+    used += (count);                                                           \
   } while (0)
   TAKE(im->hs, hist);
   TAKE(im->hm, hist);
@@ -131,106 +135,129 @@ static size_t layout(IM *im, uint32_t rate, int rec) {
   TAKE(im->frames, 2 * 2 * IM_BLOCK);
   TAKE(im->acc, spec);
   TAKE(im->scratch, 2 * IM_BLOCK);
+
   for (int k = 0; k < IM_BANDS - 1; k++) {
     TAKE(im->os[k], IM_BLOCK);
     TAKE(im->om[k], IM_BLOCK);
   }
+
   for (int k = 0; k < IM_BANDS; k++) {
     TAKE(im->oh[k], IM_BLOCK);
   }
+
   TAKE(im->gtable, UDSP_FFT_TABLE_FLOATS(IM_GRID));
   TAKE(im->gscratch, 2 * IM_GRID + 2);
   TAKE(im->lp, 2 * c + 1);
-  TAKE(im->hil, 2 * e + 1);
+  TAKE(im->hil, 2 * edge + 1);
   TAKE(im->kern, 2 * d + 1);
 #undef TAKE
   if (im) {
     im->c = c;
-    im->e = e;
+    im->e = edge;
     im->d = d;
     im->parts = parts;
     im->hmask = hist - 1;
   }
+
   return used;
 }
 
 /* recover as the instance is made with it (its parameters, or the most
  * memory without them) */
-static int built_rec(const DAW_SETUP *s) {
-  return !s->params || s->params[IM_RECOVER] >= 0.5f;
+static int built_rec(const DAW_SETUP *setup) {
+  return !setup->params || setup->params[IM_RECOVER] >= 0.5f;
 }
 
-static size_t im_size(const DAW_SETUP *s) {
-  return sizeof(IM) + layout(NULL, s->rate, built_rec(s)) * sizeof(float);
+static size_t im_size(const DAW_SETUP *setup) {
+  return sizeof(IM) +
+         layout(NULL, setup->rate, built_rec(setup)) * sizeof(float);
 }
 
-static void im_init(void *st, const DAW_SETUP *s, const void *data) {
+static void im_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  IM *im = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  im->rate = s->rate;
-  im->rec = s->params && s->params[IM_RECOVER] >= 0.5f;
-  im->nb = s->params ? (int)s->params[IM_N_BANDS] : IM_BANDS;
-  layout(im, s->rate, built_rec(s));
+  IM *im = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  im->rate = setup->rate;
+  im->rec = setup->params && setup->params[IM_RECOVER] >= 0.5f;
+  im->nb = setup->params ? (int)setup->params[IM_N_BANDS] : IM_BANDS;
+  layout(im, setup->rate, built_rec(setup));
   /* the geometry the instance runs: recover's only if it's on */
-  geometry(s->rate, im->rec, &im->c, &im->e, &im->d, &im->parts);
+  geometry(setup->rate, im->rec, &im->c, &im->e, &im->d, &im->parts);
   udsp_fft_table(im->table, 2 * IM_BLOCK);
-  udsp_line_init(&im->line, im->lbuf, line_floats(s->rate));
+  udsp_line_init(&im->line, im->lbuf, line_floats(setup->rate));
+
   for (int k = 0; k < 2; k++) {
     udsp_conv_in_init(&im->in[k], IM_BLOCK, im->parts,
                       im->lines +
                           (size_t)k * im->parts * UDSP_CONV_SPECTRUM(IM_BLOCK),
                       im->frames + 2 * k * IM_BLOCK);
   }
+
   for (int k = 0; k < IM_BANDS; k++) {
-    udsp_smooth_init(&im->g[k], 1.0f, f);
+    udsp_smooth_init(&im->g[k], 1.0f, frames);
   }
-  udsp_smooth_init(&im->sd, 0.0f, f);
-  udsp_smooth_init(&im->sv, 0.0f, f);
-  udsp_smooth_init(&im->rg, 1.0f, f);
+
+  udsp_smooth_init(&im->sd, 0.0f, frames);
+  udsp_smooth_init(&im->sv, 0.0f, frames);
+  udsp_smooth_init(&im->rg, 1.0f, frames);
+
   for (uint32_t i = 0; i < IM_PARAMS; i++) {
     im->p[i] = INFO[i].def;
   }
+
   im->stz_ms = INFO[IM_STZ_TIME].def;
   daw_utility_stz_taps(im->stz_ms, im->rate, &im->vd, &im->vv);
 }
 
-static void im_set(void *st, uint32_t i, float x) {
-  IM *im = st;
+static void im_set(void *state, uint32_t i, float x) {
+  IM *im = state;
   im->p[i] = x;
   const int live = im->live;
+
   if (i >= IM_WIDTH && i < IM_WIDTH + IM_BANDS) {
     daw_fx_glide(&im->g[i - IM_WIDTH], 1.0f + x * 0.01f, live);
-  } else if (i == IM_STEREOIZE) {
+  }
+
+  else if (i == IM_STEREOIZE) {
     daw_fx_glide(&im->sd, (int)x == UT_STZ_DELAY ? 1.0f : 0.0f, live);
     daw_fx_glide(&im->sv, (int)x == UT_STZ_DIFFUSE ? 1.0f : 0.0f, live);
-  } else if (i == IM_STZ_TIME && x != im->stz_ms) {
+  }
+
+  else if (i == IM_STZ_TIME && x != im->stz_ms) {
     im->stz_ms = x;
     daw_utility_stz_taps(x, im->rate, &im->vd, &im->vv);
-  } else if (i == IM_RECOVER_GAIN) {
+  }
+
+  else if (i == IM_RECOVER_GAIN) {
     daw_fx_glide(&im->rg, daw_fx_db(x), live);
   }
 }
 
-/* kernel k from the time-domain im->kern (2 d + 1 frames), its first
+/* kernel `idx` from the time-domain im->kern (2 d + 1 frames), its first
  * block dropped */
-static void spectra_of(IM *im, int k) {
+static void spectra_of(IM *im, int idx) {
   const size_t spec = UDSP_CONV_SPECTRUM(IM_BLOCK);
   udsp_conv_ir(im->kern + IM_BLOCK, 2 * (size_t)im->d + 1 - IM_BLOCK, 1,
-               IM_BLOCK, im->spectra + (size_t)k * im->parts * spec, im->table,
-               im->scratch);
+               IM_BLOCK, im->spectra + (size_t)idx * im->parts * spec,
+               im->table, im->scratch);
 }
 
 /* the kernels from the splits: each low pass centred on the latency; with
  * recover, each through the Hilbert FIR and the Hilbert alone, centred
  * there too */
-static void im_prepare(void *st) {
-  IM *im = st;
-  const uint32_t c = im->c, e = im->e, d = im->d, len = 2 * d + 1;
+static void im_prepare(void *state) {
+  IM *im = state;
+  const uint32_t c = im->c;
+  const uint32_t edge = im->e;
+  const uint32_t d = im->d;
+  const uint32_t len = 2 * d + 1;
+
   udsp_fft_table(im->gtable, IM_GRID);
   if (im->rec) {
-    udsp_hilbert_fir(im->hil, 2 * e + 1);
+    udsp_hilbert_fir(im->hil, 2 * edge + 1);
   }
+
   float lo = 20.0f;
   for (int k = 0; k < im->nb - 1; k++) {
     /* each above the one before */
@@ -242,32 +269,35 @@ static void im_prepare(void *st) {
     memset(im->kern, 0, len * sizeof(float));
     memcpy(im->kern + d - c, im->lp, (2 * c + 1) * sizeof(float));
     spectra_of(im, K_LOW + k);
+
     if (im->rec) {
       memset(im->kern, 0, len * sizeof(float));
       for (uint32_t a = 0; a <= 2 * c; a++) {
-        for (uint32_t b = 0; b <= 2 * e; b++) {
+        for (uint32_t b = 0; b <= 2 * edge; b++) {
           im->kern[a + b] += im->lp[a] * im->hil[b];
         }
       }
+
       spectra_of(im, K_HIL + k);
     }
   }
+
   if (im->rec) {
     memset(im->kern, 0, len * sizeof(float));
-    memcpy(im->kern + d - e, im->hil, (2 * e + 1) * sizeof(float));
+    memcpy(im->kern + d - edge, im->hil, (2 * edge + 1) * sizeof(float));
     spectra_of(im, K_HIL_TOP);
   }
 }
 
-static int on(const UDSP_SMOOTH *s) {
-  return !(udsp_smooth_settled(s) && s->value == 0.0f);
+static int on(const UDSP_SMOOTH *smooth) {
+  return !(udsp_smooth_settled(smooth) && smooth->value == 0.0f);
 }
 
-/* in's block through kernel k into out */
-static void filter(IM *im, const UDSP_CONV_IN *in, int k, float *out) {
+/* in's block through kernel `idx` into out */
+static void filter(IM *im, const UDSP_CONV_IN *in, int idx, float *out) {
   const size_t spec = UDSP_CONV_SPECTRUM(IM_BLOCK);
   memset(im->acc, 0, spec * sizeof(float));
-  udsp_conv_mac(in, im->spectra + (size_t)k * im->parts * spec, im->parts,
+  udsp_conv_mac(in, im->spectra + (size_t)idx * im->parts * spec, im->parts,
                 im->acc);
   udsp_conv_out(im->acc, IM_BLOCK, out, 1, im->table, im->scratch);
 }
@@ -275,88 +305,110 @@ static void filter(IM *im, const UDSP_CONV_IN *in, int k, float *out) {
 /* band b of a signal from its low passes' outputs lo (at frame i) and
  * itself delayed (top): the first low pass, each minus the one below,
  * the signal minus the last */
-static float band(float *const *lo, int nb, int b, uint32_t i, float top) {
-  const float hi = b < nb - 1 ? lo[b][i] : top;
+static float band(float *const *lo, int bytes, int b, uint32_t i, float top) {
+  const float hi = b < bytes - 1 ? lo[b][i] : top;
   return b ? hi - lo[b - 1][i] : hi;
 }
 
 /* the block in (im->s, im->m) made into the block heard next */
 static void block(IM *im) {
-  const int nb = im->nb;
+  const int bytes = im->nb;
   udsp_line_write(&im->line, im->m, IM_BLOCK);
-  const int stz = on(&im->sd) || on(&im->sv);
-  if (stz) {
+  const int stereoize = on(&im->sd) || on(&im->sv);
+
+  if (stereoize) {
     udsp_velvet_read(&im->vd, &im->line, im->wd, IM_BLOCK);
     udsp_velvet_read(&im->vv, &im->line, im->wv, IM_BLOCK);
+
     for (uint32_t i = 0; i < IM_BLOCK; i++) {
       im->md[i] = udsp_smooth_next(&im->sd) * im->wd[i] +
                   udsp_smooth_next(&im->sv) * im->wv[i];
     }
-  } else {
+  }
+
+  else {
     memset(im->md, 0, sizeof im->md);
   }
+
   /* back on from off: its line starts afresh */
-  if (stz && !im->md_on) {
+  if (stereoize && !im->md_on) {
     memset(im->in[1].line, 0,
            im->parts * UDSP_CONV_SPECTRUM(IM_BLOCK) * sizeof(float));
     memset(im->in[1].frame, 0, 2 * IM_BLOCK * sizeof(float));
   }
-  im->md_on = stz;
+
+  im->md_on = stereoize;
   for (uint32_t i = 0; i < IM_BLOCK; i++) {
-    const uint32_t h = (im->hpos + i) & im->hmask;
-    im->hs[h] = im->s[i];
-    im->hm[h] = im->m[i];
-    im->hmd[h] = im->md[i];
+    const uint32_t hist_at = (im->hpos + i) & im->hmask;
+    im->hs[hist_at] = im->s[i];
+    im->hm[hist_at] = im->m[i];
+    im->hmd[hist_at] = im->md[i];
   }
+
   udsp_conv_in_push(&im->in[0], im->s, 1, im->table);
-  if (stz) {
+  if (stereoize) {
     udsp_conv_in_push(&im->in[1], im->md, 1, im->table);
   }
-  for (int k = 0; k < nb - 1; k++) {
+
+  for (int k = 0; k < bytes - 1; k++) {
     filter(im, &im->in[0], K_LOW + k, im->os[k]);
-    if (stz) {
+    if (stereoize) {
       filter(im, &im->in[1], K_LOW + k, im->om[k]);
     }
+
     if (im->rec) {
       filter(im, &im->in[0], K_HIL + k, im->oh[k]);
     }
   }
+
   if (im->rec) {
-    filter(im, &im->in[0], K_HIL_TOP, im->oh[nb - 1]);
+    filter(im, &im->in[0], K_HIL_TOP, im->oh[bytes - 1]);
   }
+
   /* the outputs are a block early: heard over the next one, against the
    * inputs a latency back from then */
   for (uint32_t i = 0; i < IM_BLOCK; i++) {
-    const uint32_t h = (im->hpos + i + IM_BLOCK - im->d) & im->hmask;
-    float side = 0.0f, mid = im->hm[h], rec = 0.0f;
-    for (int b = 0; b < nb; b++) {
-      const float g = udsp_smooth_next(&im->g[b]);
-      side += g * band(im->os, nb, b, i, im->hs[h]);
-      if (stz && g > 1.0f) {
-        side += (g - 1.0f) * band(im->om, nb, b, i, im->hmd[h]);
+    const uint32_t hist_at = (im->hpos + i + IM_BLOCK - im->d) & im->hmask;
+    float side = 0.0f;
+    float mid = im->hm[hist_at];
+    float rec = 0.0f;
+
+    for (int b = 0; b < bytes; b++) {
+      const float gain = udsp_smooth_next(&im->g[b]);
+      side += gain * band(im->os, bytes, b, i, im->hs[hist_at]);
+
+      if (stereoize && gain > 1.0f) {
+        side += (gain - 1.0f) * band(im->om, bytes, b, i, im->hmd[hist_at]);
       }
-      if (im->rec && g < 1.0f) {
+
+      if (im->rec && gain < 1.0f) {
         /* the Hilbert's outputs end with the top's (the Hilbert alone) */
-        rec += (1.0f - g) * (im->oh[b][i] - (b ? im->oh[b - 1][i] : 0.0f));
+        rec += (1.0f - gain) * (im->oh[b][i] - (b ? im->oh[b - 1][i] : 0.0f));
       }
     }
+
     if (im->rec) {
       mid += udsp_smooth_next(&im->rg) * rec;
     }
+
     im->out[2 * i] = mid + side;
     im->out[2 * i + 1] = mid - side;
   }
+
   im->hpos = (im->hpos + IM_BLOCK) & im->hmask;
 }
 
-static void im_render(void *st, float *io, uint32_t frames) {
-  IM *im = st;
+static void im_render(void *state, float *io, uint32_t frames) {
+  IM *im = state;
   for (uint32_t i = 0; i < frames; i++) {
-    const float l = io[2 * i], r = io[2 * i + 1];
+    const float l = io[2 * i];
+    const float r = io[2 * i + 1];
+
     im->m[im->pos] = (l + r) * 0.5f;
     im->s[im->pos] = (l - r) * 0.5f;
     io[2 * i] = im->out[2 * im->pos];
     io[2 * i + 1] = im->out[2 * im->pos + 1];
+
     if (++im->pos == IM_BLOCK) {
       block(im);
       im->pos = 0;
@@ -366,23 +418,23 @@ static void im_render(void *st, float *io, uint32_t frames) {
 
 static const DAW_SPLIT SPLIT = {im_set, NULL, im_render, NULL};
 
-static void im_process(void *st, const DAW_PROCESS *p) {
-  ((IM *)st)->live = 1;
-  daw_process_split(st, p, &SPLIT);
+static void im_process(void *state, const DAW_PROCESS *proc) {
+  ((IM *)state)->live = 1;
+  daw_process_split(state, proc, &SPLIT);
 }
 
 /* asleep its input was silent past its tail: what it holds is silence,
  * the block's place moves on */
-static void im_idle(void *st, uint32_t frames) {
-  IM *im = st;
+static void im_idle(void *state, uint32_t frames) {
+  IM *im = state;
   im->pos = (uint32_t)((im->pos + frames) % IM_BLOCK);
 }
 
-static uint32_t im_latency(const void *st) { return ((const IM *)st)->d; }
+static uint32_t im_latency(const void *state) { return ((const IM *)state)->d; }
 
 /* the kernels' length, a block's wait and stereoize's longest time */
-static uint32_t im_tail(const void *st) {
-  const IM *im = st;
+static uint32_t im_tail(const void *state) {
+  const IM *im = state;
   return 2 * im->d + 2 * IM_BLOCK + STZ_MAX_MS * im->rate / 1000;
 }
 

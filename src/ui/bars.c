@@ -10,61 +10,74 @@
 /* the spectrum's scale behind: its foot to 0 dB at the bars' head */
 #define FLOOR_DB (-90.0f)
 
-int daw_ui_bars(const DAW_DEVICE *d, const DAW_PICTURE *pic, DAW_UI_BARS *out) {
-  if (!d || !pic || pic->kind != DAW_PICTURE_BARS ||
-      d->type != &daw_graphiceq_type || !pic->handles ||
-      pic->n_band_groups != 2 || pic->n_handles % 2 ||
-      pic->n_handles / 2 > DAW_UI_BARS_MAX) {
+int daw_ui_bars(const DAW_DEVICE *device, const DAW_PICTURE *picture,
+                DAW_UI_BARS *out) {
+  if (!device || !picture || picture->kind != DAW_PICTURE_BARS ||
+      device->type != &daw_graphiceq_type || !picture->handles ||
+      picture->n_band_groups != 2 || picture->n_handles % 2 ||
+      picture->n_handles / 2 > DAW_UI_BARS_MAX) {
     return 0;
   }
-  out->n = (int)pic->n_handles / 2;
-  out->curve = d->band == 1;
+
+  out->n = (int)picture->n_handles / 2;
+  out->curve = device->band == 1;
   out->range = GEQ_RANGE;
+
   for (int k = 0; k < out->n; k++) {
-    out->param[k] = pic->handles[out->curve * out->n + k];
-    out->other[k] = pic->handles[(1 - out->curve) * out->n + k];
+    out->param[k] = picture->handles[out->curve * out->n + k];
+    out->other[k] = picture->handles[(1 - out->curve) * out->n + k];
   }
+
   return 1;
 }
 
-const char *daw_ui_bars_name(const DAW_DEVICE *d, int c) {
-  const int ms = d->params[GEQ_MODE] >= 0.5f;
+const char *daw_ui_bars_name(const DAW_DEVICE *device, int c) {
+  const int ms = device->params[GEQ_MODE] >= 0.5f;
   return c ? (ms ? "Side" : "Right") : (ms ? "Mid" : "Left");
 }
 
-float daw_ui_bars_hz(int k) { return 1000.0f * exp2f((float)(k - 17) / 3.0f); }
+float daw_ui_bars_hz(int idx) {
+  return 1000.0f * exp2f((float)(idx - 17) / 3.0f);
+}
 
-void daw_ui_bars_geo(int w, int h, int n, DAW_UI_BARS_GEO *g) {
-  g->tabs = h >= 6 ? 0 : -1;
-  g->axis = h >= 5 ? h - 1 : -1;
-  g->plot_row = g->tabs + 1;
-  g->plot_h = (g->axis >= 0 ? g->axis : h) - g->plot_row;
+void daw_ui_bars_geo(int w, int h, int count, DAW_UI_BARS_GEO *bars_geo) {
+  bars_geo->tabs = h >= 6 ? 0 : -1;
+  bars_geo->axis = h >= 5 ? h - 1 : -1;
+  bars_geo->plot_row = bars_geo->tabs + 1;
+  bars_geo->plot_h =
+      (bars_geo->axis >= 0 ? bars_geo->axis : h) - bars_geo->plot_row;
   /* even: 0 dB between two rows (a row spare over the frequencies) */
-  g->plot_h -= g->plot_h > 1 && g->plot_h % 2;
-  g->plot_h = g->plot_h < 1 ? 1 : g->plot_h;
+  bars_geo->plot_h -= bars_geo->plot_h > 1 && bars_geo->plot_h % 2;
+  bars_geo->plot_h = bars_geo->plot_h < 1 ? 1 : bars_geo->plot_h;
   /* (a column clear at its right: the next group's knobs after it) */
-  g->plot_col = w - 1 >= n + DAW_UI_BARS_LABEL_W ? DAW_UI_BARS_LABEL_W : 0;
-  g->plot_w = w - 1 - g->plot_col;
-  g->plot_w = g->plot_w > n ? n : (g->plot_w < 1 ? 1 : g->plot_w);
-  g->tab_col[0] = g->plot_col;
-  g->tab_w[0] = 6; /* "Right " at most, a space after */
-  g->tab_col[1] = g->tab_col[0] + g->tab_w[0];
-  g->tab_w[1] = 6;
+  bars_geo->plot_col =
+      w - 1 >= count + DAW_UI_BARS_LABEL_W ? DAW_UI_BARS_LABEL_W : 0;
+  bars_geo->plot_w = w - 1 - bars_geo->plot_col;
+  bars_geo->plot_w = bars_geo->plot_w > count
+                         ? count
+                         : (bars_geo->plot_w < 1 ? 1 : bars_geo->plot_w);
+  bars_geo->tab_col[0] = bars_geo->plot_col;
+  bars_geo->tab_w[0] = 6; /* "Right " at most, a space after */
+  bars_geo->tab_col[1] = bars_geo->tab_col[0] + bars_geo->tab_w[0];
+  bars_geo->tab_w[1] = 6;
 }
 
-int daw_ui_bars_col(const DAW_UI_BARS_GEO *g, int n, int k) {
-  return g->plot_w >= n ? k : k * g->plot_w / n;
+int daw_ui_bars_col(const DAW_UI_BARS_GEO *bars_geo, int count, int idx) {
+  return bars_geo->plot_w >= count ? idx : idx * bars_geo->plot_w / count;
 }
 
-int daw_ui_bars_tab(const DAW_UI_BARS_GEO *g, int row, int col) {
-  if (g->tabs < 0 || row != g->tabs) {
+int daw_ui_bars_tab(const DAW_UI_BARS_GEO *bars_geo, int row, int col) {
+  if (bars_geo->tabs < 0 || row != bars_geo->tabs) {
     return -1;
   }
+
   for (int c = 0; c < 2; c++) {
-    if (col >= g->tab_col[c] && col < g->tab_col[c] + g->tab_w[c]) {
+    if (col >= bars_geo->tab_col[c] &&
+        col < bars_geo->tab_col[c] + bars_geo->tab_w[c]) {
       return c;
     }
   }
+
   return -1;
 }
 
@@ -92,13 +105,14 @@ typedef struct {
   int w, h; /* px */
 } PX;
 
-static void put(const PX *p, int x, int y, const unsigned char c[3]) {
-  if (x >= 0 && x < p->w && y >= 0 && y < p->h) {
-    unsigned char *o = p->rgba + 4 * ((size_t)y * (size_t)p->w + (size_t)x);
-    o[0] = c[0];
-    o[1] = c[1];
-    o[2] = c[2];
-    o[3] = 0xff;
+static void put(const PX *pixels, int x, int y, const unsigned char color[3]) {
+  if (x >= 0 && x < pixels->w && y >= 0 && y < pixels->h) {
+    unsigned char *pixel =
+        pixels->rgba + 4 * ((size_t)y * (size_t)pixels->w + (size_t)x);
+    pixel[0] = color[0];
+    pixel[1] = color[1];
+    pixel[2] = color[2];
+    pixel[3] = 0xff;
   }
 }
 
@@ -109,69 +123,84 @@ static double y_of(float db, float range, int h, int ch) {
   return (h - 0.5 - t * (h - 1)) * ch;
 }
 
-/* the band (fractional, its centre's whole) at px x of cw */
-static double band_at(const DAW_UI_BARS_GEO *g, int n, double x, int cw) {
-  const double c = x / cw;
-  return g->plot_w >= n ? c - 0.5 : c * n / g->plot_w - 0.5;
+/* the band (fractional, its centre's whole) at px x of `cell_w` */
+static double band_at(const DAW_UI_BARS_GEO *bars_geo, int count, double x,
+                      int cell_w) {
+  const double c = x / cell_w;
+  return bars_geo->plot_w >= count ? c - 0.5
+                                   : c * count / bars_geo->plot_w - 0.5;
 }
 
-void daw_ui_bars_paint(const DAW_DEVICE *d, const DAW_UI_BARS *b,
-                       const DAW_UI_BARS_GEO *g, const float *bands, int focus,
-                       int off, const DAW_UI_BARS_COLORS *k, int cw, int ch,
-                       unsigned char *rgba) {
-  const int h = g->plot_h;
-  const PX p = {rgba, g->plot_w * cw, h * ch};
-  const double zero = y_of(0.0f, b->range, h, ch);
-  for (int x = 0; x < p.w; x++) {
+void daw_ui_bars_paint(const DAW_DEVICE *device, const DAW_UI_BARS *bars,
+                       const DAW_UI_BARS_GEO *bars_geo, const float *bands,
+                       int focus, int off,
+                       const DAW_UI_BARS_COLORS *bars_colors, int cell_w,
+                       int ch, unsigned char *rgba) {
+  const int h = bars_geo->plot_h;
+  const PX pixels = {rgba, bars_geo->plot_w * cell_w, h * ch};
+  const double zero = y_of(0.0f, bars->range, h, ch);
+
+  for (int x = 0; x < pixels.w; x++) {
     /* the spectrum: a column of px up from the foot */
-    int top = p.h;
+    int top = pixels.h;
     if (bands) {
-      const double kb = band_at(g, b->n, x + 0.5, cw);
-      float hz = 1000.0f * exp2f((float)(kb - 17.0) / 3.0f);
+      const double at = band_at(bars_geo, bars->n, x + 0.5, cell_w);
+      float hz = 1000.0f * exp2f((float)(at - 17.0) / 3.0f);
+
       /* (the outer bands' halves past the analysis's ends: its last) */
       hz = hz < 20.0f ? 20.0f : (hz > 20000.0f ? 20000.0f : hz);
       {
         double t = (bands[daw_mon_band_at(hz)] - FLOOR_DB) / -FLOOR_DB;
         t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
-        top = (int)lround(p.h - t * p.h);
+        top = (int)lround(pixels.h - t * pixels.h);
       }
     }
-    for (int y = 0; y < p.h; y++) {
-      put(&p, x, y, y >= top ? k->spectrum : k->bg);
+
+    for (int y = 0; y < pixels.h; y++) {
+      put(&pixels, x, y, y >= top ? bars_colors->spectrum : bars_colors->bg);
     }
   }
+
   /* the grid: every 8 dB, 0 dB brighter */
-  for (int step = 0; -b->range + 8.0f * (float)step <= b->range; step++) {
-    const float db = -b->range + 8.0f * (float)step;
-    const int y = (int)lround(y_of(db, b->range, h, ch));
-    for (int x = 0; x < p.w; x++) {
-      put(&p, x, y, db == 0.0f ? k->zero : k->grid);
+  for (int step = 0; -bars->range + 8.0f * (float)step <= bars->range; step++) {
+    const float db = -bars->range + 8.0f * (float)step;
+    const int y = (int)lround(y_of(db, bars->range, h, ch));
+
+    for (int x = 0; x < pixels.w; x++) {
+      put(&pixels, x, y, db == 0.0f ? bars_colors->zero : bars_colors->grid);
     }
   }
+
   /* the bars: from 0 dB to each band's, a px clear each side */
-  for (int j = 0; j < b->n; j++) {
-    const float db = d->params[b->param[j]];
-    const int c = daw_ui_bars_col(g, b->n, j);
-    const double y = y_of(db, b->range, h, ch);
-    const unsigned char *col = j == focus ? k->focus
-                               : off      ? k->off
-                               : db >= 0  ? k->lift
-                                          : k->cut;
-    const int y0 = (int)lround(y < zero ? y : zero),
-              y1 = (int)lround(y < zero ? zero : y);
-    const int m = cw >= 6 ? 1 : 0;
+  for (int j = 0; j < bars->n; j++) {
+    const float db = device->params[bars->param[j]];
+    const int col_at = daw_ui_bars_col(bars_geo, bars->n, j);
+    const double y = y_of(db, bars->range, h, ch);
+    const unsigned char *col = j == focus ? bars_colors->focus
+                               : off      ? bars_colors->off
+                               : db >= 0  ? bars_colors->lift
+                                          : bars_colors->cut;
+    const int y0 = (int)lround(y < zero ? y : zero);
+    const int y1 = (int)lround(y < zero ? zero : y);
+    const int count = cell_w >= 6 ? 1 : 0;
+
     for (int yy = y0; yy <= y1; yy++) {
-      for (int x = c * cw + m; x < (c + 1) * cw - m; x++) {
-        put(&p, x, yy, col);
+      for (int x = col_at * cell_w + count; x < (col_at + 1) * cell_w - count;
+           x++) {
+        put(&pixels, x, yy, col);
       }
     }
   }
+
   /* the other curve: a line through its bands' centres, anti-aliased */
   DAW_UI_PEN pen;
-  daw_ui_pen_begin(&pen, p.rgba, p.w, p.h, 1, off ? k->off : k->other);
-  for (int j = 0; j < b->n; j++) {
-    daw_ui_pen_to(&pen, (daw_ui_bars_col(g, b->n, j) + 0.5) * cw,
-                  y_of(d->params[b->other[j]], b->range, h, ch));
+  daw_ui_pen_begin(&pen, pixels.rgba, pixels.w, pixels.h, 1,
+                   off ? bars_colors->off : bars_colors->other);
+
+  for (int j = 0; j < bars->n; j++) {
+    daw_ui_pen_to(&pen, (daw_ui_bars_col(bars_geo, bars->n, j) + 0.5) * cell_w,
+                  y_of(device->params[bars->other[j]], bars->range, h, ch));
   }
+
   daw_ui_pen_lift(&pen);
 }

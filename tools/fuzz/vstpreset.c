@@ -13,18 +13,25 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   char cid[33];
-  void *blob = NULL, *again = NULL;
-  size_t blen, plen, alen;
+  void *blob = NULL;
+  void *again = NULL;
+  size_t blen;
+  size_t plen;
+  size_t alen;
+
   if (!daw_vstpreset_read(data, size, cid, &blob, &blen)) {
     return 0;
   }
-  void *p = daw_vstpreset_make(cid, blob, blen, &plen);
-  if (!p || !daw_vstpreset_read(p, plen, NULL, &again, &alen) || alen != blen ||
-      memcmp(again, blob, blen)) {
+
+  void *ptr = daw_vstpreset_make(cid, blob, blen, &plen);
+  if (!ptr || !daw_vstpreset_read(ptr, plen, NULL, &again, &alen) ||
+      alen != blen || memcmp(again, blob, blen)) {
     abort();
   }
+
   free(again);
-  free(p);
+  free(ptr);
   free(blob);
+
   return 0;
 }

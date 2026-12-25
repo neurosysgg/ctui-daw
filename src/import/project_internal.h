@@ -27,7 +27,7 @@
 
 /* a JSON number as a float, what's past one held at the edge (the cast of 1e300
  * is undefined); NaN: fallback */
-float daw_reader_float(const CTUI_JSON *v, float fallback);
+float daw_reader_float(const CTUI_JSON *value, float fallback);
 
 static const char *const LEARN_KINDS[] = {[DAW_LEARN_CC] = "cc",
                                           [DAW_LEARN_CC14] = "cc14",
@@ -36,8 +36,8 @@ static const char *const TAPS[] = {[DAW_TAP_POST_FX] = "post-fx",
                                    [DAW_TAP_POST_MIXER] = "post-mixer"};
 
 /* project.c */
-int daw_project_is_voice(const DAW_DEVICE_TYPE *t);
-int daw_project_is_missing(const DAW_DEVICE_TYPE *t);
+int daw_project_is_voice(const DAW_DEVICE_TYPE *type);
+int daw_project_is_missing(const DAW_DEVICE_TYPE *type);
 
 typedef struct {
   uint32_t file;
@@ -71,20 +71,22 @@ typedef struct {
   unsigned dropped; /* the file's returns sent to but not in p */
 } READER;
 
-void daw_reader_warn(READER *r, const char *fmt, const char *a, const char *b);
-int daw_reader_tempo(READER *r, const CTUI_JSON *v);
-int daw_reader_tracks(READER *r, const CTUI_JSON *v);
-void daw_reader_inputs(READER *r);
-/* r reading into p, the file's relative paths from dir */
-void daw_reader_init(READER *r, DAW_PROJECT *p, const char *dir, uint64_t head,
-                     char *err, size_t errlen, char *warn, size_t warnlen);
+void daw_reader_warn(READER *reader, const char *fmt, const char *arg,
+                     const char *text);
+int daw_reader_tempo(READER *reader, const CTUI_JSON *value);
+int daw_reader_tracks(READER *reader, const CTUI_JSON *value);
+void daw_reader_inputs(READER *reader);
+/* `reader` reading into `project`, the file's relative paths from dir */
+void daw_reader_init(READER *reader, DAW_PROJECT *project, const char *dir,
+                     uint64_t head, char *err, size_t errlen, char *warn,
+                     size_t warnlen);
 /* a project's text parsed and checked: its root, its rate; NULL with
  * the reason in err */
 CTUI_JSON *daw_reader_root(const char *text, uint32_t *rate, char *err,
                            size_t errlen);
 /* project_outline.c */
-const char *daw_project_device_name(const CTUI_JSON *v);
+const char *daw_project_device_name(const CTUI_JSON *value);
 /* project_write.c */
-int daw_project_grow(void *arr, size_t *cap, size_t n, size_t elem);
+int daw_project_grow(void *arr, size_t *cap, size_t count, size_t elem);
 
 #endif

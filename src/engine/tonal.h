@@ -56,38 +56,39 @@ typedef struct {
   int64_t first, count;
 } DAW_TONAL_SPEC;
 
-/* whether audio clip c plays a render (Tonal and warped, or transposed;
+/* whether audio `clip` plays a render (Tonal and warped, or transposed;
  * its sample read and its length known) */
-int daw_tonal_needs(const DAW_CLIP *c);
-/* c's spec on map m (its map malloc'd); 0 out of memory or not needed */
-int daw_tonal_spec(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
-                   DAW_TONAL_SPEC *sp);
-void daw_tonal_spec_fini(DAW_TONAL_SPEC *sp);
+int daw_tonal_needs(const DAW_CLIP *clip);
+/* c's spec on map `tempo_map` (its map malloc'd); 0 out of memory or not
+ * needed */
+int daw_tonal_spec(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
+                   DAW_TONAL_SPEC *spec);
+void daw_tonal_spec_fini(DAW_TONAL_SPEC *spec);
 /* the render's key: c's sample and reversal, the spec */
-uint64_t daw_tonal_key(const DAW_CLIP *c, const DAW_TONAL_SPEC *sp);
-/* sp->frames frames of sp->channels (interleaved, malloc'd) from src:
- * the sample's (mirror's) frames [sp->first, sp->first + sp->count),
+uint64_t daw_tonal_key(const DAW_CLIP *clip, const DAW_TONAL_SPEC *spec);
+/* spec->frames frames of spec->channels (interleaved, malloc'd) from src:
+ * the sample's (mirror's) frames [spec->first, spec->first + spec->count),
  * interleaved; NULL out of memory. Slow (seconds a minute of audio):
  * the loader's, the command line's */
-float *daw_tonal_render(const DAW_TONAL_SPEC *sp, const float *src);
+float *daw_tonal_render(const DAW_TONAL_SPEC *spec, const float *src);
 
 /* p's render for key, NULL none */
-DAW_TONAL_RENDER *daw_tonal_find(DAW_PROJECT *p, uint64_t key);
-/* frames (sp's, taken: freed on failure) kept in p as key's render; 0
+DAW_TONAL_RENDER *daw_tonal_find(DAW_PROJECT *project, uint64_t key);
+/* frames (sp's, taken: freed on failure) kept in `project` as key's render; 0
  * out of memory */
-DAW_TONAL_RENDER *daw_tonal_keep(DAW_PROJECT *p, uint64_t key,
-                                 const DAW_TONAL_SPEC *sp, float *frames);
+DAW_TONAL_RENDER *daw_tonal_keep(DAW_PROJECT *project, uint64_t key,
+                                 const DAW_TONAL_SPEC *spec, float *frames);
 /* every audio clip's render assigned (c->render; NULL while missing),
  * those assigned marked as played by song gen; each missing one handed
  * to want (its spec's map may be taken: set it NULL), once a key a call;
  * with freeing, the renders no clip plays and no song after retired
  * played freed. How many are missing */
-size_t daw_tonal_sync(DAW_PROJECT *p, uint32_t gen, uint32_t retired,
+size_t daw_tonal_sync(DAW_PROJECT *project, uint32_t gen, uint32_t retired,
                       int freeing,
-                      void (*want)(void *ctx, const DAW_CLIP *c, uint64_t key,
-                                   DAW_TONAL_SPEC *sp),
+                      void (*want)(void *ctx, const DAW_CLIP *clip,
+                                   uint64_t key, DAW_TONAL_SPEC *spec),
                       void *ctx);
 /* every render freed (the project's free) */
-void daw_tonal_clear(DAW_PROJECT *p);
+void daw_tonal_clear(DAW_PROJECT *project);
 
 #endif

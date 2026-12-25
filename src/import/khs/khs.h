@@ -27,25 +27,25 @@ typedef struct {
   size_t zip_len;
 } DAW_KHS;
 
-/* a component state's n bytes at p read into k; 0 with the reason in err
- * (k empty) */
-int daw_khs_read(DAW_KHS *k, const uint8_t *p, size_t n, char *err,
+/* a component state's `byte_len` bytes at `bytes` read into `khs`; 0 with the
+ * reason in err (`khs` empty) */
+int daw_khs_read(DAW_KHS *khs, const uint8_t *bytes, size_t byte_len, char *err,
                  size_t errlen);
-/* state.json's text into k: what daw_khs_read does once it's out of
+/* state.json's text into `khs`: what daw_khs_read does once it's out of
  * its zip; 0 with err */
-int daw_khs_parse(DAW_KHS *k, const char *text, char *err, size_t errlen);
-void daw_khs_free(DAW_KHS *k);
-/* the state's zip's member name (malloc'd, *n bytes) if at most max;
+int daw_khs_parse(DAW_KHS *khs, const char *text, char *err, size_t errlen);
+void daw_khs_free(DAW_KHS *khs);
+/* the state's zip's member name (malloc'd, *len bytes) if at most max;
  * NULL with err (none there, or no zip: a state parsed from its text) */
-char *daw_khs_member(const DAW_KHS *k, const char *name, uint64_t max,
-                     size_t *n, char *err, size_t errlen);
+char *daw_khs_member(const DAW_KHS *khs, const char *name, uint64_t max,
+                     size_t *len, char *err, size_t errlen);
 
-/* a member of object o as a number / switch / word: Kilohearts writes
+/* a member of `object` as a number / switch / word: Kilohearts writes
  * them as strings ("0.5", "true"), a JSON number or bool taken too;
  * fallback when missing or not one (a number must be finite) */
-double daw_khs_num(const CTUI_JSON *o, const char *key, double fallback);
-int daw_khs_bool(const CTUI_JSON *o, const char *key, int fallback);
-const char *daw_khs_str(const CTUI_JSON *o, const char *key,
+double daw_khs_num(const CTUI_JSON *object, const char *key, double fallback);
+int daw_khs_bool(const CTUI_JSON *object, const char *key, int fallback);
+const char *daw_khs_str(const CTUI_JSON *object, const char *key,
                         const char *fallback);
 /* a model's on switch (its defaults' enabled; on when not said) */
 int daw_khs_enabled(const CTUI_JSON *model);

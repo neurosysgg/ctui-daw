@@ -39,12 +39,13 @@ typedef struct {
   uint8_t bg[3], line[4], marker[3], marker_sel[3];
 } DAW_DETAIL_PAINT;
 
-/* fpp and from kept to what fits: the whole clip at most, nothing past
- * its ends */
-void daw_detail_clamp(double *from, double *fpp, int64_t n, int w);
-/* fpp scaled by factor about pixel x */
-void daw_detail_zoom(double *from, double *fpp, double factor, int x, int64_t n,
-                     int w);
+/* `frames_per_px` and from kept to what fits: the whole clip at most, nothing
+ * past its ends */
+void daw_detail_clamp(double *from, double *frames_per_px, int64_t count,
+                      int w);
+/* `frames_per_px` scaled by factor about pixel x */
+void daw_detail_zoom(double *from, double *frames_per_px, double factor, int x,
+                     int64_t count, int w);
 /* the render the view draws (a Tonal or transposed clip's, once made:
  * lanepaint.h's daw_lane_clip_render), NULL the sample (and in the whole
  * sample's view) */
@@ -53,7 +54,8 @@ const DAW_SAMPLE *daw_detail_render(const DAW_DETAIL_PAINT *lp);
  * sample's, the render's (t itself), the whole sample's view's (t) */
 double daw_detail_frame_src(const DAW_DETAIL_PAINT *lp, double t);
 /* the sample's frames (fractional) under frame t of the clip */
-double daw_detail_source(const DAW_PROJECT *p, const DAW_CLIP *c, double t);
+double daw_detail_source(const DAW_PROJECT *project, const DAW_CLIP *clip,
+                         double t);
 /* the sample's frames lp's view needs: [*base, *base + *count); 0 when a
  * pixel covers too many for raw frames to matter */
 int daw_detail_raw_span(const DAW_DETAIL_PAINT *lp, int64_t *base,

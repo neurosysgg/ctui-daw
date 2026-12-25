@@ -52,24 +52,26 @@ uint32_t daw_clip_guess_bpm(uint64_t frames, uint32_t rate);
 
 /* audio clip c's own level, linear: its gain, its normalizing; no sign,
  * no fades */
-float daw_clip_level(const DAW_CLIP *c);
+float daw_clip_level(const DAW_CLIP *clip);
 
-/* the sample's frame (fractional) at timeline frame f of audio clip c
- * on map m: offset + (f - its start) at its own speed, the beats since
- * its start times its frames a beat when warped -- what the waveforms
- * draw from (the player's are exact). Here and below, a reversed clip's
- * frames are the mirror's (DAW_CLIP.fx) */
-double daw_clip_source(const DAW_CLIP *c, const DAW_TEMPO_MAP *m, int64_t f);
+/* the sample's frame (fractional) at timeline `frame` of audio `clip` on map
+ * `tempo_map`: offset + (frame - its start) at its own speed, the beats since
+ * its start times its frames a beat when warped -- what the waveforms draw
+ * from (the player's are exact). Here and below, a reversed clip's frames are
+ * the mirror's (DAW_CLIP.fx) */
+double daw_clip_source(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
+                       int64_t frame);
 /* the timeline frame where c's sample runs out (from its offset on);
  * INT64_MAX when its length isn't known */
-int64_t daw_clip_sample_end(const DAW_CLIP *c, const DAW_TEMPO_MAP *m);
-/* the sample's frame audio clip c plays at tick (whole: a warped one's
+int64_t daw_clip_sample_end(const DAW_CLIP *clip,
+                            const DAW_TEMPO_MAP *tempo_map);
+/* the sample's frame audio `clip` plays at tick (whole: a warped one's
  * fraction dropped) -- a split's, a trim's new offset */
-int64_t daw_clip_offset_at(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+int64_t daw_clip_offset_at(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
                            int64_t tick);
-/* the first tick at which c plays its sample's frame (before its start
+/* the first tick at which `clip` plays its sample's frame (before its start
  * too: where the sample would begin) */
-int64_t daw_clip_tick_of(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+int64_t daw_clip_tick_of(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
                          int64_t frame);
 
 typedef struct DAW_CLIP_PLAYER DAW_CLIP_PLAYER;
@@ -78,23 +80,24 @@ typedef struct DAW_CLIP_PLAYER DAW_CLIP_PLAYER;
  * samples play their heads only); NULL out of memory */
 DAW_CLIP_PLAYER *daw_clip_player_new(DAW_STREAMS *streams);
 /* its slots let go: once the realtime side is done with it */
-void daw_clip_player_free(DAW_CLIP_PLAYER *pl);
+void daw_clip_player_free(DAW_CLIP_PLAYER *player);
 
-/* track t's clips as regions (malloc'd, by start; none: NULL, 0) on the
- * tempo map m, cut at the song's end (frames) -- a sample still loading
+/* track t's clips as regions (malloc'd, by start; none: NULL, 0) on the tempo
+ * map `tempo_map`, cut at the song's end (frames) -- a sample still loading
  * left out (u1b); 0 out of memory */
-int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
-                      int64_t song_end, DAW_AUDIO_REGION **out, size_t *n);
+int daw_clips_regions(const DAW_TRACK *track, const DAW_TEMPO_MAP *tempo_map,
+                      int64_t song_end, DAW_AUDIO_REGION **out, size_t *count);
 
 /* realtime: the slots the regions will read from the transport's frame
  * on claimed (what process does first) */
-void daw_clips_cue(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
-                   const DAW_TRANSPORT *tr);
+void daw_clips_cue(DAW_CLIP_PLAYER *player, const DAW_AUDIO_REGION *region,
+                   size_t count, const DAW_TRANSPORT *transport);
 
 /* realtime: frames of the regions at the transport into out
  * (interleaved stereo, overwritten; silence stopped), the slots for
  * what comes next claimed */
-void daw_clips_process(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
-                       float *out, uint32_t frames, const DAW_TRANSPORT *tr);
+void daw_clips_process(DAW_CLIP_PLAYER *player, const DAW_AUDIO_REGION *region,
+                       size_t count, float *out, uint32_t frames,
+                       const DAW_TRANSPORT *transport);
 
 #endif

@@ -23,43 +23,49 @@ typedef struct {
   uint32_t *data; /* size bytes, the caller's */
 } DAW_SEQLOCK;
 
-static inline void daw_seqlock_init(DAW_SEQLOCK *s, void *storage,
+static inline void daw_seqlock_init(DAW_SEQLOCK *lock, void *storage,
                                     size_t size) {
-  atomic_init(&s->seq, 0);
-  s->size = size;
-  s->data = storage;
+  atomic_init(&lock->seq, 0);
+  lock->size = size;
+  lock->data = storage;
 }
 
-static inline void daw_seqlock_write(DAW_SEQLOCK *s, const void *value) {
-  unsigned seq = atomic_load_explicit(&s->seq, memory_order_relaxed);
-  atomic_store_explicit(&s->seq, seq + 1, memory_order_relaxed);
-  for (size_t i = 0; i < s->size / 4; i++) {
+static inline void daw_seqlock_write(DAW_SEQLOCK *lock, const void *value) {
+  unsigned seq = atomic_load_explicit(&lock->seq, memory_order_relaxed);
+  atomic_store_explicit(&lock->seq, seq + 1, memory_order_relaxed);
+
+  for (size_t i = 0; i < lock->size / 4; i++) {
     uint32_t w;
     memcpy(&w, (const unsigned char *)value + i * 4, 4);
-    __atomic_store_n(&s->data[i], w, __ATOMIC_RELEASE);
+    __atomic_store_n(&lock->data[i], w, __ATOMIC_RELEASE);
   }
-  atomic_store_explicit(&s->seq, seq + 2, memory_order_release);
+
+  atomic_store_explicit(&lock->seq, seq + 2, memory_order_release);
 }
 
 /* 0 if nothing was written yet (out untouched) */
-static inline int daw_seqlock_read(DAW_SEQLOCK *s, void *out) {
+static inline int daw_seqlock_read(DAW_SEQLOCK *lock, void *out) {
   for (int spins = 0;; spins++) {
     if (spins >= 64) {
       spins = 0;
       sched_yield(); /* the writer was preempted mid-copy */
     }
-    unsigned before = atomic_load_explicit(&s->seq, memory_order_acquire);
+
+    unsigned before = atomic_load_explicit(&lock->seq, memory_order_acquire);
     if (before & 1u) {
       continue;
     }
+
     if (before == 0) {
       return 0;
     }
-    for (size_t i = 0; i < s->size / 4; i++) {
-      uint32_t w = __atomic_load_n(&s->data[i], __ATOMIC_ACQUIRE);
+
+    for (size_t i = 0; i < lock->size / 4; i++) {
+      uint32_t w = __atomic_load_n(&lock->data[i], __ATOMIC_ACQUIRE);
       memcpy((unsigned char *)out + i * 4, &w, 4);
     }
-    if (atomic_load_explicit(&s->seq, memory_order_relaxed) == before) {
+
+    if (atomic_load_explicit(&lock->seq, memory_order_relaxed) == before) {
       return 1;
     }
   }

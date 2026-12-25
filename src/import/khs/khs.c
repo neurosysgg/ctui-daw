@@ -10,125 +10,149 @@
 /* a state.json past this is refused (the corpus' largest: 2.6 MB) */
 #define STATE_MAX (64u << 20)
 
-static uint32_t le32(const uint8_t *p) {
-  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-         (uint32_t)p[3] << 24;
+static uint32_t le32(const uint8_t *bytes) {
+  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
-int daw_khs_read(DAW_KHS *k, const uint8_t *p, size_t n, char *err,
+int daw_khs_read(DAW_KHS *khs, const uint8_t *bytes, size_t byte_len, char *err,
                  size_t errlen) {
-  memset(k, 0, sizeof *k);
-  if (n < 8 || le32(p) != 1) {
+  memset(khs, 0, sizeof *khs);
+  if (byte_len < 8 || le32(bytes) != 1) {
     snprintf(err, errlen, "not a Kilohearts state");
     return 0;
   }
-  const uint32_t len = le32(p + 4);
-  if (len > n - 8) {
+
+  const uint32_t len = le32(bytes + 4);
+  if (len > byte_len - 8) {
     snprintf(err, errlen, "a state cut short (%u bytes said, %zu there)",
-             (unsigned)len, n - 8);
+             (unsigned)len, byte_len - 8);
     return 0;
   }
-  if (len < 4 || memcmp(p + 8, "PK", 2) != 0) {
+
+  if (len < 4 || memcmp(bytes + 8, "PK", 2) != 0) {
     /* an older one (seen once: a binary layout, 2065 bytes) */
     snprintf(err, errlen, "an older Kilohearts state (not a zip)");
     return 0;
   }
-  DAW_ZIP z;
-  if (!daw_zip_open_mem(&z, p + 8, len, err, errlen)) {
+
+  DAW_ZIP zip;
+  if (!daw_zip_open_mem(&zip, bytes + 8, len, err, errlen)) {
     return 0;
   }
-  const DAW_ZIP_ENTRY *e = daw_zip_find(&z, "state.json");
+
+  const DAW_ZIP_ENTRY *entry = daw_zip_find(&zip, "state.json");
   size_t tn = 0;
-  char *text = e ? daw_zip_read(&z, e, STATE_MAX, &tn, err, errlen) : NULL;
-  if (!e) {
+  char *text =
+      entry ? daw_zip_read(&zip, entry, STATE_MAX, &tn, err, errlen) : NULL;
+
+  if (!entry) {
     snprintf(err, errlen, "no state.json in its zip");
   }
-  daw_zip_close(&z);
+
+  daw_zip_close(&zip);
   if (!text) {
     return 0;
   }
+
   if (strlen(text) != tn) {
     snprintf(err, errlen, "state.json: a NUL inside");
     free(text);
     return 0;
   }
-  const int ok = daw_khs_parse(k, text, err, errlen);
+
+  const int ok = daw_khs_parse(khs, text, err, errlen);
   free(text);
+
   if (ok) {
-    k->zip = p + 8;
-    k->zip_len = len;
+    khs->zip = bytes + 8;
+    khs->zip_len = len;
   }
+
   return ok;
 }
 
-int daw_khs_parse(DAW_KHS *k, const char *text, char *err, size_t errlen) {
-  memset(k, 0, sizeof *k);
+int daw_khs_parse(DAW_KHS *khs, const char *text, char *err, size_t errlen) {
+  memset(khs, 0, sizeof *khs);
   char jerr[160];
-  k->root = ctui_json_parse(text, jerr, sizeof jerr);
-  if (!k->root) {
+
+  khs->root = ctui_json_parse(text, jerr, sizeof jerr);
+  if (!khs->root) {
     snprintf(err, errlen, "state.json: %s", jerr);
     return 0;
   }
-  const CTUI_JSON *m = ctui_json_get(k->root, "model");
-  if (!m || m->type != CTUI_JSON_OBJECT) {
+
+  const CTUI_JSON *model = ctui_json_get(khs->root, "model");
+  if (!model || model->type != CTUI_JSON_OBJECT) {
     snprintf(err, errlen, "state.json: no model");
-    daw_khs_free(k);
+    daw_khs_free(khs);
     return 0;
   }
-  k->model = m;
-  k->type = daw_khs_str(m, "$type", "");
+
+  khs->model = model;
+  khs->type = daw_khs_str(model, "$type", "");
   return 1;
 }
 
-char *daw_khs_member(const DAW_KHS *k, const char *name, uint64_t max,
-                     size_t *n, char *err, size_t errlen) {
-  DAW_ZIP z;
-  if (!k->zip) {
+char *daw_khs_member(const DAW_KHS *khs, const char *name, uint64_t max,
+                     size_t *len, char *err, size_t errlen) {
+  DAW_ZIP zip;
+  if (!khs->zip) {
     snprintf(err, errlen, "%s: no zip to take it from", name);
     return NULL;
   }
-  if (!daw_zip_open_mem(&z, k->zip, k->zip_len, err, errlen)) {
+
+  if (!daw_zip_open_mem(&zip, khs->zip, khs->zip_len, err, errlen)) {
     return NULL;
   }
-  const DAW_ZIP_ENTRY *e = daw_zip_find(&z, name);
-  char *out = e ? daw_zip_read(&z, e, max, n, err, errlen) : NULL;
-  if (!e) {
+
+  const DAW_ZIP_ENTRY *entry = daw_zip_find(&zip, name);
+  char *out = entry ? daw_zip_read(&zip, entry, max, len, err, errlen) : NULL;
+
+  if (!entry) {
     snprintf(err, errlen, "%s: not in the state's zip", name);
   }
-  daw_zip_close(&z);
+
+  daw_zip_close(&zip);
   return out;
 }
 
-void daw_khs_free(DAW_KHS *k) {
-  ctui_json_free(k->root);
-  memset(k, 0, sizeof *k);
+void daw_khs_free(DAW_KHS *khs) {
+  ctui_json_free(khs->root);
+  memset(khs, 0, sizeof *khs);
 }
 
-double daw_khs_num(const CTUI_JSON *o, const char *key, double fallback) {
-  const CTUI_JSON *v = ctui_json_get(o, key);
-  if (v && v->type == CTUI_JSON_NUMBER) {
-    return isfinite(v->number) ? v->number : fallback;
+double daw_khs_num(const CTUI_JSON *object, const char *key, double fallback) {
+  const CTUI_JSON *value = ctui_json_get(object, key);
+  if (value && value->type == CTUI_JSON_NUMBER) {
+    return isfinite(value->number) ? value->number : fallback;
   }
-  if (!v || v->type != CTUI_JSON_STRING || !v->string[0]) {
+
+  if (!value || value->type != CTUI_JSON_STRING || !value->string[0]) {
     return fallback;
   }
+
   char *end;
-  const double x = strtod(v->string, &end);
+  const double x = strtod(value->string, &end);
   return *end == '\0' && isfinite(x) ? x : fallback;
 }
 
-int daw_khs_bool(const CTUI_JSON *o, const char *key, int fallback) {
-  const CTUI_JSON *v = ctui_json_get(o, key);
-  if (v && v->type == CTUI_JSON_BOOL) {
-    return v->boolean;
+int daw_khs_bool(const CTUI_JSON *object, const char *key, int fallback) {
+  const CTUI_JSON *value = ctui_json_get(object, key);
+  if (value && value->type == CTUI_JSON_BOOL) {
+    return value->boolean;
   }
-  const char *s = v && v->type == CTUI_JSON_STRING ? v->string : "";
-  return strcmp(s, "true") == 0 ? 1 : strcmp(s, "false") == 0 ? 0 : fallback;
+
+  const char *string =
+      value && value->type == CTUI_JSON_STRING ? value->string : "";
+  return strcmp(string, "true") == 0    ? 1
+         : strcmp(string, "false") == 0 ? 0
+                                        : fallback;
 }
 
-const char *daw_khs_str(const CTUI_JSON *o, const char *key,
+const char *daw_khs_str(const CTUI_JSON *object, const char *key,
                         const char *fallback) {
-  return ctui_json_str(ctui_json_get(o, key), fallback);
+  return ctui_json_str(ctui_json_get(object, key), fallback);
 }
 
 int daw_khs_enabled(const CTUI_JSON *model) {
@@ -181,13 +205,14 @@ const DAW_KHS_MODULE *daw_khs_module(const char *type) {
       return &MODULES[i];
     }
   }
+
   return NULL;
 }
 
-/* o's member key if it's an array, else NULL */
-static const CTUI_JSON *array(const CTUI_JSON *o, const char *key) {
-  const CTUI_JSON *v = ctui_json_get(o, key);
-  return v && v->type == CTUI_JSON_ARRAY ? v : NULL;
+/* `object`'s member key if it's an array, else NULL */
+static const CTUI_JSON *array(const CTUI_JSON *object, const char *key) {
+  const CTUI_JSON *value = ctui_json_get(object, key);
+  return value && value->type == CTUI_JSON_ARRAY ? value : NULL;
 }
 
 size_t daw_khs_lanes(const CTUI_JSON *model) {
@@ -206,34 +231,38 @@ static const CTUI_JSON *snapins(const CTUI_JSON *lane) {
 }
 
 size_t daw_khs_snapins(const CTUI_JSON *lane) {
-  const CTUI_JSON *a = snapins(lane);
-  return a ? (size_t)a->count : 0;
+  const CTUI_JSON *array = snapins(lane);
+  return array ? (size_t)array->count : 0;
 }
 
 const CTUI_JSON *daw_khs_snapin_entry(const CTUI_JSON *lane, size_t i) {
-  const CTUI_JSON *a = snapins(lane);
-  return a && i < (size_t)a->count ? &a->items[i] : NULL;
+  const CTUI_JSON *array = snapins(lane);
+  return array && i < (size_t)array->count ? &array->items[i] : NULL;
 }
 
 /* a state's model, NULL none */
 static const CTUI_JSON *model_of(const CTUI_JSON *state) {
-  const CTUI_JSON *m = ctui_json_get(state, "model");
-  return m && m->type == CTUI_JSON_OBJECT ? m : NULL;
+  const CTUI_JSON *model = ctui_json_get(state, "model");
+  return model && model->type == CTUI_JSON_OBJECT ? model : NULL;
 }
 
 const CTUI_JSON *daw_khs_snapin(const CTUI_JSON *lane, size_t i,
                                 const CTUI_JSON **proxy) {
-  const CTUI_JSON *a = snapins(lane);
+  const CTUI_JSON *array = snapins(lane);
   *proxy = NULL;
-  if (!a || i >= (size_t)a->count) {
+
+  if (!array || i >= (size_t)array->count) {
     return NULL;
   }
-  const CTUI_JSON *st = ctui_json_get(&a->items[i], "state");
-  const CTUI_JSON *m = model_of(st);
-  if (m) {
-    return m;
+
+  const CTUI_JSON *state = ctui_json_get(&array->items[i], "state");
+  const CTUI_JSON *module = model_of(state);
+
+  if (module) {
+    return module;
   }
-  m = model_of(ctui_json_get(st, "main"));
-  *proxy = m ? model_of(ctui_json_get(st, "proxy")) : NULL;
-  return m;
+
+  module = model_of(ctui_json_get(state, "main"));
+  *proxy = module ? model_of(ctui_json_get(state, "proxy")) : NULL;
+  return module;
 }

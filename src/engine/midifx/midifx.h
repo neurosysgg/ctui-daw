@@ -67,16 +67,17 @@ extern const char *const daw_mfx_rate_labels[DAW_MFX_RATES];
 extern const int64_t daw_mfx_rate_ticks[DAW_MFX_RATES];
 
 /* a tick's frames at the transport's tempo (120 BPM without one) */
-double daw_mfx_tick_frames(const DAW_TRANSPORT *t, uint32_t rate);
+double daw_mfx_tick_frames(const DAW_TRANSPORT *transport, uint32_t rate);
 
 /* xorshift64: the same numbers from the same seed (a render's bits) */
-uint32_t daw_mfx_rand(uint64_t *s);
+uint32_t daw_mfx_rand(uint64_t *state);
 /* 0 <= x < 1 */
-float daw_mfx_unit(uint64_t *s);
+float daw_mfx_unit(uint64_t *state);
 
 /* a pitch steps away from p: semitones, or the song's scale's degrees
  * (in_scale; the transport's key, chromatic without one); -1 past 0..127 */
-int daw_mfx_step(const DAW_TRANSPORT *t, int p, int steps, int in_scale);
+int daw_mfx_step(const DAW_TRANSPORT *transport, int p, int steps,
+                 int in_scale);
 
 /* the output pitches sounding, by how many inputs hold each: an on
  * always goes out (a second one retriggers), an off only with the last */
@@ -86,9 +87,9 @@ typedef struct {
 } DAW_MFX_SOUNDING;
 
 /* an on carrying id (its source note's), the off after it its latest's */
-void daw_mfx_on(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at, uint8_t pitch,
-                float velocity, uint32_t id);
-void daw_mfx_off(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at,
+void daw_mfx_on(DAW_MFX_SOUNDING *mfx_sounding, DAW_NOTES *out, uint32_t at,
+                uint8_t pitch, float velocity, uint32_t id);
+void daw_mfx_off(DAW_MFX_SOUNDING *mfx_sounding, DAW_NOTES *out, uint32_t at,
                  uint8_t pitch, float velocity);
 
 /* notes timed later on a device's own clock (frames since it began): a
@@ -106,23 +107,25 @@ typedef struct {
 } DAW_MFX_LATER_Q;
 
 /* 0 when it's full */
-int daw_mfx_later(DAW_MFX_LATER_Q *q, int64_t at, DAW_NOTE_EVENT ev,
+int daw_mfx_later(DAW_MFX_LATER_Q *queue, int64_t at, DAW_NOTE_EVENT event,
                   uint8_t src);
 /* the first queued note on of pitch from src out, unplayed; 0 none */
-int daw_mfx_cancel(DAW_MFX_LATER_Q *q, uint8_t src, uint8_t pitch);
-/* the earliest due by `to` out of the queue into *e (the first put of
+int daw_mfx_cancel(DAW_MFX_LATER_Q *queue, uint8_t src, uint8_t pitch);
+/* the earliest due by `to` out of the queue into *event (the first put of
  * those at the same frame); 0 none */
-int daw_mfx_next(DAW_MFX_LATER_Q *q, int64_t to, DAW_MFX_EVENT *e);
+int daw_mfx_next(DAW_MFX_LATER_Q *queue, int64_t to, DAW_MFX_EVENT *event);
 
 /* the block walked: param() and note() at their offsets (changes before
  * notes at the same one), due() first with each note's offset and at the
  * end with the block's last -- the device's own events up to and at it */
 typedef struct {
-  void (*param)(void *st, uint32_t index, float value);
-  void (*note)(void *st, uint32_t at, const DAW_NOTE_EVENT *ev, DAW_NOTES *out);
-  void (*due)(void *st, uint32_t to, DAW_NOTES *out); /* NULL: none */
+  void (*param)(void *state, uint32_t index, float value);
+  void (*note)(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
+               DAW_NOTES *out);
+  void (*due)(void *state, uint32_t to, DAW_NOTES *out); /* NULL: none */
 } DAW_MFX_SPLIT;
 
-void daw_mfx_walk(void *st, const DAW_PROCESS *p, const DAW_MFX_SPLIT *s);
+void daw_mfx_walk(void *state, const DAW_PROCESS *proc,
+                  const DAW_MFX_SPLIT *mfx_split);
 
 #endif

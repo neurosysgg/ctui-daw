@@ -139,28 +139,32 @@ _Static_assert(sizeof daw_settings / sizeof *daw_settings <=
                        sizeof((DAW_SETTINGS *)0)->v[0],
                "DAW_SETTINGS.v holds every row");
 
-void daw_settings_reset(DAW_SETTINGS *st, int i) {
-  const DAW_SETTING *d = &daw_settings[i];
-  DAW_SET_VALUE *v = &st->v[i];
-  v->num = d->def;
-  snprintf(v->text, sizeof v->text, "%s", d->def_text ? d->def_text : "");
-  v->set = 0;
+void daw_settings_reset(DAW_SETTINGS *settings, int i) {
+  const DAW_SETTING *setting = &daw_settings[i];
+  DAW_SET_VALUE *value = &settings->v[i];
+
+  value->num = setting->def;
+  snprintf(value->text, sizeof value->text, "%s",
+           setting->def_text ? setting->def_text : "");
+  value->set = 0;
 }
 
-void daw_settings_init(DAW_SETTINGS *st) {
-  memset(st, 0, sizeof *st);
-  st->taker = -1;
+void daw_settings_init(DAW_SETTINGS *settings) {
+  memset(settings, 0, sizeof *settings);
+  settings->taker = -1;
+
   for (int i = 0; i < daw_settings_n; i++) {
-    daw_settings_reset(st, i);
-    memcpy(st->choices[i], daw_settings[i].choices, sizeof st->choices[i]);
+    daw_settings_reset(settings, i);
+    memcpy(settings->choices[i], daw_settings[i].choices,
+           sizeof settings->choices[i]);
   }
 }
 
-void daw_settings_choices(DAW_SETTINGS *st, int i, const char *const *names,
-                          int n) {
-  n = n < DAW_SET_CHOICES - 1 ? n : DAW_SET_CHOICES - 1;
+void daw_settings_choices(DAW_SETTINGS *settings, int i,
+                          const char *const *names, int count) {
+  count = count < DAW_SET_CHOICES - 1 ? count : DAW_SET_CHOICES - 1;
   for (int k = 0; k < DAW_SET_CHOICES; k++) {
-    st->choices[i][k] = k < n ? names[k] : NULL;
+    settings->choices[i][k] = k < count ? names[k] : NULL;
   }
 }
 
@@ -170,50 +174,62 @@ int daw_settings_find(const char *key) {
       return i;
     }
   }
+
   return -1;
 }
 
 int daw_settings_first(int section, int *count) {
-  int first = -1, n = 0;
+  int first = -1;
+  int total = 0;
+
   for (int i = 0; i < daw_settings_n; i++) {
     if ((int)daw_settings[i].section == section) {
       first = first < 0 ? i : first;
-      n++;
+      total++;
     }
   }
-  *count = n;
+
+  *count = total;
   return first;
 }
 
-void daw_settings_move(DAW_SETTINGS *st, int delta) {
-  int n;
-  const int first = daw_settings_first(st->section, &n);
-  if (n <= 0) {
+void daw_settings_move(DAW_SETTINGS *settings, int delta) {
+  int count;
+  const int first = daw_settings_first(settings->section, &count);
+
+  if (count <= 0) {
     return;
   }
-  int at = st->cursor - first + delta;
-  at = at < 0 ? 0 : at >= n ? n - 1 : at;
-  st->cursor = first + at;
+
+  int at = settings->cursor - first + delta;
+  at = at < 0 ? 0 : at >= count ? count - 1 : at;
+  settings->cursor = first + at;
 }
 
-void daw_settings_section(DAW_SETTINGS *st, int delta) {
-  int s = st->section + delta;
+void daw_settings_section(DAW_SETTINGS *settings, int delta) {
+  int s = settings->section + delta;
   s = s < 0 ? 0 : s >= DAW_SET_SECTIONS ? DAW_SET_SECTIONS - 1 : s;
-  int n;
-  st->section = s;
-  st->cursor = daw_settings_first(s, &n);
+  int count;
+
+  settings->section = s;
+  settings->cursor = daw_settings_first(s, &count);
 }
 
-double daw_settings_clamp(const DAW_SETTING *d, double n) {
+double daw_settings_clamp(const DAW_SETTING *setting, double n) {
   if (!isfinite(n)) {
-    return d->def;
+    return setting->def;
   }
-  if (d->step > 0) {
-    n = d->min + round((n - d->min) / d->step) * d->step;
-  } else if (n > 0) {
+
+  if (setting->step > 0) {
+    n = setting->min +
+        round((n - setting->min) / setting->step) * setting->step;
+  }
+
+  else if (n > 0) {
     n = exp2(round(log2(n))); /* on the doublings */
   }
-  return n < d->min ? d->min : n > d->max ? d->max : n;
+
+  return n < setting->min ? setting->min : n > setting->max ? setting->max : n;
 }
 
 static int choice_at(const char *const *ch, const char *text) {
@@ -222,149 +238,187 @@ static int choice_at(const char *const *ch, const char *text) {
       return k;
     }
   }
+
   return -1;
 }
 
-int daw_settings_step(DAW_SETTINGS *st, int i, int delta) {
-  const DAW_SETTING *d = &daw_settings[i];
-  DAW_SET_VALUE *v = &st->v[i];
+int daw_settings_step(DAW_SETTINGS *settings, int i, int delta) {
+  const DAW_SETTING *setting = &daw_settings[i];
+  DAW_SET_VALUE *value = &settings->v[i];
+
   if (!delta) {
     return 0;
   }
-  switch (d->kind) {
+
+  switch (setting->kind) {
   case DAW_SET_NUMBER: {
-    const double was = v->num;
-    v->num = daw_settings_clamp(d, d->step > 0 ? was + delta * d->step
-                                               : was * exp2(delta));
-    v->set = 1;
-    return v->num != was;
+    const double was = value->num;
+    value->num = daw_settings_clamp(setting, setting->step > 0
+                                                 ? was + delta * setting->step
+                                                 : was * exp2(delta));
+    value->set = 1;
+
+    return value->num != was;
   }
+
   case DAW_SET_BOOL:
-    v->num = v->num ? 0 : 1;
-    v->set = 1;
+    value->num = value->num ? 0 : 1;
+    value->set = 1;
     return 1;
   case DAW_SET_CHOICE: {
-    int n = 0;
-    const char *const *ch = st->choices[i];
-    while (n < DAW_SET_CHOICES && ch[n]) {
-      n++;
+    int count = 0;
+    const char *const *ch = settings->choices[i];
+
+    while (count < DAW_SET_CHOICES && ch[count]) {
+      count++;
     }
-    if (n == 0) {
+
+    if (count == 0) {
       return 0;
     }
-    int k = choice_at(ch, v->text);
-    k = k < 0 ? 0 : ((k + delta) % n + n) % n;
-    if (!strcmp(v->text, ch[k])) {
+
+    int at = choice_at(ch, value->text);
+    at = at < 0 ? 0 : ((at + delta) % count + count) % count;
+
+    if (!strcmp(value->text, ch[at])) {
       return 0;
     }
-    snprintf(v->text, sizeof v->text, "%s", ch[k]);
-    v->set = 1;
+
+    snprintf(value->text, sizeof value->text, "%s", ch[at]);
+    value->set = 1;
     return 1;
   }
+
   case DAW_SET_TEXT:
     return 0;
   }
+
   return 0;
 }
 
-static int bool_of(const char *t, int *out) {
+static int bool_of(const char *text, int *out) {
   static const char *const ON[] = {"on", "true", "yes", "1"};
   static const char *const OFF[] = {"off", "false", "no", "0"};
+
   for (int k = 0; k < 4; k++) {
-    if (!strcasecmp(t, ON[k])) {
+    if (!strcasecmp(text, ON[k])) {
       *out = 1;
       return 1;
     }
-    if (!strcasecmp(t, OFF[k])) {
+
+    if (!strcasecmp(text, OFF[k])) {
       *out = 0;
       return 1;
     }
   }
+
   return 0;
 }
 
-int daw_settings_parse(DAW_SETTINGS *st, int i, const char *text, char *err,
-                       size_t cap) {
-  const DAW_SETTING *d = &daw_settings[i];
-  DAW_SET_VALUE *v = &st->v[i];
+int daw_settings_parse(DAW_SETTINGS *settings, int i, const char *text,
+                       char *err, size_t cap) {
+  const DAW_SETTING *setting = &daw_settings[i];
+  DAW_SET_VALUE *value = &settings->v[i];
+
   while (*text == ' ') {
     text++;
   }
-  switch (d->kind) {
+
+  switch (setting->kind) {
   case DAW_SET_NUMBER: {
-    if (d->zero && !strcasecmp(text, d->zero)) {
-      v->num = daw_settings_clamp(d, 0);
-      v->set = 1;
+    if (setting->zero && !strcasecmp(text, setting->zero)) {
+      value->num = daw_settings_clamp(setting, 0);
+      value->set = 1;
       return 1;
     }
+
     char *end;
     const double n = strtod(text, &end);
+
     while (*end == ' ') {
       end++;
     }
-    if (end == text || (*end && strcasecmp(end, d->unit))) {
-      snprintf(err, cap, "%s: a number from %g to %g", d->label, d->min,
-               d->max);
+
+    if (end == text || (*end && strcasecmp(end, setting->unit))) {
+      snprintf(err, cap, "%s: a number from %g to %g", setting->label,
+               setting->min, setting->max);
       return 0;
     }
-    v->num = daw_settings_clamp(d, n);
-    v->set = 1;
+
+    value->num = daw_settings_clamp(setting, n);
+    value->set = 1;
     return 1;
   }
+
   case DAW_SET_BOOL: {
     int b;
     if (!bool_of(text, &b)) {
-      snprintf(err, cap, "%s: on or off", d->label);
+      snprintf(err, cap, "%s: on or off", setting->label);
       return 0;
     }
-    v->num = b;
-    v->set = 1;
+
+    value->num = b;
+    value->set = 1;
     return 1;
   }
+
   case DAW_SET_CHOICE: {
-    const char *const *ch = st->choices[i];
-    const int k = choice_at(ch, text);
-    if (k < 0) {
-      int n = snprintf(err, cap, "%s: one of", d->label);
-      for (int c = 0; c < DAW_SET_CHOICES && ch[c] && n > 0 && (size_t)n < cap;
+    const char *const *ch = settings->choices[i];
+    const int at = choice_at(ch, text);
+
+    if (at < 0) {
+      int written = snprintf(err, cap, "%s: one of", setting->label);
+      for (int c = 0;
+           c < DAW_SET_CHOICES && ch[c] && written > 0 && (size_t)written < cap;
            c++) {
-        n += snprintf(err + n, cap - (size_t)n, " %s", ch[c]);
+        written += snprintf(err + written, cap - (size_t)written, " %s", ch[c]);
       }
+
       return 0;
     }
-    snprintf(v->text, sizeof v->text, "%s", ch[k]);
-    v->set = 1;
+
+    snprintf(value->text, sizeof value->text, "%s", ch[at]);
+    value->set = 1;
     return 1;
   }
+
   case DAW_SET_TEXT:
     if (!*text) {
-      daw_settings_reset(st, i); /* empty: the default */
+      daw_settings_reset(settings, i); /* empty: the default */
       return 1;
     }
-    snprintf(v->text, sizeof v->text, "%s", text);
-    v->set = 1;
+
+    snprintf(value->text, sizeof value->text, "%s", text);
+    value->set = 1;
     return 1;
   }
+
   return 0;
 }
 
-void daw_settings_text(const DAW_SETTINGS *st, int i, char *out, size_t cap) {
-  const DAW_SETTING *d = &daw_settings[i];
-  const DAW_SET_VALUE *v = &st->v[i];
-  switch (d->kind) {
+void daw_settings_text(const DAW_SETTINGS *settings, int i, char *out,
+                       size_t cap) {
+  const DAW_SETTING *setting = &daw_settings[i];
+  const DAW_SET_VALUE *value = &settings->v[i];
+
+  switch (setting->kind) {
   case DAW_SET_NUMBER:
-    if (v->num == 0 && d->zero) {
-      snprintf(out, cap, "%s", d->zero);
-    } else {
-      snprintf(out, cap, "%g%s%s", v->num, d->unit[0] ? " " : "", d->unit);
+    if (value->num == 0 && setting->zero) {
+      snprintf(out, cap, "%s", setting->zero);
     }
+
+    else {
+      snprintf(out, cap, "%g%s%s", value->num, setting->unit[0] ? " " : "",
+               setting->unit);
+    }
+
     break;
   case DAW_SET_BOOL:
-    snprintf(out, cap, "%s", v->num ? "on" : "off");
+    snprintf(out, cap, "%s", value->num ? "on" : "off");
     break;
   case DAW_SET_CHOICE:
   case DAW_SET_TEXT:
-    snprintf(out, cap, "%s", v->text);
+    snprintf(out, cap, "%s", value->text);
     break;
   }
 }

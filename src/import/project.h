@@ -47,10 +47,10 @@
  * 1, "track": 3, "tap": "post-fx" | "post-mixer"}], a track's id) and a
  * tracker voice's "sample". */
 
-/* p as a project's text (malloc'd), or NULL with the reason in err. With
- * dir, the single files are copied into dir/samples/ (the folder made)
+/* `project` as a project's text (malloc'd), or NULL with the reason in err.
+ * With dir, the single files are copied into dir/samples/ (the folder made)
  * and named relative to it; without, every path is written as it is. */
-char *daw_project_text(const DAW_PROJECT *p, const char *dir, char *err,
+char *daw_project_text(const DAW_PROJECT *project, const char *dir, char *err,
                        size_t errlen);
 
 /* the project in text, its relative paths from dir (NULL: as they are),
@@ -61,9 +61,9 @@ DAW_PROJECT *daw_project_parse(const char *text, const char *dir, uint64_t head,
                                char *err, size_t errlen, char *warn,
                                size_t warnlen);
 
-/* p saved into the folder dir (made): dir/project.json and its samples;
+/* `project` saved into the folder dir (made): dir/project.json and its samples;
  * 0 with the reason in err */
-int daw_project_save(const DAW_PROJECT *p, const char *dir, char *err,
+int daw_project_save(const DAW_PROJECT *project, const char *dir, char *err,
                      size_t errlen);
 
 /* the project in path: a folder holding project.json, or the file */
@@ -94,35 +94,36 @@ int daw_project_is(const char *path, char *dir, size_t cap);
 int daw_folder_used(const char *path);
 
 /* Importing from another project (the library, l1;
- * notes/daw-library.md): its tracks or a device of theirs read into p by
+ * notes/daw-library.md): its tracks or a device of theirs read into a project by
  * the reader above -- paths from its folder, new ids.
  *
  * The tracks of src (its folder or project.json) by their indexes in
- * its file (which, n of them; a group brings its tracks), the whole of
+ * its file (which, `count` of them; a group brings its tracks), the whole of
  * each: chain, mixer, clips, automation, takes; frozen only when src
- * plays at p's rate and tempo. Added at the end (returns after the
- * rest), groups kept; sends into p's returns by name (a return brought
+ * plays at `project`'s rate and tempo. Added at the end (returns after the
+ * rest), groups kept; sends into `project`'s returns by name (a return brought
  * along takes its own), sidechains whose source came too, learned
  * controllers not. Their number, the tracks into *added (malloc'd, by
- * their order in p); -1 with the reason in err and nothing added. What
+ * their order in `project`); -1 with the reason in err and nothing added. What
  * didn't come across is a line each in warn. */
-int daw_project_import(DAW_PROJECT *p, const char *src, const size_t *which,
-                       size_t n, uint64_t head, DAW_TRACK ***added, char *err,
-                       size_t errlen, char *warn, size_t warnlen);
+int daw_project_import(DAW_PROJECT *project, const char *src,
+                       const size_t *which, size_t count, uint64_t head,
+                       DAW_TRACK ***added, char *err, size_t errlen, char *warn,
+                       size_t warnlen);
 
 /* the same, only what a track preset keeps of them (no clips, takes,
  * automation or freeze; sends left at none) */
-int daw_project_import_sound(DAW_PROJECT *p, const char *src,
-                             const size_t *which, size_t n, uint64_t head,
+int daw_project_import_sound(DAW_PROJECT *project, const char *src,
+                             const size_t *which, size_t count, uint64_t head,
                              DAW_TRACK ***added, char *err, size_t errlen,
                              char *warn, size_t warnlen);
 
 /* the device of src at path from track's chain (-1 the master): device,
- * chain, device, ... (depth odd) built into c at at, its sidechains
+ * chain, device, ... (depth odd) built into `chain` at at, its sidechains
  * dropped; NULL with the reason in err */
-DAW_DEVICE *daw_project_import_device(DAW_PROJECT *p, const char *src,
+DAW_DEVICE *daw_project_import_device(DAW_PROJECT *project, const char *src,
                                       int track, const size_t *path,
-                                      size_t depth, DAW_CHAIN *c, size_t at,
+                                      size_t depth, DAW_CHAIN *chain, size_t at,
                                       uint64_t head, char *err, size_t errlen,
                                       char *warn, size_t warnlen);
 
@@ -135,32 +136,33 @@ DAW_DEVICE *daw_project_import_device(DAW_PROJECT *p, const char *src,
  *
  * p's tracks by index as a preset's text (malloc'd), a group's with it;
  * NULL with the reason in err. Paths are written whole, states inline. */
-char *daw_track_preset_text(const DAW_PROJECT *p, const size_t *which, size_t n,
-                            char *err, size_t errlen);
+char *daw_track_preset_text(const DAW_PROJECT *project, const size_t *which,
+                            size_t count, char *err, size_t errlen);
 
 /* whether text is a track preset */
 int daw_track_preset_is(const char *text);
 
-/* a track preset's tracks added at p's end, as daw_project_import's are;
- * a send to a return p hasn't got is a line in warn */
-int daw_track_preset_load(DAW_PROJECT *p, const char *text, uint64_t head,
+/* a track preset's tracks added at `project`'s end, as daw_project_import's
+ * are; a send to a return `project` hasn't got is a line in warn */
+int daw_track_preset_load(DAW_PROJECT *project, const char *text, uint64_t head,
                           DAW_TRACK ***added, char *err, size_t errlen,
                           char *warn, size_t warnlen);
 
-/* a track preset's first track's devices built into c from at, in their
+/* a track preset's first track's devices built into `chain` from at, in their
  * order: into a track there already. notes 0 leaves out what plays notes
  * (instruments, MIDI effects, their racks), a line in warn; sidechains
  * dropped. The number built; -1 with the reason in err and nothing
  * added */
-int daw_track_preset_chain(DAW_PROJECT *p, const char *text, uint64_t head,
-                           DAW_CHAIN *c, size_t at, int notes, char *err,
-                           size_t errlen, char *warn, size_t warnlen);
+int daw_track_preset_chain(DAW_PROJECT *project, const char *text,
+                           uint64_t head, DAW_CHAIN *chain, size_t at,
+                           int notes, char *err, size_t errlen, char *warn,
+                           size_t warnlen);
 
 /* p's tracks saved as dir/tracks/<name>.json (the folders made), its path
  * in path; 0 with the reason in err */
-int daw_track_preset_save(const DAW_PROJECT *p, const size_t *which, size_t n,
-                          const char *dir, const char *name, char *path,
-                          size_t cap, char *err, size_t errlen);
+int daw_track_preset_save(const DAW_PROJECT *project, const size_t *which,
+                          size_t count, const char *dir, const char *name,
+                          char *path, size_t cap, char *err, size_t errlen);
 
 /* what the browser shows inside another project (project_outline.c) */
 typedef enum {
@@ -181,13 +183,14 @@ typedef struct {
                 chain, a chain's in its rack */
 } DAW_OUTLINE_ITEM;
 
-/* what's at `at` in the project in dir, into *out (n of them): "" its
+/* what's at `at` in the project in dir, into *out (`total` of them): "" its
  * tracks in order (the master last); "T" track T's devices ("m" the
  * master's); "T/d" that device's chains (a rack's); "T/d/c" the chain's
  * devices; and so on. 0 with the reason in err. */
-int daw_project_outline(const char *dir, const char *at, DAW_OUTLINE_ITEM **out,
-                        size_t *n, char *err, size_t errlen);
-void daw_project_outline_free(DAW_OUTLINE_ITEM *items, size_t n);
+int daw_project_outline(const char *dir, const char *at,
+                        DAW_OUTLINE_ITEM **item, size_t *total, char *err,
+                        size_t errlen);
+void daw_project_outline_free(DAW_OUTLINE_ITEM *items, size_t count);
 
 /* such an `at` read: its track (-1 the master), the path after it into
  * path (at most cap); the path's length, -1 when at isn't one */

@@ -20,8 +20,8 @@
  * neither can be had. Inside a ctui-term pane it's drawn over the pane's
  * link either way. 0 on a clean exit. */
 enum { DAW_SCREEN_TERMINAL, DAW_SCREEN_WINDOW_OWN, DAW_SCREEN_WINDOW_HOST };
-/* warn: what loading p left to say, NULL none */
-int daw_screen_run(DAW_PROJECT *p, const char *title, const char *dir,
+/* warn: what loading `project` left to say, NULL none */
+int daw_screen_run(DAW_PROJECT *project, const char *title, const char *dir,
                    const char *driver, uint32_t quantum, int projects,
                    int window, const char *warn);
 

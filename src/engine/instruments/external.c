@@ -22,46 +22,55 @@ typedef struct {
   uint32_t latency; /* frames */
 } EX;
 
-static size_t ex_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t ex_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(EX);
 }
 
-static void ex_set(void *st, uint32_t index, float value) {
-  EX *x = st;
+static void ex_set(void *state, uint32_t index, float value) {
+  EX *x = state;
   if (index == EX_CHANNEL) {
     daw_midisend_channel(&x->send, value);
-  } else if (index == EX_GAIN) {
+  }
+
+  else if (index == EX_GAIN) {
     udsp_smooth_to(&x->gain, udsp_db_gain(value));
-  } else if (index == EX_LATENCY) {
+  }
+
+  else if (index == EX_LATENCY) {
     const double f = (double)value * x->send.rate / 1000.0;
     x->latency = f > 0 ? (uint32_t)(f + 0.5) : 0;
   }
 }
 
-static void ex_init(void *st, const DAW_SETUP *s, const void *data) {
+static void ex_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  EX *x = st;
-  daw_midisend_init(&x->send, s->rate);
+  EX *x = state;
+
+  daw_midisend_init(&x->send, setup->rate);
   udsp_smooth_init(&x->gain, 1.0f, x->send.rate * EX_GLIDE_MS / 1000);
 }
 
-static void ex_process(void *st, const DAW_PROCESS *p) {
-  EX *x = st;
+static void ex_process(void *state, const DAW_PROCESS *proc) {
+  EX *x = state;
   /* the parameters at their offsets (the gain gliding from the block's
    * start), the notes out at once */
-  daw_midisend_block(&x->send, p, EX_CHANNEL, ex_set, x, NULL);
+  daw_midisend_block(&x->send, proc, EX_CHANNEL, ex_set, x, NULL);
+
   if (udsp_smooth_settled(&x->gain) && x->gain.value == 1.0f) {
     return;
   }
-  for (uint32_t k = 0; k < p->frames; k++) {
-    const float g = udsp_smooth_next(&x->gain);
-    p->io[2 * k] *= g;
-    p->io[2 * k + 1] *= g;
+
+  for (uint32_t k = 0; k < proc->frames; k++) {
+    const float gain = udsp_smooth_next(&x->gain);
+    proc->io[2 * k] *= gain;
+    proc->io[2 * k + 1] *= gain;
   }
 }
 
-static uint32_t ex_latency(const void *st) { return ((const EX *)st)->latency; }
+static uint32_t ex_latency(const void *state) {
+  return ((const EX *)state)->latency;
+}
 
 const DAW_DEVICE_TYPE daw_external_type = {
     .id = "daw.external",

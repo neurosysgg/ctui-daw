@@ -44,48 +44,55 @@ struct DAW_CLIP_PLAYER {
 };
 
 DAW_CLIP_PLAYER *daw_clip_player_new(DAW_STREAMS *streams) {
-  DAW_CLIP_PLAYER *pl = calloc(1, sizeof(*pl));
+  DAW_CLIP_PLAYER *player = calloc(1, sizeof(*player));
   /* the kernel's points, then its rows: slowed clips' weights read
    * straight (c-µdsp's udsp_vsinc_rows, the same bits) */
   const size_t points = udsp_vsinc_floats(UDSP_VSINC_ZEROS);
-  float *t = malloc((points + udsp_vsinc_rows_floats(UDSP_VSINC_ZEROS)) *
-                    sizeof(float));
-  if (!pl || !t) {
-    free(pl);
-    free(t);
+  float *table = malloc((points + udsp_vsinc_rows_floats(UDSP_VSINC_ZEROS)) *
+                        sizeof(float));
+
+  if (!player || !table) {
+    free(player);
+    free(table);
     return NULL;
   }
-  pl->streams = streams;
+
+  player->streams = streams;
   for (int i = 0; i < CUES; i++) {
-    pl->cue[i].slot = -1;
+    player->cue[i].slot = -1;
   }
-  pl->vs_table = t;
-  udsp_vsinc_init(&pl->vs, UDSP_VSINC_ZEROS, t);
-  udsp_vsinc_rows(&pl->vs, t + points);
-  return pl;
+
+  player->vs_table = table;
+  udsp_vsinc_init(&player->vs, UDSP_VSINC_ZEROS, table);
+  udsp_vsinc_rows(&player->vs, table + points);
+
+  return player;
 }
 
-static void cue_free(DAW_CLIP_PLAYER *pl, CUE *c) {
-  daw_stream_release(pl->streams, c->slot);
-  c->slot = -1;
-  c->sample = NULL;
+static void cue_free(DAW_CLIP_PLAYER *player, CUE *cue) {
+  daw_stream_release(player->streams, cue->slot);
+  cue->slot = -1;
+  cue->sample = NULL;
 }
 
-void daw_clip_player_free(DAW_CLIP_PLAYER *pl) {
-  if (!pl) {
+void daw_clip_player_free(DAW_CLIP_PLAYER *player) {
+  if (!player) {
     return;
   }
+
   for (int i = 0; i < CUES; i++) {
-    if (pl->cue[i].slot >= 0) {
-      cue_free(pl, &pl->cue[i]);
+    if (player->cue[i].slot >= 0) {
+      cue_free(player, &player->cue[i]);
     }
   }
-  free(pl->vs_table);
-  free(pl);
+
+  free(player->vs_table);
+  free(player);
 }
 
 static int by_start(const void *a, const void *b) {
-  const DAW_AUDIO_REGION *x = a, *y = b;
+  const DAW_AUDIO_REGION *x = a;
+  const DAW_AUDIO_REGION *y = b;
   return x->start < y->start ? -1 : x->start > y->start;
 }
 
@@ -99,33 +106,39 @@ static I128 floor_div(I128 a, I128 b) {
 }
 
 /* a warped clip's frames a tick: rate * 60000 / (bpm_milli * PPQN) */
-static void clip_rate(const DAW_CLIP *c, uint64_t *num, uint64_t *den) {
-  *num = (uint64_t)c->sample->rate * 60000u;
-  *den = (uint64_t)c->bpm_milli * DAW_PPQN;
+static void clip_rate(const DAW_CLIP *clip, uint64_t *num, uint64_t *den) {
+  *num = (uint64_t)clip->sample->rate * 60000u;
+  *den = (uint64_t)clip->bpm_milli * DAW_PPQN;
 }
 
-static int warped(const DAW_CLIP *c) {
-  return c->warp && c->bpm_milli && c->sample && c->sample->rate;
+static int warped(const DAW_CLIP *clip) {
+  return clip->warp && clip->bpm_milli && clip->sample && clip->sample->rate;
 }
 
 uint32_t daw_clip_guess_bpm(uint64_t frames, uint32_t rate) {
   if (!rate || !frames) {
     return 0;
   }
+
   const double secs = (double)frames / rate;
-  if (secs > 32.0 || secs < 0.25) { /* a take or a song; a hit */
+  if (secs > 32.0 || secs < 0.25) {
+    /* a take or a song; a hit */
     return 0;
   }
+
   uint32_t best = 0;
   double off = 0;
+
   for (uint32_t beats = 1; beats <= 256; beats *= 2) {
     const double bpm = beats * 60.0 / secs;
     const double d = bpm > 120.0 ? bpm / 120.0 : 120.0 / bpm;
+
     if (bpm >= 60.0 && bpm <= 240.0 && (!best || d < off)) {
       best = (uint32_t)(bpm * 1000.0 + 0.5);
       off = d;
     }
   }
+
   return best;
 }
 
@@ -136,280 +149,358 @@ typedef struct {
   uint64_t num, den;
 } WSEG;
 
-/* c's map as stretches into w (at most c->n_markers + 1): its BPM's from
- * its offset, or from the markers -- their BPM's before the first and
+/* `clip`'s map as stretches into w (at most clip->n_markers + 1): its BPM's
+ * from its offset, or from the markers -- their BPM's before the first and
  * past the last, the joining speed between two */
-static size_t wsegs(const DAW_CLIP *c, WSEG *w) {
-  uint64_t num, den;
-  clip_rate(c, &num, &den);
-  const size_t n = c->n_markers;
-  if (!n) {
-    w[0] = (WSEG){INT64_MIN, INT64_MAX, 0, c->offset, num, den};
+static size_t wsegs(const DAW_CLIP *clip, WSEG *w) {
+  uint64_t num;
+  uint64_t den;
+  clip_rate(clip, &num, &den);
+
+  const size_t n_markers = clip->n_markers;
+  if (!n_markers) {
+    w[0] = (WSEG){INT64_MIN, INT64_MAX, 0, clip->offset, num, den};
     return 1;
   }
-  const DAW_WARP_MARKER *mk = c->markers;
-  w[0] = (WSEG){INT64_MIN, mk[0].tick, mk[0].tick, mk[0].frame, num, den};
-  for (size_t i = 0; i + 1 < n; i++) {
-    w[i + 1] = (WSEG){mk[i].tick,
-                      mk[i + 1].tick,
-                      mk[i].tick,
-                      mk[i].frame,
-                      (uint64_t)(mk[i + 1].frame - mk[i].frame),
-                      (uint64_t)(mk[i + 1].tick - mk[i].tick)};
+
+  const DAW_WARP_MARKER *marker = clip->markers;
+  w[0] = (WSEG){INT64_MIN, marker[0].tick, marker[0].tick, marker[0].frame, num,
+                den};
+
+  for (size_t i = 0; i + 1 < n_markers; i++) {
+    w[i + 1] = (WSEG){marker[i].tick,
+                      marker[i + 1].tick,
+                      marker[i].tick,
+                      marker[i].frame,
+                      (uint64_t)(marker[i + 1].frame - marker[i].frame),
+                      (uint64_t)(marker[i + 1].tick - marker[i].tick)};
   }
-  w[n] = (WSEG){mk[n - 1].tick,  INT64_MAX, mk[n - 1].tick,
-                mk[n - 1].frame, num,       den};
-  return n + 1;
+
+  w[n_markers] =
+      (WSEG){marker[n_markers - 1].tick,  INT64_MAX, marker[n_markers - 1].tick,
+             marker[n_markers - 1].frame, num,       den};
+  return n_markers + 1;
 }
 
 /* the stretch tick u is in */
-static const WSEG *wseg_at(const WSEG *w, size_t n, int64_t u) {
+static const WSEG *wseg_at(const WSEG *w, size_t count, int64_t u) {
   size_t i = 0;
-  while (i + 1 < n && u >= w[i].hi) {
+  while (i + 1 < count && u >= w[i].hi) {
     i++;
   }
+
   return &w[i];
 }
 
 #define WSEG_MAX(c) ((c)->n_markers + 1)
 
-float daw_clip_level(const DAW_CLIP *c) {
-  const float g = udsp_gain_from_db(c->gain);
-  const int norm = (c->fx & DAW_CLIP_NORMALIZE) && c->sample->peak > 1e-5f;
-  return norm ? g / c->sample->peak : g;
+float daw_clip_level(const DAW_CLIP *clip) {
+  const float gain = udsp_gain_from_db(clip->gain);
+  const int norm =
+      (clip->fx & DAW_CLIP_NORMALIZE) && clip->sample->peak > 1e-5f;
+  return norm ? gain / clip->sample->peak : gain;
 }
 
-double daw_clip_source(const DAW_CLIP *c, const DAW_TEMPO_MAP *m, int64_t f) {
-  const int64_t start = daw_tempo_map_frame(m, c->start);
-  if (!warped(c)) {
-    return (double)c->offset + (double)(f - start);
+double daw_clip_source(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
+                       int64_t frame) {
+  const int64_t start = daw_tempo_map_frame(tempo_map, clip->start);
+  if (!warped(clip)) {
+    return (double)clip->offset + (double)(frame - start);
   }
-  const int64_t tick = daw_tempo_map_tick(m, f);
-  const DAW_TEMPO_SEG *s = daw_tempo_map_at(m, tick);
+
+  const int64_t tick = daw_tempo_map_tick(tempo_map, frame);
+  const DAW_TEMPO_SEG *seg = daw_tempo_map_at(tempo_map, tick);
   /* the frame's exact tick in its segment, then the clip's frames */
-  const double t = (double)s->tick + (double)(f - s->frame) *
-                                         (double)s->rate.den /
-                                         (double)s->rate.num;
-  WSEG ws[WSEG_MAX(c)];
-  const size_t nw = wsegs(c, ws);
-  const double u = t - (double)c->start;
-  const WSEG *w = wseg_at(ws, nw, (int64_t)u);
+  const double t = (double)seg->tick + (double)(frame - seg->frame) *
+                                           (double)seg->rate.den /
+                                           (double)seg->rate.num;
+  WSEG segs[WSEG_MAX(clip)];
+  const size_t wanted = wsegs(clip, segs);
+  const double u = t - (double)clip->start;
+  const WSEG *w = wseg_at(segs, wanted, (int64_t)u);
+
   return (double)w->f0 + (u - (double)w->u0) * (double)w->num / w->den;
 }
 
-int64_t daw_clip_offset_at(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+int64_t daw_clip_offset_at(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
                            int64_t tick) {
-  if (!warped(c)) {
-    return c->offset + daw_tempo_map_frame(m, tick) -
-           daw_tempo_map_frame(m, c->start);
+  if (!warped(clip)) {
+    return clip->offset + daw_tempo_map_frame(tempo_map, tick) -
+           daw_tempo_map_frame(tempo_map, clip->start);
   }
-  WSEG ws[WSEG_MAX(c)];
-  const size_t nw = wsegs(c, ws);
-  const int64_t u = tick - c->start;
-  const WSEG *w = wseg_at(ws, nw, u);
+
+  WSEG segs[WSEG_MAX(clip)];
+  const size_t wanted = wsegs(clip, segs);
+  const int64_t u = tick - clip->start;
+  const WSEG *w = wseg_at(segs, wanted, u);
+
   return w->f0 + (int64_t)floor_div((I128)(u - w->u0) * w->num, w->den);
 }
 
-int64_t daw_clip_tick_of(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+int64_t daw_clip_tick_of(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
                          int64_t frame) {
-  if (!warped(c)) {
-    const int64_t f = daw_tempo_map_frame(m, c->start) - c->offset + frame;
-    int64_t t = daw_tempo_map_tick(m, f > 0 ? f : 0);
-    if (f < 0) { /* before the timeline: by the first segment's rate */
-      const DAW_TEMPO r = m->segs[0].rate;
-      return -(int64_t)(((I128)(-f) * r.den) / r.num);
+  if (!warped(clip)) {
+    const int64_t from_frame =
+        daw_tempo_map_frame(tempo_map, clip->start) - clip->offset + frame;
+    int64_t tick =
+        daw_tempo_map_tick(tempo_map, from_frame > 0 ? from_frame : 0);
+
+    if (from_frame < 0) {
+      /* before the timeline: by the first segment's rate */
+      const DAW_TEMPO tempo = tempo_map->segs[0].rate;
+      return -(int64_t)(((I128)(-from_frame) * tempo.den) / tempo.num);
     }
-    while (daw_tempo_map_frame(m, t) < f) {
-      t++;
+
+    while (daw_tempo_map_frame(tempo_map, tick) < from_frame) {
+      tick++;
     }
-    return t;
+
+    return tick;
   }
-  WSEG ws[WSEG_MAX(c)];
-  const size_t nw = wsegs(c, ws);
+
+  WSEG segs[WSEG_MAX(clip)];
+  const size_t wanted = wsegs(clip, segs);
   /* the stretch whose frames hold it (the map rises), then the first
    * tick whose frame reaches it: u0 + ceil((frame - f0) * den / num) */
   size_t i = 0;
-  while (i + 1 < nw && frame >= ws[i + 1].f0) {
+
+  while (i + 1 < wanted && frame >= segs[i + 1].f0) {
     i++;
   }
-  const WSEG *w = &ws[i];
-  const I128 d = (I128)(frame - w->f0) * w->den;
-  return c->start + w->u0 + (int64_t)(-floor_div(-d, w->num));
+
+  const WSEG *w = &segs[i];
+  const I128 i128 = (I128)(frame - w->f0) * w->den;
+  return clip->start + w->u0 + (int64_t)(-floor_div(-i128, w->num));
 }
 
-int64_t daw_clip_sample_end(const DAW_CLIP *c, const DAW_TEMPO_MAP *m) {
-  if (!c->sample || !c->sample->total) {
+int64_t daw_clip_sample_end(const DAW_CLIP *clip,
+                            const DAW_TEMPO_MAP *tempo_map) {
+  if (!clip->sample || !clip->sample->total) {
     return INT64_MAX;
   }
-  if (!warped(c)) {
-    return daw_tempo_map_frame(m, c->start) + (int64_t)c->sample->total -
-           c->offset;
+
+  if (!warped(clip)) {
+    return daw_tempo_map_frame(tempo_map, clip->start) +
+           (int64_t)clip->sample->total - clip->offset;
   }
-  return daw_tempo_map_frame(m,
-                             daw_clip_tick_of(c, m, (int64_t)c->sample->total));
+
+  return daw_tempo_map_frame(
+      tempo_map,
+      daw_clip_tick_of(clip, tempo_map, (int64_t)clip->sample->total));
 }
 
-/* clip c's regions [cs, ce) on m -- one per tempo segment and stretch
- * of its map -- into r (at most most_regions(c, m)); their number */
-static size_t warp_regions(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
-                           int64_t cs, int64_t ce, DAW_AUDIO_REGION *r) {
-  WSEG ws[WSEG_MAX(c)];
-  const size_t nw = wsegs(c, ws);
-  const int64_t total = c->sample->total ? (int64_t)c->sample->total : -1;
-  size_t k = 0;
-  for (size_t j = 0; j < nw; j++) {
-    const WSEG *w = &ws[j];
+/* clip `clip`'s regions [`clip_start`, `clip_end`) on `tempo_map` -- one per
+ * tempo segment and stretch of its map -- into `region` (at most
+ * most_regions(`clip`, `tempo_map`)); their number */
+static size_t warp_regions(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
+                           int64_t clip_start, int64_t clip_end,
+                           DAW_AUDIO_REGION *region) {
+  WSEG segs[WSEG_MAX(clip)];
+  const size_t wanted = wsegs(clip, segs);
+  const int64_t total = clip->sample->total ? (int64_t)clip->sample->total : -1;
+  size_t idx = 0;
+
+  for (size_t j = 0; j < wanted; j++) {
+    const WSEG *w = &segs[j];
     /* the stretch's frames on the timeline */
-    const int64_t wf0 = w->lo == INT64_MIN
-                            ? INT64_MIN
-                            : daw_tempo_map_frame(m, c->start + w->lo);
-    const int64_t wf1 = w->hi == INT64_MAX
-                            ? INT64_MAX
-                            : daw_tempo_map_frame(m, c->start + w->hi);
+    const int64_t wf0 =
+        w->lo == INT64_MIN
+            ? INT64_MIN
+            : daw_tempo_map_frame(tempo_map, clip->start + w->lo);
+    const int64_t wf1 =
+        w->hi == INT64_MAX
+            ? INT64_MAX
+            : daw_tempo_map_frame(tempo_map, clip->start + w->hi);
     /* only the segments under the clip (a ramp's are many) */
-    const size_t from = (size_t)(daw_tempo_map_at(m, c->start) - m->segs);
-    for (size_t i = from; i < m->n && m->segs[i].frame < ce; i++) {
-      const DAW_TEMPO_SEG *s = &m->segs[i];
-      const int64_t seg_end = i + 1 < m->n ? m->segs[i + 1].frame : INT64_MAX;
-      int64_t f0 = cs > s->frame ? cs : s->frame;
+    const size_t from =
+        (size_t)(daw_tempo_map_at(tempo_map, clip->start) - tempo_map->segs);
+
+    for (size_t i = from;
+         i < tempo_map->n && tempo_map->segs[i].frame < clip_end; i++) {
+      const DAW_TEMPO_SEG *seg = &tempo_map->segs[i];
+      const int64_t seg_end =
+          i + 1 < tempo_map->n ? tempo_map->segs[i + 1].frame : INT64_MAX;
+      int64_t f0 = clip_start > seg->frame ? clip_start : seg->frame;
       f0 = f0 > wf0 ? f0 : wf0;
-      int64_t f1 = ce < seg_end ? ce : seg_end;
-      f1 = f1 < wf1 ? f1 : wf1;
-      if (f1 <= f0) {
+      int64_t frame1 = clip_end < seg_end ? clip_end : seg_end;
+
+      frame1 = frame1 < wf1 ? frame1 : wf1;
+      if (frame1 <= f0) {
         continue;
       }
+
       /* the sample's position at f0, exact: f0' + (u(f0) - u0) * num /
-       * den, u(f0) = s->tick - start + (f0 - s->frame) * sden / snum */
-      const I128 nu = (I128)(s->tick - c->start - w->u0) * s->rate.num +
-                      (I128)(f0 - s->frame) * s->rate.den;
-      const I128 n = nu * w->num;
-      const I128 d = (I128)s->rate.num * w->den;
-      const I128 whole = floor_div(n, d);
-      const uint64_t step = (uint64_t)(((I128)w->num * s->rate.den << 32) /
-                                       ((I128)w->den * s->rate.num));
-      DAW_AUDIO_REGION *g = &r[k];
-      g->offset = w->f0 + (int64_t)whole;
-      g->frac = (uint32_t)(((n - whole * d) << 32) / d);
-      g->step = step ? step : 1;
-      if (total >= 0) { /* past the sample's end: only silence */
-        const I128 left = ((I128)(total - g->offset) << 32) - g->frac;
+       * den, u(f0) = seg->tick - start + (f0 - seg->frame) * sden / snum */
+      const I128 nu = (I128)(seg->tick - clip->start - w->u0) * seg->rate.num +
+                      (I128)(f0 - seg->frame) * seg->rate.den;
+      const I128 i128 = nu * w->num;
+      const I128 other_i128 = (I128)seg->rate.num * w->den;
+      const I128 whole = floor_div(i128, other_i128);
+      const uint64_t step = (uint64_t)(((I128)w->num * seg->rate.den << 32) /
+                                       ((I128)w->den * seg->rate.num));
+      DAW_AUDIO_REGION *this_region = &region[idx];
+
+      this_region->offset = w->f0 + (int64_t)whole;
+      this_region->frac =
+          (uint32_t)(((i128 - whole * other_i128) << 32) / other_i128);
+      this_region->step = step ? step : 1;
+
+      if (total >= 0) {
+        /* past the sample's end: only silence */
+        const I128 left =
+            ((I128)(total - this_region->offset) << 32) - this_region->frac;
         const int64_t frames =
-            left <= 0 ? 0 : (int64_t)((left + g->step - 1) / g->step);
-        f1 = f0 + frames < f1 ? f0 + frames : f1;
+            left <= 0
+                ? 0
+                : (int64_t)((left + this_region->step - 1) / this_region->step);
+
+        frame1 = f0 + frames < frame1 ? f0 + frames : frame1;
       }
-      if (g->offset < 0 && f1 > f0) {
+
+      if (this_region->offset < 0 && frame1 > f0) {
         /* before the sample's start: silence until it begins */
-        const I128 before = ((I128)(-g->offset) << 32) - g->frac;
-        const int64_t skip = (int64_t)((before + g->step - 1) / g->step);
-        if (skip >= f1 - f0) {
+        const I128 before =
+            ((I128)(-this_region->offset) << 32) - this_region->frac;
+        const int64_t skip =
+            (int64_t)((before + this_region->step - 1) / this_region->step);
+
+        if (skip >= frame1 - f0) {
           continue;
         }
-        const uint64_t at = (uint64_t)g->frac + (uint64_t)skip * g->step;
-        g->offset += (int64_t)(at >> 32);
-        g->frac = (uint32_t)at;
+
+        const uint64_t at =
+            (uint64_t)this_region->frac + (uint64_t)skip * this_region->step;
+        this_region->offset += (int64_t)(at >> 32);
+        this_region->frac = (uint32_t)at;
         f0 += skip;
       }
-      if (f1 <= f0) {
+
+      if (frame1 <= f0) {
         continue;
       }
-      g->start = f0;
-      g->end = f1;
-      k++;
+
+      this_region->start = f0;
+      this_region->end = frame1;
+      idx++;
     }
   }
-  qsort(r, k, sizeof(*r), by_start);
-  return k;
+
+  qsort(region, idx, sizeof(*region), by_start);
+  return idx;
 }
 
 /* a warped clip's regions at most: the tempo segments under it and its
  * stretches -- two cuts of one line make at most that many pieces (a
  * ramp's steps are segments: thousands, not the whole map's per clip) */
-static size_t most_regions(const DAW_CLIP *c, const DAW_TEMPO_MAP *m) {
-  const int64_t end = c->start + (c->length > 0 ? c->length : 1) - 1;
-  const size_t segs =
-      (size_t)(daw_tempo_map_at(m, end) - daw_tempo_map_at(m, c->start)) + 1;
-  return segs + WSEG_MAX(c);
+static size_t most_regions(const DAW_CLIP *clip,
+                           const DAW_TEMPO_MAP *tempo_map) {
+  const int64_t end = clip->start + (clip->length > 0 ? clip->length : 1) - 1;
+  const size_t segs = (size_t)(daw_tempo_map_at(tempo_map, end) -
+                               daw_tempo_map_at(tempo_map, clip->start)) +
+                      1;
+  return segs + WSEG_MAX(clip);
 }
 
-int daw_clips_regions(const DAW_TRACK *t, const DAW_TEMPO_MAP *m,
-                      int64_t song_end, DAW_AUDIO_REGION **out, size_t *n) {
+int daw_clips_regions(const DAW_TRACK *track, const DAW_TEMPO_MAP *tempo_map,
+                      int64_t song_end, DAW_AUDIO_REGION **out, size_t *count) {
   *out = NULL;
-  *n = 0;
-  size_t k = 0;
-  for (size_t i = 0; i < t->n_clips; i++) {
-    const DAW_CLIP *c = t->clips[i];
-    k += c->sample && !c->sample->loading && !c->muted
-             ? (warped(c) && !c->render ? most_regions(c, m) : 1)
-             : 0;
+  *count = 0;
+  size_t idx = 0;
+
+  for (size_t i = 0; i < track->n_clips; i++) {
+    const DAW_CLIP *clip = track->clips[i];
+    idx += clip->sample && !clip->sample->loading && !clip->muted
+               ? (warped(clip) && !clip->render ? most_regions(clip, tempo_map)
+                                                : 1)
+               : 0;
   }
-  if (!k) {
+
+  if (!idx) {
     return 1;
   }
-  DAW_AUDIO_REGION *r = malloc(k * sizeof(*r));
-  if (!r) {
+
+  DAW_AUDIO_REGION *region = malloc(idx * sizeof(*region));
+  if (!region) {
     return 0;
   }
-  k = 0;
-  for (size_t i = 0; i < t->n_clips; i++) {
-    const DAW_CLIP *c = t->clips[i];
-    if (!c->sample || c->sample->loading || c->muted ||
-        ((c->fx & DAW_CLIP_REVERSE) && !c->sample->total)) {
+
+  idx = 0;
+  for (size_t i = 0; i < track->n_clips; i++) {
+    const DAW_CLIP *clip = track->clips[i];
+    if (!clip->sample || clip->sample->loading || clip->muted ||
+        ((clip->fx & DAW_CLIP_REVERSE) && !clip->sample->total)) {
       continue; /* still loading, or deactivated: silent */
     }
-    const int64_t cs = daw_tempo_map_frame(m, c->start);
-    int64_t ce = daw_tempo_map_frame(m, c->start + c->length);
-    ce = ce < song_end ? ce : song_end;
+
+    const int64_t frame = daw_tempo_map_frame(tempo_map, clip->start);
+    int64_t frame_at =
+        daw_tempo_map_frame(tempo_map, clip->start + clip->length);
+    frame_at = frame_at < song_end ? frame_at : song_end;
     size_t got;
-    if (c->render) {
+
+    if (clip->render) {
       /* its render (tonal.h): the clip's frames from its start, as it
        * sounds -- already reversed */
-      DAW_AUDIO_REGION *g = &r[k];
-      g->start = cs;
-      g->end = cs + (int64_t)c->render->total < ce
-                   ? cs + (int64_t)c->render->total
-                   : ce;
-      g->offset = 0;
-      g->frac = 0;
-      g->step = DAW_CLIP_STEP_ONE;
-      got = g->end > g->start;
-    } else if (warped(c)) {
-      got = warp_regions(c, m, cs, ce, &r[k]);
-    } else {
-      DAW_AUDIO_REGION *g = &r[k];
-      g->start = cs;
-      g->end = ce;
-      /* past the sample's end it would only be silence */
-      if (c->sample->total) {
-        int64_t left = (int64_t)c->sample->total - c->offset;
-        g->end = g->start + left < g->end ? g->start + left : g->end;
-      }
-      g->offset = c->offset;
-      g->frac = 0;
-      g->step = DAW_CLIP_STEP_ONE;
-      got = g->end > g->start;
+      DAW_AUDIO_REGION *this_region = &region[idx];
+      this_region->start = frame;
+      this_region->end = frame + (int64_t)clip->render->total < frame_at
+                             ? frame + (int64_t)clip->render->total
+                             : frame_at;
+      this_region->offset = 0;
+      this_region->frac = 0;
+      this_region->step = DAW_CLIP_STEP_ONE;
+      got = this_region->end > this_region->start;
     }
+
+    else if (warped(clip)) {
+      got = warp_regions(clip, tempo_map, frame, frame_at, &region[idx]);
+    }
+
+    else {
+      DAW_AUDIO_REGION *this_region = &region[idx];
+      this_region->start = frame;
+      this_region->end = frame_at;
+
+      /* past the sample's end it would only be silence */
+      if (clip->sample->total) {
+        int64_t left = (int64_t)clip->sample->total - clip->offset;
+        this_region->end = this_region->start + left < this_region->end
+                               ? this_region->start + left
+                               : this_region->end;
+      }
+
+      this_region->offset = clip->offset;
+      this_region->frac = 0;
+      this_region->step = DAW_CLIP_STEP_ONE;
+      got = this_region->end > this_region->start;
+    }
+
     /* the fade out ends where the clip's sound does: its end, or its
      * sample's (the last region's end, cut there) */
-    const int64_t sounds_to = got ? r[k + got - 1].end : ce;
+    const int64_t sounds_to = got ? region[idx + got - 1].end : frame_at;
     for (size_t j = 0; j < got; j++) {
-      DAW_AUDIO_REGION *g = &r[k + j];
-      g->sample = c->render ? c->render : c->sample;
+      DAW_AUDIO_REGION *this_region = &region[idx + j];
+      this_region->sample = clip->render ? clip->render : clip->sample;
       /* inverted: the sign, so its fades and a toggle stay what they are */
-      g->gain =
-          (c->fx & DAW_CLIP_INVERT) ? -daw_clip_level(c) : daw_clip_level(c);
-      g->fx = c->render ? c->fx & ~(uint32_t)DAW_CLIP_REVERSE : c->fx;
-      g->fade_in = c->fade_in;
-      g->fade_out = c->fade_out;
-      g->k_in = daw_clip_fade_k(c->curve_in);
-      g->k_out = daw_clip_fade_k(c->curve_out);
-      g->clip_start = cs;
-      g->clip_end = sounds_to;
+      this_region->gain = (clip->fx & DAW_CLIP_INVERT) ? -daw_clip_level(clip)
+                                                       : daw_clip_level(clip);
+      this_region->fx =
+          clip->render ? clip->fx & ~(uint32_t)DAW_CLIP_REVERSE : clip->fx;
+      this_region->fade_in = clip->fade_in;
+      this_region->fade_out = clip->fade_out;
+      this_region->k_in = daw_clip_fade_k(clip->curve_in);
+      this_region->k_out = daw_clip_fade_k(clip->curve_out);
+      this_region->clip_start = frame;
+      this_region->clip_end = sounds_to;
     }
-    k += got;
+
+    idx += got;
   }
-  qsort(r, k, sizeof(*r), by_start);
-  *out = r;
-  *n = k;
+
+  qsort(region, idx, sizeof(*region), by_start);
+  *out = region;
+  *count = idx;
+
   return 1;
 }
 
@@ -421,225 +512,274 @@ typedef struct {
   int back;
 } WANT;
 
-static int backward(const DAW_AUDIO_REGION *g) {
-  return (g->fx & DAW_CLIP_REVERSE) != 0;
+static int backward(const DAW_AUDIO_REGION *region) {
+  return (region->fx & DAW_CLIP_REVERSE) != 0;
 }
 
 /* where a sample's head starts in its mirror: frames from there on are
  * in memory */
-static uint64_t mirror_head(const DAW_SAMPLE *s) {
-  return s->total > s->frame_count ? s->total - s->frame_count : 0;
+static uint64_t mirror_head(const DAW_SAMPLE *sample) {
+  return sample->total > sample->frame_count
+             ? sample->total - sample->frame_count
+             : 0;
 }
 
-/* the frame where region g's streaming starts when it plays from its
- * frame f on: f itself past the head, else the head's end */
-static uint64_t stream_from(const DAW_AUDIO_REGION *g, uint64_t f) {
-  const uint64_t head = g->sample->frame_count;
-  return f > head ? f : head;
+/* the frame where region `region`'s streaming starts when it plays from its
+ * `frame` on: `frame` itself past the head, else the head's end */
+static uint64_t stream_from(const DAW_AUDIO_REGION *region, uint64_t frame) {
+  const uint64_t head = region->sample->frame_count;
+  return frame > head ? frame : head;
 }
 
-static int is_warped(const DAW_AUDIO_REGION *g) {
-  return g->step != DAW_CLIP_STEP_ONE || g->frac;
+static int is_warped(const DAW_AUDIO_REGION *region) {
+  return region->step != DAW_CLIP_STEP_ONE || region->frac;
 }
 
-/* warped region g's position at timeline frame p (inside it) */
-static void pos_at(const DAW_AUDIO_REGION *g, int64_t p, int64_t *frame,
+/* warped region `region`'s position at timeline frame `pos` (inside it) */
+static void pos_at(const DAW_AUDIO_REGION *region, int64_t pos, int64_t *frame,
                    uint32_t *frac) {
-  const uint64_t at = (uint64_t)g->frac + (uint64_t)(p - g->start) * g->step;
-  *frame = g->offset + (int64_t)(at >> 32);
+  const uint64_t at =
+      (uint64_t)region->frac + (uint64_t)(pos - region->start) * region->step;
+  *frame = region->offset + (int64_t)(at >> 32);
   *frac = (uint32_t)at;
 }
 
 /* whether the window goes on to frames from lo: the same sample, lo
  * inside it -- the next frames read past its end */
-static int window_goes_on(const DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s,
-                          int back, int64_t lo) {
-  return pl->win_sample == s && pl->win_back == back && lo >= pl->win_lo &&
-         lo <= pl->win_lo + (int64_t)pl->win_n;
+static int window_goes_on(const DAW_CLIP_PLAYER *player,
+                          const DAW_SAMPLE *sample, int back, int64_t lo) {
+  return player->win_sample == sample && player->win_back == back &&
+         lo >= player->win_lo && lo <= player->win_lo + (int64_t)player->win_n;
 }
 
-/* the sample's frame region g reads next when it plays from p on: at
+/* the sample's frame `region` reads next when it plays from `pos` on: at
  * its own speed the frame there, warped where the window's read goes on
  * (or starts) */
-static int64_t next_read(const DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *g,
-                         int64_t p) {
-  if (!is_warped(g)) {
-    return g->offset + (p - g->start);
+static int64_t next_read(const DAW_CLIP_PLAYER *player,
+                         const DAW_AUDIO_REGION *region, int64_t pos) {
+  if (!is_warped(region)) {
+    return region->offset + (pos - region->start);
   }
-  int64_t f, lo, hi;
+
+  int64_t frame;
+  int64_t lo;
+  int64_t hi;
   uint32_t fr;
-  pos_at(g, p, &f, &fr);
-  udsp_vsinc_span(&pl->vs, f, fr, g->step, 1, &lo, &hi);
-  if (window_goes_on(pl, g->sample, backward(g), lo)) {
-    return pl->win_lo + (int64_t)pl->win_n;
+  pos_at(region, pos, &frame, &fr);
+  udsp_vsinc_span(&player->vs, frame, fr, region->step, 1, &lo, &hi);
+
+  if (window_goes_on(player, region->sample, backward(region), lo)) {
+    return player->win_lo + (int64_t)player->win_n;
   }
+
   return lo < 0 ? 0 : lo;
 }
 
-/* what playing on from frame p (dist frames away from now) will stream
+/* what playing on from frame `pos` (dist frames away from now) will stream
  * within LOOK: the region there and those after it, up to max wants */
-static size_t wants_from(const DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r,
-                         size_t n, int64_t p, int64_t dist, WANT *w,
-                         size_t max) {
+static size_t wants_from(const DAW_CLIP_PLAYER *player,
+                         const DAW_AUDIO_REGION *region, size_t count,
+                         int64_t pos, int64_t dist, WANT *w, size_t max) {
   size_t got = 0;
-  for (size_t i = 0; i < n && got < max; i++) {
-    const DAW_AUDIO_REGION *g = &r[i];
-    if (g->end <= p || !g->sample->streamed) {
+  for (size_t i = 0; i < count && got < max; i++) {
+    const DAW_AUDIO_REGION *this_region = &region[i];
+    if (this_region->end <= pos || !this_region->sample->streamed) {
       continue;
     }
-    const int64_t from = g->start > p ? g->start : p;
-    const int64_t away = dist + (from - p);
+
+    const int64_t from = this_region->start > pos ? this_region->start : pos;
+    const int64_t away = dist + (from - pos);
+
     if (away >= LOOK) {
       break;
     }
-    const uint64_t f = (uint64_t)next_read(pl, g, from);
+
+    const uint64_t frame = (uint64_t)next_read(player, this_region, from);
     /* the mirror streams first and ends in the head */
-    const int back = backward(g);
-    if (back && f >= mirror_head(g->sample)) {
+    const int back = backward(this_region);
+
+    if (back && frame >= mirror_head(this_region->sample)) {
       continue;
     }
-    const uint64_t s = back ? f : stream_from(g, f);
+
+    const uint64_t s = back ? frame : stream_from(this_region, frame);
     /* reached within the look, and inside the region (a warped one's
      * last read: its end's position and the kernel's reach) */
-    int64_t last = g->offset + (g->end - g->start);
-    if (is_warped(g)) {
+    int64_t last =
+        this_region->offset + (this_region->end - this_region->start);
+
+    if (is_warped(this_region)) {
       uint32_t fr;
-      pos_at(g, g->end, &last, &fr);
+      pos_at(this_region, this_region->end, &last, &fr);
       last += REACH;
     }
-    const uint64_t ahead = s > f ? s - f : 0;
+
+    const uint64_t ahead = s > frame ? s - frame : 0;
     if (away + (int64_t)ahead < LOOK && (int64_t)s < last) {
-      w[got++] = (WANT){g->sample, s, back};
+      w[got++] = (WANT){this_region->sample, s, back};
     }
   }
+
   return got;
 }
 
-static CUE *cue_for(DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s, uint64_t f,
-                    int back) {
+static CUE *cue_for(DAW_CLIP_PLAYER *player, const DAW_SAMPLE *sample,
+                    uint64_t frame, int back) {
   for (int i = 0; i < CUES; i++) {
-    CUE *c = &pl->cue[i];
-    if (c->slot >= 0 && c->sample == s && c->next == f && c->back == back) {
-      return c;
+    CUE *cue = &player->cue[i];
+    if (cue->slot >= 0 && cue->sample == sample && cue->next == frame &&
+        cue->back == back) {
+      return cue;
     }
   }
+
   return NULL;
 }
 
-static CUE *cue_claim(DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s, uint64_t f,
-                      int back) {
+static CUE *cue_claim(DAW_CLIP_PLAYER *player, const DAW_SAMPLE *sample,
+                      uint64_t frame, int back) {
   for (int i = 0; i < CUES; i++) {
-    CUE *c = &pl->cue[i];
-    if (c->slot < 0) {
-      c->slot = back ? daw_stream_claim_back(pl->streams, s, f)
-                     : daw_stream_claim(pl->streams, s, f);
-      if (c->slot < 0) {
+    CUE *cue = &player->cue[i];
+    if (cue->slot < 0) {
+      cue->slot = back ? daw_stream_claim_back(player->streams, sample, frame)
+                       : daw_stream_claim(player->streams, sample, frame);
+      if (cue->slot < 0) {
         return NULL;
       }
-      c->sample = s;
-      c->next = f;
-      c->back = back;
-      return c;
+
+      cue->sample = sample;
+      cue->next = frame;
+      cue->back = back;
+
+      return cue;
     }
   }
+
   return NULL;
 }
 
 /* the slots made to match what's wanted from the block at p on: the
  * others let go, the missing ones claimed */
-static void cue_ahead(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
-                      const DAW_TRANSPORT *tr) {
+static void cue_ahead(DAW_CLIP_PLAYER *player, const DAW_AUDIO_REGION *region,
+                      size_t count, const DAW_TRANSPORT *transport) {
   WANT w[CUES];
-  size_t k = wants_from(pl, r, n, tr->frame, 0, w, CUES - 1);
+  size_t part =
+      wants_from(player, region, count, transport->frame, 0, w, CUES - 1);
+
   /* at the loop's end itself too: the next block is its start */
-  if (tr->playing && tr->looping && tr->loop_end >= tr->frame &&
-      tr->loop_end - tr->frame < LOOK) {
-    k += wants_from(pl, r, n, tr->loop_start, tr->loop_end - tr->frame, w + k,
-                    1);
+  if (transport->playing && transport->looping &&
+      transport->loop_end >= transport->frame &&
+      transport->loop_end - transport->frame < LOOK) {
+    part += wants_from(player, region, count, transport->loop_start,
+                       transport->loop_end - transport->frame, w + part, 1);
   }
+
   for (int i = 0; i < CUES; i++) {
-    CUE *c = &pl->cue[i];
+    CUE *cue = &player->cue[i];
     int wanted = 0;
-    for (size_t j = 0; j < k && !wanted; j++) {
-      wanted = c->sample == w[j].sample && c->next == w[j].frame &&
-               c->back == w[j].back;
+
+    for (size_t j = 0; j < part && !wanted; j++) {
+      wanted = cue->sample == w[j].sample && cue->next == w[j].frame &&
+               cue->back == w[j].back;
     }
-    if (c->slot >= 0 && !wanted) {
-      cue_free(pl, c);
+
+    if (cue->slot >= 0 && !wanted) {
+      cue_free(player, cue);
     }
   }
-  for (size_t j = 0; j < k; j++) {
-    if (!cue_for(pl, w[j].sample, w[j].frame, w[j].back)) {
-      cue_claim(pl, w[j].sample, w[j].frame, w[j].back);
+
+  for (size_t j = 0; j < part; j++) {
+    if (!cue_for(player, w[j].sample, w[j].frame, w[j].back)) {
+      cue_claim(player, w[j].sample, w[j].frame, w[j].back);
     }
   }
 }
 
-void daw_clips_cue(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
-                   const DAW_TRANSPORT *tr) {
-  if (pl->streams) {
-    cue_ahead(pl, r, n, tr);
+void daw_clips_cue(DAW_CLIP_PLAYER *player, const DAW_AUDIO_REGION *region,
+                   size_t count, const DAW_TRANSPORT *transport) {
+  if (player->streams) {
+    cue_ahead(player, region, count, transport);
   }
 }
 
 /* --- playing ----------------------------------------------------------------
  */
 
-/* frames [f, f + len) of a sample into dst: the head's from memory, the
- * rest from its slot (claimed now if nothing was ahead: silence until
- * the reader catches up) */
-static void fetch(DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s, uint64_t f,
-                  uint32_t len, float *dst) {
-  const uint32_t ch = s->channels;
-  uint32_t k = 0;
-  if (f < s->frame_count) {
-    uint64_t have = s->frame_count - f;
-    k = have < len ? (uint32_t)have : len;
-    memcpy(dst, s->frames + f * ch, (size_t)k * ch * sizeof(float));
+/* frames [`frame`, frame + len) of a sample into dst: the head's from memory,
+ * the rest from its slot (claimed now if nothing was ahead: silence until the
+ * reader catches up) */
+static void fetch(DAW_CLIP_PLAYER *player, const DAW_SAMPLE *sample,
+                  uint64_t frame, uint32_t len, float *dst) {
+  const uint32_t ch = sample->channels;
+  uint32_t idx = 0;
+
+  if (frame < sample->frame_count) {
+    uint64_t have = sample->frame_count - frame;
+    idx = have < len ? (uint32_t)have : len;
+    memcpy(dst, sample->frames + frame * ch, (size_t)idx * ch * sizeof(float));
   }
-  if (k == len) {
+
+  if (idx == len) {
     return;
   }
-  float *rest = dst + (size_t)k * ch;
-  const uint64_t from = f + k;
-  CUE *c = s->streamed && pl->streams ? cue_for(pl, s, from, 0) : NULL;
-  if (!c && s->streamed && pl->streams) {
-    c = cue_claim(pl, s, from, 0);
+
+  float *rest = dst + (size_t)idx * ch;
+  const uint64_t from = frame + idx;
+  CUE *cue = sample->streamed && player->streams
+                 ? cue_for(player, sample, from, 0)
+                 : NULL;
+
+  if (!cue && sample->streamed && player->streams) {
+    cue = cue_claim(player, sample, from, 0);
   }
-  if (!c) {
-    memset(rest, 0, (size_t)(len - k) * ch * sizeof(float));
+
+  if (!cue) {
+    memset(rest, 0, (size_t)(len - idx) * ch * sizeof(float));
     return;
   }
-  daw_stream_fetch(pl->streams, c->slot, from, len - k, rest);
-  c->next = from + (len - k);
+
+  daw_stream_fetch(player->streams, cue->slot, from, len - idx, rest);
+  cue->next = from + (len - idx);
 }
 
 /* the same in the sample's mirror: its slot first, then the head from
  * memory, backwards */
-static void fetch_back(DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s, uint64_t f,
-                       uint32_t len, float *dst) {
-  const uint32_t ch = s->channels;
-  const uint64_t head = mirror_head(s);
-  uint32_t k = 0;
-  if (f < head) {
-    k = head - f < len ? (uint32_t)(head - f) : len;
-    CUE *c = s->streamed && pl->streams ? cue_for(pl, s, f, 1) : NULL;
-    if (!c && s->streamed && pl->streams) {
-      c = cue_claim(pl, s, f, 1);
+static void fetch_back(DAW_CLIP_PLAYER *player, const DAW_SAMPLE *sample,
+                       uint64_t frame, uint32_t len, float *dst) {
+  const uint32_t ch = sample->channels;
+  const uint64_t head = mirror_head(sample);
+  uint32_t count = 0;
+
+  if (frame < head) {
+    count = head - frame < len ? (uint32_t)(head - frame) : len;
+    CUE *cue = sample->streamed && player->streams
+                   ? cue_for(player, sample, frame, 1)
+                   : NULL;
+
+    if (!cue && sample->streamed && player->streams) {
+      cue = cue_claim(player, sample, frame, 1);
     }
-    if (c) {
-      daw_stream_fetch(pl->streams, c->slot, f, k, dst);
-      c->next = f + k;
-    } else {
-      memset(dst, 0, (size_t)k * ch * sizeof(float));
+
+    if (cue) {
+      daw_stream_fetch(player->streams, cue->slot, frame, count, dst);
+      cue->next = frame + count;
+    }
+
+    else {
+      memset(dst, 0, (size_t)count * ch * sizeof(float));
     }
   }
-  for (; k < len; k++) {
-    const uint64_t m = f + k;
-    float *to = dst + (size_t)k * ch;
-    if (m < s->total) {
-      memcpy(to, s->frames + (s->total - 1 - m) * ch, ch * sizeof(float));
-    } else {
+
+  for (; count < len; count++) {
+    const uint64_t at = frame + count;
+    float *to = dst + (size_t)count * ch;
+
+    if (at < sample->total) {
+      memcpy(to, sample->frames + (sample->total - 1 - at) * ch,
+             ch * sizeof(float));
+    }
+
+    else {
       memset(to, 0, ch * sizeof(float));
     }
   }
@@ -647,123 +787,163 @@ static void fetch_back(DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s, uint64_t f,
 
 /* the sample's frames [lo, hi) in the window (slid on: what's behind
  * dropped, only what's new past its end read); NULL past its room */
-static const float *window(DAW_CLIP_PLAYER *pl, const DAW_SAMPLE *s, int back,
-                           int64_t lo, int64_t hi) {
-  const uint32_t ch = s->channels;
+static const float *window(DAW_CLIP_PLAYER *player, const DAW_SAMPLE *sample,
+                           int back, int64_t lo, int64_t hi) {
+  const uint32_t ch = sample->channels;
   if (hi - lo > WINDOW || ch > 2) {
     return NULL;
   }
-  if (window_goes_on(pl, s, back, lo)) {
-    const uint32_t drop = (uint32_t)(lo - pl->win_lo);
-    memmove(pl->win, pl->win + (size_t)drop * ch,
-            (size_t)(pl->win_n - drop) * ch * sizeof(float));
-    pl->win_lo = lo;
-    pl->win_n -= drop;
-  } else {
-    pl->win_sample = s;
-    pl->win_back = back;
-    pl->win_lo = lo;
-    pl->win_n = 0;
+
+  if (window_goes_on(player, sample, back, lo)) {
+    const uint32_t drop = (uint32_t)(lo - player->win_lo);
+    memmove(player->win, player->win + (size_t)drop * ch,
+            (size_t)(player->win_n - drop) * ch * sizeof(float));
+    player->win_lo = lo;
+    player->win_n -= drop;
   }
-  int64_t f = pl->win_lo + pl->win_n;
-  while (f < hi) {
-    float *dst = pl->win + (size_t)pl->win_n * ch;
-    const int64_t want = hi - f;
-    if (f < 0) { /* before the sample: silence */
-      const int64_t z = -f < want ? -f : want;
+
+  else {
+    player->win_sample = sample;
+    player->win_back = back;
+    player->win_lo = lo;
+    player->win_n = 0;
+  }
+
+  int64_t frame = player->win_lo + player->win_n;
+  while (frame < hi) {
+    float *dst = player->win + (size_t)player->win_n * ch;
+    const int64_t want = hi - frame;
+
+    if (frame < 0) {
+      /* before the sample: silence */
+      const int64_t z = -frame < want ? -frame : want;
       memset(dst, 0, (size_t)z * ch * sizeof(float));
-      pl->win_n += (uint32_t)z;
-      f += z;
+      player->win_n += (uint32_t)z;
+      frame += z;
       continue;
     }
+
     const uint32_t len = want < DAW_MAX_BLOCK ? (uint32_t)want : DAW_MAX_BLOCK;
     if (back) {
-      fetch_back(pl, s, (uint64_t)f, len, dst);
-    } else {
-      fetch(pl, s, (uint64_t)f, len, dst);
+      fetch_back(player, sample, (uint64_t)frame, len, dst);
     }
-    pl->win_n += len;
-    f += len;
+
+    else {
+      fetch(player, sample, (uint64_t)frame, len, dst);
+    }
+
+    player->win_n += len;
+    frame += len;
   }
-  return pl->win;
+
+  return player->win;
 }
 
-/* the gain at timeline frame t of g: its own and its fades' (from its
+/* the gain at timeline `frame` of `region`: its own and its fades' (from its
  * clip's edges: a warped clip is several regions) */
-static float gain_at(const DAW_AUDIO_REGION *g, int64_t t) {
-  float v = g->gain;
-  const int64_t in = t - g->clip_start, out = g->clip_end - t;
-  if (in < g->fade_in) {
-    v *= daw_clip_fade((float)in / (float)g->fade_in, g->k_in);
+static float gain_at(const DAW_AUDIO_REGION *region, int64_t frame) {
+  float gain = region->gain;
+  const int64_t in = frame - region->clip_start;
+  const int64_t out = region->clip_end - frame;
+
+  if (in < region->fade_in) {
+    gain *= daw_clip_fade((float)in / (float)region->fade_in, region->k_in);
   }
-  if (out < g->fade_out) {
-    v *= daw_clip_fade((float)out / (float)g->fade_out, g->k_out);
+
+  if (out < region->fade_out) {
+    gain *= daw_clip_fade((float)out / (float)region->fade_out, region->k_out);
   }
-  return v;
+
+  return gain;
 }
 
-void daw_clips_process(DAW_CLIP_PLAYER *pl, const DAW_AUDIO_REGION *r, size_t n,
-                       float *out, uint32_t frames, const DAW_TRANSPORT *tr) {
+void daw_clips_process(DAW_CLIP_PLAYER *player, const DAW_AUDIO_REGION *region,
+                       size_t count, float *out, uint32_t frames,
+                       const DAW_TRANSPORT *transport) {
   memset(out, 0, (size_t)frames * 2 * sizeof(float));
-  daw_clips_cue(pl, r, n, tr);
-  if (!tr->playing) {
+  daw_clips_cue(player, region, count, transport);
+
+  if (!transport->playing) {
     return;
   }
-  const int64_t a = tr->frame, b = tr->frame + frames;
-  for (size_t i = 0; i < n; i++) {
-    const DAW_AUDIO_REGION *g = &r[i];
-    if (g->start >= b) {
+
+  const int64_t a = transport->frame;
+  const int64_t b = transport->frame + frames;
+
+  for (size_t i = 0; i < count; i++) {
+    const DAW_AUDIO_REGION *this_region = &region[i];
+    if (this_region->start >= b) {
       break;
     }
-    if (g->end <= a) {
+
+    if (this_region->end <= a) {
       continue;
     }
-    const int64_t from = g->start > a ? g->start : a;
-    const int64_t to = g->end < b ? g->end : b;
+
+    const int64_t from = this_region->start > a ? this_region->start : a;
+    const int64_t to = this_region->end < b ? this_region->end : b;
     const uint32_t len = (uint32_t)(to - from);
-    const uint32_t ch = g->sample->channels;
-    const float *src = pl->frames;
-    if (!is_warped(g)) {
-      const uint64_t at = (uint64_t)(g->offset + (from - g->start));
-      if (backward(g)) {
-        fetch_back(pl, g->sample, at, len, pl->frames);
-      } else {
-        fetch(pl, g->sample, at, len, pl->frames);
+    const uint32_t ch = this_region->sample->channels;
+    const float *src = player->frames;
+
+    if (!is_warped(this_region)) {
+      const uint64_t at =
+          (uint64_t)(this_region->offset + (from - this_region->start));
+      if (backward(this_region)) {
+        fetch_back(player, this_region->sample, at, len, player->frames);
       }
-    } else {
+
+      else {
+        fetch(player, this_region->sample, at, len, player->frames);
+      }
+    }
+
+    else {
       /* warped: read at its speed through the varispeed sinc */
-      int64_t f, lo, hi;
+      int64_t frame;
+      int64_t lo;
+      int64_t hi;
       uint32_t fr;
-      pos_at(g, from, &f, &fr);
-      udsp_vsinc_span(&pl->vs, f, fr, g->step, len, &lo, &hi);
-      const float *w = g->step <= DAW_CLIP_SPEED_MAX * DAW_CLIP_STEP_ONE
-                           ? window(pl, g->sample, backward(g), lo, hi)
-                           : NULL;
+      pos_at(this_region, from, &frame, &fr);
+      udsp_vsinc_span(&player->vs, frame, fr, this_region->step, len, &lo, &hi);
+      const float *w =
+          this_region->step <= DAW_CLIP_SPEED_MAX * DAW_CLIP_STEP_ONE
+              ? window(player, this_region->sample, backward(this_region), lo,
+                       hi)
+              : NULL;
+
       if (!w) {
         continue; /* too fast to read: silent */
       }
-      udsp_vsinc_run(&pl->vs, w, ch, lo, (size_t)(hi - lo), f, fr, g->step,
-                     pl->out, ch, len);
-      src = pl->out;
+
+      udsp_vsinc_run(&player->vs, w, ch, lo, (size_t)(hi - lo), frame, fr,
+                     this_region->step, player->out, ch, len);
+      src = player->out;
     }
+
     float *o = out + (size_t)(from - a) * 2;
-    const int swap = (g->fx & DAW_CLIP_SWAP) != 0;
-    const int mono = (g->fx & DAW_CLIP_MONO) != 0;
+    const int swap = (this_region->fx & DAW_CLIP_SWAP) != 0;
+    const int mono = (this_region->fx & DAW_CLIP_MONO) != 0;
+
     for (uint32_t k = 0; k < len; k++) {
-      const float v = gain_at(g, from + k);
+      const float gain = gain_at(this_region, from + k);
       const float *x = src + (size_t)k * ch;
-      float left = x[swap ? ch - 1 : 0], right = x[swap ? 0 : ch - 1];
+      float left = x[swap ? ch - 1 : 0];
+      float right = x[swap ? 0 : ch - 1];
+
       if (mono) {
         left = right = 0.5f * (left + right);
       }
-      o[2 * k] += left * v;
-      o[2 * k + 1] += right * v;
+
+      o[2 * k] += left * gain;
+      o[2 * k + 1] += right * gain;
     }
   }
-  if (pl->streams) {
+
+  if (player->streams) {
     /* what this block moved on to: the slots for the next one */
-    DAW_TRANSPORT next = *tr;
+    DAW_TRANSPORT next = *transport;
     next.frame = b;
-    cue_ahead(pl, r, n, &next);
+    cue_ahead(player, region, count, &next);
   }
 }

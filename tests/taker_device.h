@@ -33,56 +33,65 @@ static const DAW_PARAM_INFO TAKER_INFO[] = {
      .flags = DAW_PARAM_AUTOMATE},
 };
 
-static size_t taker_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t taker_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(TAKER_ST);
 }
 
-static void taker_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)st, (void)s, (void)data;
+static void taker_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)state, (void)setup, (void)data;
 }
 
-static void taker_set(void *st, uint32_t i, float v) {
-  (void)st, (void)i, (void)v;
+static void taker_set(void *state, uint32_t i, float value) {
+  (void)state, (void)i, (void)value;
 }
 
 /* what the left channel says: a note on 1000 + its pitch, an off 2000 +
  * it (the right its id's low 16 bits); an event 10000 * (1 + its kind) +
  * its number (the right its value, a poly pressure's plus its note's id's low
  * 16 bits); a change 100000 (the right its value) */
-static void taker_process(void *st, const DAW_PROCESS *p) {
-  TAKER_ST *t = st;
-  memset(p->io, 0, (size_t)p->frames * 2 * sizeof(float));
-  for (uint32_t k = 0; k < p->n_notes; k++) {
-    const DAW_NOTE_AT *a = &p->notes[k];
-    if (t->n_notes < TAKER_LOG) {
-      t->notes[t->n_notes++] = *a;
+static void taker_process(void *state, const DAW_PROCESS *proc) {
+  TAKER_ST *taker_st = state;
+  memset(proc->io, 0, (size_t)proc->frames * 2 * sizeof(float));
+
+  for (uint32_t k = 0; k < proc->n_notes; k++) {
+    const DAW_NOTE_AT *note_at = &proc->notes[k];
+    if (taker_st->n_notes < TAKER_LOG) {
+      taker_st->notes[taker_st->n_notes++] = *note_at;
     }
-    p->io[2 * a->offset] = (float)((a->ev.on ? 1000 : 2000) + a->ev.pitch);
-    p->io[2 * a->offset + 1] = (float)(a->ev.id & 0xffff);
+
+    proc->io[2 * note_at->offset] =
+        (float)((note_at->ev.on ? 1000 : 2000) + note_at->ev.pitch);
+    proc->io[2 * note_at->offset + 1] = (float)(note_at->ev.id & 0xffff);
   }
-  for (uint32_t k = 0; k < p->n_ctls; k++) {
-    const DAW_CTL_AT *a = &p->ctls[k];
-    if (t->n_ctls < TAKER_LOG) {
-      t->ctls[t->n_ctls++] = *a;
+
+  for (uint32_t k = 0; k < proc->n_ctls; k++) {
+    const DAW_CTL_AT *ctl_at = &proc->ctls[k];
+    if (taker_st->n_ctls < TAKER_LOG) {
+      taker_st->ctls[taker_st->n_ctls++] = *ctl_at;
     }
-    p->io[2 * a->offset] = (float)(10000 * (1 + a->ev.kind) + a->ev.number);
-    p->io[2 * a->offset + 1] = a->ev.value + (a->ev.kind == DAW_EV_POLY_PRESSURE
-                                                  ? (float)(a->ev.id & 0xffff)
-                                                  : 0.0f);
+
+    proc->io[2 * ctl_at->offset] =
+        (float)(10000 * (1 + ctl_at->ev.kind) + ctl_at->ev.number);
+    proc->io[2 * ctl_at->offset + 1] =
+        ctl_at->ev.value + (ctl_at->ev.kind == DAW_EV_POLY_PRESSURE
+                                ? (float)(ctl_at->ev.id & 0xffff)
+                                : 0.0f);
   }
-  for (uint32_t k = 0; k < p->n_params; k++) {
-    const DAW_PARAM_AT *a = &p->params[k];
-    if (t->n_params < TAKER_LOG) {
-      t->params[t->n_params++] = *a;
+
+  for (uint32_t k = 0; k < proc->n_params; k++) {
+    const DAW_PARAM_AT *param_at = &proc->params[k];
+    if (taker_st->n_params < TAKER_LOG) {
+      taker_st->params[taker_st->n_params++] = *param_at;
     }
-    p->io[2 * a->offset] = 100000.0f;
-    p->io[2 * a->offset + 1] = a->value;
+
+    proc->io[2 * param_at->offset] = 100000.0f;
+    proc->io[2 * param_at->offset + 1] = param_at->value;
   }
 }
 
-static int taker_midi(const DAW_DEVICE_TYPE *t, uint32_t controller) {
-  (void)t;
+static int taker_midi(const DAW_DEVICE_TYPE *type, uint32_t controller) {
+  (void)type;
   return controller == TAKER_CC ? 0 : -1;
 }
 
@@ -97,10 +106,10 @@ static const DAW_DEVICE_TYPE TAKER = {.id = "test.taker",
                                       .process = taker_process,
                                       .midi_param = taker_midi};
 
-static inline DAW_DEVICE *taker(DAW_CHAIN *c) {
-  DAW_DEVICE *d = daw_chain_add(c, "utrk.voice");
-  d->type = &TAKER;
-  return d;
+static inline DAW_DEVICE *taker(DAW_CHAIN *chain) {
+  DAW_DEVICE *voice = daw_chain_add(chain, "utrk.voice");
+  voice->type = &TAKER;
+  return voice;
 }
 
 #endif

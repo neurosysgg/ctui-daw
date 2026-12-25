@@ -96,17 +96,17 @@ typedef struct {
  * anything was scanned. *scanned (if not NULL): how many ran the helper.
  * 0 only for no memory */
 int daw_vst3_scan_bundles(DAW_VST3_PLUGINS *out, const char *const *bundles,
-                          const DAW_VST3_SCAN_OPTS *o, uint32_t *scanned);
-void daw_vst3_plugins_free(DAW_VST3_PLUGINS *p);
-/* m8b: whether c is a note effect -- not an instrument, MIDI in and out,
- * no audio out: a MIDI effect */
-int daw_vst3_class_note_fx(const DAW_VST3_CLASS *c);
+                          const DAW_VST3_SCAN_OPTS *opts, uint32_t *scanned);
+void daw_vst3_plugins_free(DAW_VST3_PLUGINS *plugins);
+/* m8b: whether `class_info` is a note effect -- not an instrument, MIDI in
+ * and out, no audio out: a MIDI effect */
+int daw_vst3_class_note_fx(const DAW_VST3_CLASS *class_info);
 
-/* one scan's JSON (the helper's output) read into b; 0 and why into err
+/* one scan's JSON (the helper's output) read into `bundle`; 0 and why into err
  * if it isn't one */
-int daw_vst3_parse_scan(const char *json, DAW_VST3_BUNDLE *b, char *err,
+int daw_vst3_parse_scan(const char *json, DAW_VST3_BUNDLE *bundle, char *err,
                         size_t cap);
-void daw_vst3_bundle_free(DAW_VST3_BUNDLE *b);
+void daw_vst3_bundle_free(DAW_VST3_BUNDLE *bundle);
 
 /* $CTUI_DAW_VST3, else ctui-daw-vst3 beside this program; 0 if neither */
 int daw_vst3_helper_path(char *out, size_t cap);
@@ -115,7 +115,8 @@ int daw_vst3_helper_path(char *out, size_t cap);
 int daw_vst3_cache_path(char *out, size_t cap);
 
 /* a class by its hex id across the bundles, NULL none */
-const DAW_VST3_CLASS *daw_vst3_class(const DAW_VST3_PLUGINS *p, const char *cid,
+const DAW_VST3_CLASS *daw_vst3_class(const DAW_VST3_PLUGINS *plugins,
+                                     const char *cid,
                                      const DAW_VST3_BUNDLE **bundle);
 
 #endif

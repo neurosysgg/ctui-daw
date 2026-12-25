@@ -131,9 +131,9 @@ typedef struct {
 /* --- the data thread ------------------------------------------------------ */
 
 static uint64_t ns_now(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
 }
 
 /* gcc -O2 sees spa_pod_builder_pad()'s 8-byte zeroes copied for up to 7
@@ -144,136 +144,161 @@ static uint64_t ns_now(void) {
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wstringop-overread"
 #endif
-/* slot k's messages of this cycle into its port's buffer (none: an empty
+/* slot `idx`'s messages of this cycle into its port's buffer (none: an empty
  * sequence, so what's linked hears nothing again) */
-static void midi_write(PW *p, int k, uint32_t frames) {
-  struct pw_buffer *b =
-      p->midi_out[k] ? pw_filter_dequeue_buffer(p->midi_out[k]) : NULL;
-  if (!b) {
+static void midi_write(PW *pw, int idx, uint32_t frames) {
+  struct pw_buffer *pw_buf =
+      pw->midi_out[idx] ? pw_filter_dequeue_buffer(pw->midi_out[idx]) : NULL;
+  if (!pw_buf) {
     return;
   }
-  struct spa_data *d = &b->buffer->datas[0];
-  if (!d->data) {
-    pw_filter_queue_buffer(p->midi_out[k], b);
+
+  struct spa_data *data = &pw_buf->buffer->datas[0];
+  if (!data->data) {
+    pw_filter_queue_buffer(pw->midi_out[idx], pw_buf);
     return;
   }
-  struct spa_pod_builder bld;
-  struct spa_pod_frame f;
-  spa_pod_builder_init(&bld, d->data, d->maxsize);
-  spa_pod_builder_push_sequence(&bld, &f, 0);
-  for (uint32_t i = 0; i < p->n_mout; i++) {
-    const DAW_DRIVER_MIDI_OUT *m = &p->mout[i];
-    if (m->slot != k) {
+
+  struct spa_pod_builder builder;
+  struct spa_pod_frame frame;
+
+  spa_pod_builder_init(&builder, data->data, data->maxsize);
+  spa_pod_builder_push_sequence(&builder, &frame, 0);
+
+  for (uint32_t i = 0; i < pw->n_mout; i++) {
+    const DAW_DRIVER_MIDI_OUT *midi_out = &pw->mout[i];
+    if (midi_out->slot != idx) {
       continue;
     }
-    const uint32_t at = m->offset < frames ? m->offset : frames - 1;
-    if (m->len == 0 && m->sx && m->sx_len) { /* a SysEx's piece (m5) */
+
+    const uint32_t at =
+        midi_out->offset < frames ? midi_out->offset : frames - 1;
+    if (midi_out->len == 0 && midi_out->sx && midi_out->sx_len) {
+      /* a SysEx's piece (m5) */
 #if PW_CHECK_VERSION(1, 1, 0)
       uint32_t w[2 * ((DAW_MIDI_SYSEX_PIECE + 5) / 6 + 1)];
-      const size_t nw =
-          daw_midi_sysex_ump(m->sx, m->sx_len, w, sizeof w / sizeof w[0]);
-      for (size_t j = 0; j < nw; j += 2) {
-        spa_pod_builder_control(&bld, at, SPA_CONTROL_UMP);
-        spa_pod_builder_bytes(&bld, &w[j], 2 * sizeof w[0]);
+      const size_t wanted = daw_midi_sysex_ump(midi_out->sx, midi_out->sx_len,
+                                               w, sizeof w / sizeof w[0]);
+
+      for (size_t j = 0; j < wanted; j += 2) {
+        spa_pod_builder_control(&builder, at, SPA_CONTROL_UMP);
+        spa_pod_builder_bytes(&builder, &w[j], 2 * sizeof w[0]);
       }
 #else
-      spa_pod_builder_control(&bld, at, SPA_CONTROL_Midi);
-      spa_pod_builder_bytes(&bld, m->sx, m->sx_len);
+      spa_pod_builder_control(&builder, at, SPA_CONTROL_Midi);
+      spa_pod_builder_bytes(&builder, midi_out->sx, midi_out->sx_len);
 #endif
       continue;
     }
-    if (m->len == 0 || m->len > 3) {
+
+    if (midi_out->len == 0 || midi_out->len > 3) {
       continue;
     }
 #if PW_CHECK_VERSION(1, 1, 0)
     /* a MIDI 1.0 packet, group 0: channel voice, or the clock's */
-    const uint32_t w = daw_midi_ump_word(m->b, m->len);
+    const uint32_t w = daw_midi_ump_word(midi_out->b, midi_out->len);
     if (!w) {
       continue;
     }
-    spa_pod_builder_control(&bld, at, SPA_CONTROL_UMP);
-    spa_pod_builder_bytes(&bld, &w, sizeof w);
+
+    spa_pod_builder_control(&builder, at, SPA_CONTROL_UMP);
+    spa_pod_builder_bytes(&builder, &w, sizeof w);
 #else
-    spa_pod_builder_control(&bld, at, SPA_CONTROL_Midi);
-    spa_pod_builder_bytes(&bld, m->b, m->len);
+    spa_pod_builder_control(&builder, at, SPA_CONTROL_Midi);
+    spa_pod_builder_bytes(&builder, midi_out->b, midi_out->len);
 #endif
   }
-  spa_pod_builder_pop(&bld, &f);
-  d->chunk->offset = 0;
-  d->chunk->size = bld.state.offset;
-  d->chunk->stride = 1;
-  pw_filter_queue_buffer(p->midi_out[k], b);
+
+  spa_pod_builder_pop(&builder, &frame);
+  data->chunk->offset = 0;
+  data->chunk->size = builder.state.offset;
+  data->chunk->stride = 1;
+  pw_filter_queue_buffer(pw->midi_out[idx], pw_buf);
 }
 #pragma GCC diagnostic pop
 
 static void on_process(void *data, struct spa_io_position *pos) {
-  PW *p = data;
-  const uint32_t n = pos ? (uint32_t)pos->clock.duration : 0;
-  if (n == 0) {
+  PW *pw = data;
+  const uint32_t duration = pos ? (uint32_t)pos->clock.duration : 0;
+
+  if (duration == 0) {
     return;
   }
-  float *l = pw_filter_get_dsp_buffer(p->out[0], n);
-  float *r = pw_filter_get_dsp_buffer(p->out[1], n);
-  if (n > PW_MAX_FRAMES) {
+
+  float *l = pw_filter_get_dsp_buffer(pw->out[0], duration);
+  float *r = pw_filter_get_dsp_buffer(pw->out[1], duration);
+
+  if (duration > PW_MAX_FRAMES) {
     if (l) {
-      memset(l, 0, n * sizeof(float));
+      memset(l, 0, duration * sizeof(float));
     }
+
     if (r) {
-      memset(r, 0, n * sizeof(float));
+      memset(r, 0, duration * sizeof(float));
     }
+
     return;
   }
+
   daw_driver_rt_thread();
-  const uint64_t t0 = ns_now();
+  const uint64_t start = ns_now();
   uint32_t rate = pos->clock.rate.denom;
-  if (pos->clock.xrun > p->xrun_ns) {
-    p->xrun_ns = pos->clock.xrun;
-    p->cycle.xruns++;
+
+  if (pos->clock.xrun > pw->xrun_ns) {
+    pw->xrun_ns = pos->clock.xrun;
+    pw->cycle.xruns++;
   }
+
   for (int k = 0; k < DAW_DRIVER_INPUTS; k++) {
-    p->cycle.in[k] = pw_filter_get_dsp_buffer(p->in[k], n);
+    pw->cycle.in[k] = pw_filter_get_dsp_buffer(pw->in[k], duration);
   }
-  p->cycle.n_midi =
-      p->midi ? daw_pw_midi_take(p->midi, p->midi_buf, DAW_DRIVER_MIDI,
-                                 p->sx_buf, sizeof p->sx_buf)
-              : 0;
-  p->cycle.midi = p->midi_buf;
-  p->n_mout = 0;
-  p->cycle.midi_out = p->mout;
-  p->cycle.midi_out_cap = DAW_DRIVER_MIDI;
-  p->cycle.n_midi_out = &p->n_mout;
-  p->cfg.process(p->cfg.user, p->buf, n, &p->cycle);
+
+  pw->cycle.n_midi =
+      pw->midi ? daw_pw_midi_take(pw->midi, pw->midi_buf, DAW_DRIVER_MIDI,
+                                  pw->sx_buf, sizeof pw->sx_buf)
+               : 0;
+  pw->cycle.midi = pw->midi_buf;
+  pw->n_mout = 0;
+  pw->cycle.midi_out = pw->mout;
+  pw->cycle.midi_out_cap = DAW_DRIVER_MIDI;
+  pw->cycle.n_midi_out = &pw->n_mout;
+  pw->cfg.process(pw->cfg.user, pw->buf, duration, &pw->cycle);
+
   for (int k = 0; k < DAW_DRIVER_MIDI_OUTS; k++) {
-    midi_write(p, k, n);
+    midi_write(pw, k, duration);
   }
-  for (uint32_t i = 0; i < n; i++) {
+
+  for (uint32_t i = 0; i < duration; i++) {
     if (l) {
-      l[i] = p->buf[2 * i];
+      l[i] = pw->buf[2 * i];
     }
+
     if (r) {
-      r[i] = p->buf[2 * i + 1];
+      r[i] = pw->buf[2 * i + 1];
     }
   }
-  rate = rate ? rate : p->cfg.rate;
-  p->cycle.load = (float)((double)(ns_now() - t0) * rate / 1e9 / n);
+
+  rate = rate ? rate : pw->cfg.rate;
+  pw->cycle.load = (float)((double)(ns_now() - start) * rate / 1e9 / duration);
   uint32_t bits;
-  memcpy(&bits, &p->cycle.load, sizeof(bits));
-  atomic_store_explicit(&p->load_bits, bits, memory_order_relaxed);
-  atomic_store_explicit(&p->rate, rate, memory_order_relaxed);
-  atomic_store_explicit(&p->quantum, n, memory_order_relaxed);
-  atomic_store_explicit(&p->xruns, p->cycle.xruns, memory_order_relaxed);
-  atomic_fetch_add_explicit(&p->cycles, 1, memory_order_relaxed);
+  memcpy(&bits, &pw->cycle.load, sizeof(bits));
+  atomic_store_explicit(&pw->load_bits, bits, memory_order_relaxed);
+  atomic_store_explicit(&pw->rate, rate, memory_order_relaxed);
+  atomic_store_explicit(&pw->quantum, duration, memory_order_relaxed);
+  atomic_store_explicit(&pw->xruns, pw->cycle.xruns, memory_order_relaxed);
+  atomic_fetch_add_explicit(&pw->cycles, 1, memory_order_relaxed);
 }
 
 /* --- the loop thread: the links --------------------------------------------
  */
 
-static NODE *node_by_name(PW *p, const char *name) {
-  for (int i = 0; i < p->n_nodes; i++) {
-    if (strcmp(p->nodes[i].name, name) == 0) {
-      return &p->nodes[i];
+static NODE *node_by_name(PW *pw, const char *name) {
+  for (int i = 0; i < pw->n_nodes; i++) {
+    if (strcmp(pw->nodes[i].name, name) == 0) {
+      return &pw->nodes[i];
     }
   }
+
   return NULL;
 }
 
@@ -281,79 +306,89 @@ static NODE *node_by_name(PW *p, const char *name) {
  * registry showed; how many. Only a source's outputs and a sink's inputs
  * are asked for, so a sink's monitor ports never come up (a virtual
  * source's outputs are monitor ports: they count) */
-static int node_ports(PW *p, uint32_t node, int out, const PORT **ports,
+static int node_ports(PW *pw, uint32_t node, int out, const PORT **ports,
                       int max) {
-  int n = 0;
-  for (int i = 0; i < p->n_ports && n < max; i++) {
-    const PORT *q = &p->ports[i];
+  int count = 0;
+  for (int i = 0; i < pw->n_ports && count < max; i++) {
+    const PORT *q = &pw->ports[i];
     if (q->node != node || q->out != out || q->midi) {
       continue;
     }
-    int at = n++;
+
+    int at = count++;
     while (at > 0 && ports[at - 1]->index > q->index) {
       ports[at] = ports[at - 1];
       at--;
     }
+
     ports[at] = q;
   }
-  return n;
+
+  return count;
 }
 
 /* our own port by name; SPA_ID_INVALID until the registry shows it */
-static uint32_t own_port(PW *p, uint32_t self, const char *name) {
-  for (int i = 0; i < p->n_ports; i++) {
-    if (p->ports[i].node == self && strcmp(p->ports[i].name, name) == 0) {
-      return p->ports[i].id;
+static uint32_t own_port(PW *pw, uint32_t self, const char *name) {
+  for (int i = 0; i < pw->n_ports; i++) {
+    if (pw->ports[i].node == self && strcmp(pw->ports[i].name, name) == 0) {
+      return pw->ports[i].id;
     }
   }
+
   return SPA_ID_INVALID;
 }
 
-static NODE *the_sink(PW *p) {
-  NODE *n = p->default_sink[0] ? node_by_name(p, p->default_sink) : NULL;
-  for (int i = 0; !(n && n->sink) && i < p->n_nodes; i++) {
-    n = p->nodes[i].sink ? &p->nodes[i] : NULL;
+static NODE *the_sink(PW *pw) {
+  NODE *node = pw->default_sink[0] ? node_by_name(pw, pw->default_sink) : NULL;
+  for (int i = 0; !(node && node->sink) && i < pw->n_nodes; i++) {
+    node = pw->nodes[i].sink ? &pw->nodes[i] : NULL;
   }
-  return n && n->sink ? n : NULL;
+
+  return node && node->sink ? node : NULL;
 }
 
 /* the sink port our channel (FL, FR) plays into: its own channel, else
  * a mono one, else by place */
-static const PORT *sink_port(const PORT **ports, int n, int right) {
+static const PORT *sink_port(const PORT **ports, int count, int right) {
   const char *want = right ? "FR" : "FL";
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < count; i++) {
     if (strcmp(ports[i]->channel, want) == 0) {
       return ports[i];
     }
   }
-  for (int i = 0; i < n; i++) {
+
+  for (int i = 0; i < count; i++) {
     if (strcmp(ports[i]->channel, "MONO") == 0) {
       return ports[i];
     }
   }
-  return n ? ports[right && n > 1 ? 1 : 0] : NULL;
+
+  return count ? ports[right && count > 1 ? 1 : 0] : NULL;
 }
 
 /* a hardware MIDI input a MIDI Out may send to: an input port of a
  * physical or bridge node's, not ours, not Midi Through (it would come
  * back in) */
-static int midi_dest(const PW *p, const PORT *q, uint32_t self) {
-  const NODE *n = NULL;
-  for (int i = 0; i < p->n_nodes && !n; i++) {
-    n = p->nodes[i].id == q->node ? &p->nodes[i] : NULL;
+static int midi_dest(const PW *pw, const PORT *q, uint32_t self) {
+  const NODE *node = NULL;
+  for (int i = 0; i < pw->n_nodes && !node; i++) {
+    node = pw->nodes[i].id == q->node ? &pw->nodes[i] : NULL;
   }
+
   return q->midi && !q->out && q->node != self &&
-         (q->physical || (n && n->bridge)) && !strstr(q->alias, "Midi Through");
+         (q->physical || (node && node->bridge)) &&
+         !strstr(q->alias, "Midi Through");
 }
 
 /* the hardware MIDI input by its alias; NULL not there now */
-static const PORT *midi_port(PW *p, uint32_t self, const char *alias) {
-  for (int i = 0; i < p->n_ports; i++) {
-    if (midi_dest(p, &p->ports[i], self) &&
-        strcmp(p->ports[i].alias, alias) == 0) {
-      return &p->ports[i];
+static const PORT *midi_port(PW *pw, uint32_t self, const char *alias) {
+  for (int i = 0; i < pw->n_ports; i++) {
+    if (midi_dest(pw, &pw->ports[i], self) &&
+        strcmp(pw->ports[i].alias, alias) == 0) {
+      return &pw->ports[i];
     }
   }
+
   return NULL;
 }
 
@@ -361,28 +396,39 @@ typedef struct {
   uint32_t from, to;
 } WANT;
 
-static int wanted(const WANT *w, int n, uint32_t from, uint32_t to) {
-  for (int i = 0; i < n; i++) {
+static int wanted(const WANT *w, int count, uint32_t from, uint32_t to) {
+  for (int i = 0; i < count; i++) {
     if (w[i].from == from && w[i].to == to) {
       return 1;
     }
   }
+
   return 0;
 }
 
-static void link_make(PW *p, uint32_t from, uint32_t to) {
-  const PORT *a = NULL, *b = NULL;
-  for (int i = 0; i < p->n_ports; i++) {
-    if (p->ports[i].id == from) {
-      a = &p->ports[i];
-    } else if (p->ports[i].id == to) {
-      b = &p->ports[i];
+static void link_make(PW *pw, uint32_t from, uint32_t to) {
+  const PORT *a = NULL;
+  const PORT *b = NULL;
+
+  for (int i = 0; i < pw->n_ports; i++) {
+    if (pw->ports[i].id == from) {
+      a = &pw->ports[i];
+    }
+
+    else if (pw->ports[i].id == to) {
+      b = &pw->ports[i];
     }
   }
-  if (!a || !b || p->n_links >= MAX_LINKS) {
+
+  if (!a || !b || pw->n_links >= MAX_LINKS) {
     return;
   }
-  char on[16], op[16], in[16], ip[16];
+
+  char on[16];
+  char op[16];
+  char in[16];
+  char ip[16];
+
   snprintf(on, sizeof on, "%u", a->node);
   snprintf(op, sizeof op, "%u", a->id);
   snprintf(in, sizeof in, "%u", b->node);
@@ -392,108 +438,130 @@ static void link_make(PW *p, uint32_t from, uint32_t to) {
                         op, PW_KEY_LINK_INPUT_NODE, in, PW_KEY_LINK_INPUT_PORT,
                         ip, PW_KEY_OBJECT_LINGER, "false", NULL);
   struct pw_proxy *proxy =
-      pw_core_create_object(p->core, "link-factory", PW_TYPE_INTERFACE_Link,
+      pw_core_create_object(pw->core, "link-factory", PW_TYPE_INTERFACE_Link,
                             PW_VERSION_LINK, &props->dict, 0);
+
   pw_properties_free(props);
   if (proxy) {
-    p->links[p->n_links++] = (LINK){from, to, proxy};
+    pw->links[pw->n_links++] = (LINK){from, to, proxy};
   }
 }
 
 /* the links as they should be now: made where missing, dropped where no
  * longer wanted */
-static void sync_links(PW *p) {
-  if (!p->filter) {
+static void sync_links(PW *pw) {
+  if (!pw->filter) {
     return;
   }
-  const uint32_t self = pw_filter_get_node_id(p->filter);
+
+  const uint32_t self = pw_filter_get_node_id(pw->filter);
   WANT want[MAX_LINKS];
   int n_want = 0;
+
   if (self != SPA_ID_INVALID) {
-    const NODE *sink = the_sink(p);
+    const NODE *sink = the_sink(pw);
     const PORT *sp[64];
-    int n_sp = sink ? node_ports(p, sink->id, 0, sp, 64) : 0;
+    int n_sp = sink ? node_ports(pw, sink->id, 0, sp, 64) : 0;
+
     for (int ch = 0; ch < 2 && n_sp; ch++) {
       const PORT *to = sink_port(sp, n_sp, ch);
-      uint32_t from = own_port(p, self, ch ? "output_FR" : "output_FL");
+      uint32_t from = own_port(pw, self, ch ? "output_FR" : "output_FL");
+
       if (to && from != SPA_ID_INVALID) {
         want[n_want++] = (WANT){from, to->id};
       }
     }
+
     for (int k = 0; k < DAW_DRIVER_INPUTS; k++) {
       const NODE *src =
-          p->patch[k].name[0] ? node_by_name(p, p->patch[k].name) : NULL;
+          pw->patch[k].name[0] ? node_by_name(pw, pw->patch[k].name) : NULL;
       const PORT *cp[DAW_DRIVER_CHANNELS];
       int n_cp = src && src->source
-                     ? node_ports(p, src->id, 1, cp, DAW_DRIVER_CHANNELS)
+                     ? node_ports(pw, src->id, 1, cp, DAW_DRIVER_CHANNELS)
                      : 0;
       char name[16];
       snprintf(name, sizeof name, "input_%d", k + 1);
-      uint32_t to = own_port(p, self, name);
-      if (p->patch[k].channel < (uint32_t)n_cp && to != SPA_ID_INVALID) {
-        want[n_want++] = (WANT){cp[p->patch[k].channel]->id, to};
+      uint32_t to = own_port(pw, self, name);
+
+      if (pw->patch[k].channel < (uint32_t)n_cp && to != SPA_ID_INVALID) {
+        want[n_want++] = (WANT){cp[pw->patch[k].channel]->id, to};
       }
     }
+
     for (int k = 0; k < DAW_DRIVER_MIDI_OUTS; k++) {
       const PORT *to =
-          p->midi_patch[k][0] ? midi_port(p, self, p->midi_patch[k]) : NULL;
+          pw->midi_patch[k][0] ? midi_port(pw, self, pw->midi_patch[k]) : NULL;
       char name[16];
       snprintf(name, sizeof name, "midi_out_%d", k + 1);
-      const uint32_t from = own_port(p, self, name);
+      const uint32_t from = own_port(pw, self, name);
+
       if (to && from != SPA_ID_INVALID) {
         want[n_want++] = (WANT){from, to->id};
       }
     }
   }
-  for (int i = 0; i < p->n_links;) {
-    if (!wanted(want, n_want, p->links[i].from, p->links[i].to)) {
-      pw_proxy_destroy(p->links[i].proxy);
-      p->links[i] = p->links[--p->n_links];
-    } else {
+
+  for (int i = 0; i < pw->n_links;) {
+    if (!wanted(want, n_want, pw->links[i].from, pw->links[i].to)) {
+      pw_proxy_destroy(pw->links[i].proxy);
+      pw->links[i] = pw->links[--pw->n_links];
+    }
+
+    else {
       i++;
     }
   }
+
   for (int i = 0; i < n_want; i++) {
     int have = 0;
-    for (int k = 0; k < p->n_links && !have; k++) {
-      have = p->links[k].from == want[i].from && p->links[k].to == want[i].to;
+    for (int k = 0; k < pw->n_links && !have; k++) {
+      have = pw->links[k].from == want[i].from && pw->links[k].to == want[i].to;
     }
+
     if (!have) {
-      link_make(p, want[i].from, want[i].to);
+      link_make(pw, want[i].from, want[i].to);
     }
   }
 }
 
 /* default.audio.sink's (and .source's) value: {"name":"alsa_output..."} */
-static void sink_from_json(char *out, size_t cap, const char *v) {
+static void sink_from_json(char *out, size_t cap, const char *value) {
   out[0] = '\0';
-  const char *k = v ? strstr(v, "\"name\"") : NULL;
-  const char *q = k ? strchr(k + 6, '"') : NULL;
+  const char *key = value ? strstr(value, "\"name\"") : NULL;
+  const char *q = key ? strchr(key + 6, '"') : NULL;
+
   if (!q) {
     return;
   }
+
   q++;
-  size_t n = 0;
-  while (q[n] && q[n] != '"' && n + 1 < cap) {
-    n++;
+  size_t count = 0;
+
+  while (q[count] && q[count] != '"' && count + 1 < cap) {
+    count++;
   }
-  memcpy(out, q, n);
-  out[n] = '\0';
+
+  memcpy(out, q, count);
+  out[count] = '\0';
 }
 
 static int on_property(void *data, uint32_t subject, const char *key,
                        const char *type, const char *value) {
   (void)subject;
   (void)type;
-  PW *p = data;
+  PW *pw = data;
+
   if (!key || strcmp(key, "default.audio.sink") == 0) {
-    sink_from_json(p->default_sink, sizeof p->default_sink, key ? value : NULL);
-    sync_links(p);
+    sink_from_json(pw->default_sink, sizeof pw->default_sink,
+                   key ? value : NULL);
+    sync_links(pw);
   }
+
   if (!key || strcmp(key, "default.audio.source") == 0) {
-    sink_from_json(p->default_source, sizeof p->default_source,
+    sink_from_json(pw->default_source, sizeof pw->default_source,
                    key ? value : NULL);
   }
+
   return 0;
 }
 
@@ -510,38 +578,46 @@ static void on_global(void *data, uint32_t id, uint32_t perms, const char *type,
                       uint32_t version, const struct spa_dict *props) {
   (void)perms;
   (void)version;
-  PW *p = data;
+  PW *pw = data;
+
   if (!props) {
     return;
   }
+
   if (strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0) {
     const char *name = spa_dict_lookup(props, PW_KEY_METADATA_NAME);
-    if (!p->metadata && name && strcmp(name, "default") == 0) {
-      p->metadata =
-          pw_registry_bind(p->registry, id, type, PW_VERSION_METADATA, 0);
-      if (p->metadata) {
-        pw_metadata_add_listener(p->metadata, &p->metadata_listener, &METADATA,
-                                 p);
+    if (!pw->metadata && name && strcmp(name, "default") == 0) {
+      pw->metadata =
+          pw_registry_bind(pw->registry, id, type, PW_VERSION_METADATA, 0);
+      if (pw->metadata) {
+        pw_metadata_add_listener(pw->metadata, &pw->metadata_listener,
+                                 &METADATA, pw);
       }
     }
+
     return;
   }
-  if (strcmp(type, PW_TYPE_INTERFACE_Node) == 0 && p->n_nodes < MAX_NODES) {
+
+  if (strcmp(type, PW_TYPE_INTERFACE_Node) == 0 && pw->n_nodes < MAX_NODES) {
     const char *cls = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
     const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
     const char *desc = spa_dict_lookup(props, PW_KEY_NODE_DESCRIPTION);
+
     if (!name) {
       return;
     }
-    NODE *n = &p->nodes[p->n_nodes++];
-    n->id = id;
-    n->sink = is_class(cls, "Audio/Sink");
-    n->source = is_class(cls, "Audio/Source");
-    n->bridge = cls && strcmp(cls, "Midi/Bridge") == 0;
-    snprintf(n->name, sizeof n->name, "%s", name);
-    snprintf(n->desc, sizeof n->desc, "%s", desc ? desc : name);
-  } else if (strcmp(type, PW_TYPE_INTERFACE_Port) == 0 &&
-             p->n_ports < MAX_PORTS) {
+
+    NODE *node = &pw->nodes[pw->n_nodes++];
+    node->id = id;
+    node->sink = is_class(cls, "Audio/Sink");
+    node->source = is_class(cls, "Audio/Source");
+    node->bridge = cls && strcmp(cls, "Midi/Bridge") == 0;
+    snprintf(node->name, sizeof node->name, "%s", name);
+    snprintf(node->desc, sizeof node->desc, "%s", desc ? desc : name);
+  }
+
+  else if (strcmp(type, PW_TYPE_INTERFACE_Port) == 0 &&
+           pw->n_ports < MAX_PORTS) {
     const char *nid = spa_dict_lookup(props, PW_KEY_NODE_ID);
     const char *dir = spa_dict_lookup(props, PW_KEY_PORT_DIRECTION);
     const char *dsp = spa_dict_lookup(props, PW_KEY_FORMAT_DSP);
@@ -551,10 +627,12 @@ static void on_global(void *data, uint32_t id, uint32_t perms, const char *type,
     const char *phys = spa_dict_lookup(props, PW_KEY_PORT_PHYSICAL);
     const char *alias = spa_dict_lookup(props, PW_KEY_PORT_ALIAS);
     const int midi = dsp && (strstr(dsp, "midi") || strstr(dsp, "UMP"));
+
     if (!nid || !dir || !dsp || (!strstr(dsp, "audio") && !midi)) {
       return;
     }
-    PORT *q = &p->ports[p->n_ports++];
+
+    PORT *q = &pw->ports[pw->n_ports++];
     memset(q, 0, sizeof *q);
     q->id = id;
     q->node = (uint32_t)strtoul(nid, NULL, 10);
@@ -566,36 +644,44 @@ static void on_global(void *data, uint32_t id, uint32_t perms, const char *type,
     snprintf(q->channel, sizeof q->channel, "%s", ch ? ch : "");
     snprintf(q->alias, sizeof q->alias, "%s",
              alias ? alias : (name ? name : "MIDI"));
-  } else {
+  }
+
+  else {
     return;
   }
-  sync_links(p);
+
+  sync_links(pw);
 }
 
 static void on_global_remove(void *data, uint32_t id) {
-  PW *p = data;
-  for (int i = 0; i < p->n_nodes; i++) {
-    if (p->nodes[i].id == id) {
-      p->nodes[i] = p->nodes[--p->n_nodes];
+  PW *pw = data;
+  for (int i = 0; i < pw->n_nodes; i++) {
+    if (pw->nodes[i].id == id) {
+      pw->nodes[i] = pw->nodes[--pw->n_nodes];
       return;
     }
   }
-  for (int i = 0; i < p->n_ports; i++) {
-    if (p->ports[i].id == id) {
-      p->ports[i] = p->ports[--p->n_ports];
+
+  for (int i = 0; i < pw->n_ports; i++) {
+    if (pw->ports[i].id == id) {
+      pw->ports[i] = pw->ports[--pw->n_ports];
       break;
     }
   }
+
   /* a link with a port of it went with it: its proxy goes too */
-  for (int i = 0; i < p->n_links;) {
-    if (p->links[i].from == id || p->links[i].to == id) {
-      pw_proxy_destroy(p->links[i].proxy);
-      p->links[i] = p->links[--p->n_links];
-    } else {
+  for (int i = 0; i < pw->n_links;) {
+    if (pw->links[i].from == id || pw->links[i].to == id) {
+      pw_proxy_destroy(pw->links[i].proxy);
+      pw->links[i] = pw->links[--pw->n_links];
+    }
+
+    else {
       i++;
     }
   }
-  sync_links(p);
+
+  sync_links(pw);
 }
 
 static const struct pw_registry_events REGISTRY = {
@@ -607,15 +693,18 @@ static const struct pw_registry_events REGISTRY = {
 static void on_state(void *data, enum pw_filter_state old,
                      enum pw_filter_state state, const char *error) {
   (void)old;
-  PW *p = data;
-  p->state = state;
+  PW *pw = data;
+
+  pw->state = state;
   if (error) {
-    snprintf(p->error, sizeof(p->error), "%s", error);
+    snprintf(pw->error, sizeof(pw->error), "%s", error);
   }
+
   if (state == PW_FILTER_STATE_PAUSED || state == PW_FILTER_STATE_STREAMING) {
-    sync_links(p); /* its node id is known now */
+    sync_links(pw); /* its node id is known now */
   }
-  pw_thread_loop_signal(p->loop, 0);
+
+  pw_thread_loop_signal(pw->loop, 0);
 }
 
 /* the latency the graph tells a port: the capture side's on an input
@@ -626,18 +715,21 @@ static void on_state(void *data, enum pw_filter_state old,
 static void on_param(void *data, void *port_data, uint32_t id,
                      const struct spa_pod *param) {
   (void)data;
-  PORTDATA *pd = port_data;
-  if (!pd || id != SPA_PARAM_Latency || !param) {
+  PORTDATA *portdata = port_data;
+
+  if (!portdata || id != SPA_PARAM_Latency || !param) {
     return;
   }
+
   struct spa_latency_info info;
   if (spa_latency_parse(param, &info) < 0) {
     return;
   }
-  if (pd->out ? info.direction == SPA_DIRECTION_INPUT
-              : info.direction == SPA_DIRECTION_OUTPUT) {
-    pd->lat = info;
-    pd->has_lat = 1;
+
+  if (portdata->out ? info.direction == SPA_DIRECTION_INPUT
+                    : info.direction == SPA_DIRECTION_OUTPUT) {
+    portdata->lat = info;
+    portdata->has_lat = 1;
   }
 }
 
@@ -650,9 +742,9 @@ static const struct pw_filter_events FILTER = {
 
 /* --- the driver ----------------------------------------------------------- */
 
-static void pw_close(void *d);
+static void pw_close(void *ctx);
 
-static PORTDATA *add_port(PW *p, int out, int slot, const char *name,
+static PORTDATA *add_port(PW *pw, int out, int slot, const char *name,
                           const char *channel) {
   struct pw_properties *props =
       pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio",
@@ -660,70 +752,85 @@ static PORTDATA *add_port(PW *p, int out, int slot, const char *name,
   if (channel) {
     pw_properties_set(props, PW_KEY_AUDIO_CHANNEL, channel);
   }
-  PORTDATA *pd = pw_filter_add_port(
-      p->filter, out ? PW_DIRECTION_OUTPUT : PW_DIRECTION_INPUT,
+
+  PORTDATA *portdata = pw_filter_add_port(
+      pw->filter, out ? PW_DIRECTION_OUTPUT : PW_DIRECTION_INPUT,
       PW_FILTER_PORT_FLAG_MAP_BUFFERS, sizeof(PORTDATA), props, NULL, 0);
-  if (pd) {
-    pd->out = out;
-    pd->slot = slot;
+  if (portdata) {
+    portdata->out = out;
+    portdata->slot = slot;
   }
-  return pd;
+
+  return portdata;
 }
 
-static void *pw_open(const DAW_DRIVER_CONFIG *cfg, char *err, size_t errlen) {
-  PW *p = calloc(1, sizeof(*p));
-  if (p) {
-    p->buf = calloc((size_t)PW_MAX_FRAMES * 2, sizeof(float));
+static void *pw_open(const DAW_DRIVER_CONFIG *config, char *err,
+                     size_t errlen) {
+  PW *pw = calloc(1, sizeof(*pw));
+  if (pw) {
+    pw->buf = calloc((size_t)PW_MAX_FRAMES * 2, sizeof(float));
   }
-  if (!p || !p->buf) {
-    free(p);
+
+  if (!pw || !pw->buf) {
+    free(pw);
     snprintf(err, errlen, "out of memory");
     return NULL;
   }
-  p->cfg = *cfg;
+
+  pw->cfg = *config;
   pw_init(NULL, NULL);
-  p->loop = pw_thread_loop_new("ctui-daw", NULL);
-  if (!p->loop) {
+  pw->loop = pw_thread_loop_new("ctui-daw", NULL);
+
+  if (!pw->loop) {
     snprintf(err, errlen, "PipeWire: no loop");
-    pw_close(p);
+    pw_close(pw);
     return NULL;
   }
-  char latency[32], rate[32];
-  snprintf(latency, sizeof(latency), "%u/%u", PW_IDLE_QUANTUM, cfg->rate);
-  snprintf(rate, sizeof(rate), "1/%u", cfg->rate);
-  pw_thread_loop_lock(p->loop);
-  p->context = pw_context_new(pw_thread_loop_get_loop(p->loop), NULL, 0);
-  p->core = p->context ? pw_context_connect(p->context, NULL, 0) : NULL;
-  if (!p->core) {
-    pw_thread_loop_unlock(p->loop);
+
+  char latency[32];
+  char rate[32];
+
+  snprintf(latency, sizeof(latency), "%u/%u", PW_IDLE_QUANTUM, config->rate);
+  snprintf(rate, sizeof(rate), "1/%u", config->rate);
+  pw_thread_loop_lock(pw->loop);
+  pw->context = pw_context_new(pw_thread_loop_get_loop(pw->loop), NULL, 0);
+  pw->core = pw->context ? pw_context_connect(pw->context, NULL, 0) : NULL;
+
+  if (!pw->core) {
+    pw_thread_loop_unlock(pw->loop);
     snprintf(err, errlen, "PipeWire: no connection");
-    pw_close(p);
+    pw_close(pw);
+
     return NULL;
   }
-  p->filter = pw_filter_new(
-      p->core, cfg->name,
+
+  pw->filter = pw_filter_new(
+      pw->core, config->name,
       pw_properties_new(
           PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Duplex",
-          PW_KEY_MEDIA_ROLE, "Production", PW_KEY_NODE_NAME, cfg->name,
-          PW_KEY_NODE_DESCRIPTION, cfg->name, PW_KEY_NODE_LATENCY, latency,
+          PW_KEY_MEDIA_ROLE, "Production", PW_KEY_NODE_NAME, config->name,
+          PW_KEY_NODE_DESCRIPTION, config->name, PW_KEY_NODE_LATENCY, latency,
           PW_KEY_NODE_RATE, rate, PW_KEY_NODE_ALWAYS_PROCESS, "true", NULL));
-  int ports = p->filter != NULL;
-  if (p->filter) {
-    pw_filter_add_listener(p->filter, &p->filter_listener, &FILTER, p);
-    p->out[0] = add_port(p, 1, 0, "output_FL", "FL");
-    p->out[1] = add_port(p, 1, 1, "output_FR", "FR");
-    ports = p->out[0] && p->out[1];
+  int ports = pw->filter != NULL;
+
+  if (pw->filter) {
+    pw_filter_add_listener(pw->filter, &pw->filter_listener, &FILTER, pw);
+    pw->out[0] = add_port(pw, 1, 0, "output_FL", "FL");
+    pw->out[1] = add_port(pw, 1, 1, "output_FR", "FR");
+    ports = pw->out[0] && pw->out[1];
+
     for (int k = 0; k < DAW_DRIVER_INPUTS; k++) {
       char name[16];
       snprintf(name, sizeof name, "input_%d", k + 1);
-      p->in[k] = add_port(p, 0, k, name, NULL);
-      ports = ports && p->in[k];
+      pw->in[k] = add_port(pw, 0, k, name, NULL);
+      ports = ports && pw->in[k];
     }
+
     for (int k = 0; k < DAW_DRIVER_MIDI_OUTS; k++) {
       char name[16];
       snprintf(name, sizeof name, "midi_out_%d", k + 1);
-      p->midi_out[k] = pw_filter_add_port(
-          p->filter, PW_DIRECTION_OUTPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
+      pw->midi_out[k] = pw_filter_add_port(
+          pw->filter, PW_DIRECTION_OUTPUT, PW_FILTER_PORT_FLAG_MAP_BUFFERS, 0,
           pw_properties_new(PW_KEY_FORMAT_DSP,
 #if PW_CHECK_VERSION(1, 1, 0)
                             "32 bit raw UMP",
@@ -732,204 +839,245 @@ static void *pw_open(const DAW_DRIVER_CONFIG *cfg, char *err, size_t errlen) {
 #endif
                             PW_KEY_PORT_NAME, name, NULL),
           NULL, 0);
-      ports = ports && p->midi_out[k];
+      ports = ports && pw->midi_out[k];
     }
   }
-  if (cfg->midi_in) {
-    p->midi = daw_pw_midi_new(p->core, cfg->name); /* none: no MIDI in */
+
+  if (config->midi_in) {
+    pw->midi = daw_pw_midi_new(pw->core, config->name); /* none: no MIDI in */
   }
+
   if (!ports ||
       pw_filter_connect(
-          p->filter, PW_FILTER_FLAG_RT_PROCESS | PW_FILTER_FLAG_CUSTOM_LATENCY,
+          pw->filter, PW_FILTER_FLAG_RT_PROCESS | PW_FILTER_FLAG_CUSTOM_LATENCY,
           NULL, 0) < 0 ||
-      pw_thread_loop_start(p->loop) < 0) {
-    pw_thread_loop_unlock(p->loop);
+      pw_thread_loop_start(pw->loop) < 0) {
+    pw_thread_loop_unlock(pw->loop);
     snprintf(err, errlen, "PipeWire: no node");
-    pw_close(p);
+    pw_close(pw);
+
     return NULL;
   }
-  p->registry = pw_core_get_registry(p->core, PW_VERSION_REGISTRY, 0);
-  if (p->registry) {
-    pw_registry_add_listener(p->registry, &p->registry_listener, &REGISTRY, p);
+
+  pw->registry = pw_core_get_registry(pw->core, PW_VERSION_REGISTRY, 0);
+  if (pw->registry) {
+    pw_registry_add_listener(pw->registry, &pw->registry_listener, &REGISTRY,
+                             pw);
   }
+
   /* up (paused until it's linked), or refused */
-  while (p->state == PW_FILTER_STATE_CONNECTING ||
-         p->state == PW_FILTER_STATE_UNCONNECTED) {
-    if (pw_thread_loop_timed_wait(p->loop, PW_OPEN_WAIT_S) != 0) {
+  while (pw->state == PW_FILTER_STATE_CONNECTING ||
+         pw->state == PW_FILTER_STATE_UNCONNECTED) {
+    if (pw_thread_loop_timed_wait(pw->loop, PW_OPEN_WAIT_S) != 0) {
       break;
     }
   }
-  enum pw_filter_state st = p->state;
-  pw_thread_loop_unlock(p->loop);
+
+  enum pw_filter_state st = pw->state;
+  pw_thread_loop_unlock(pw->loop);
+
   if (st != PW_FILTER_STATE_PAUSED && st != PW_FILTER_STATE_STREAMING) {
     snprintf(err, errlen, "PipeWire: %s",
-             p->error[0] ? p->error
-                         : "no connection (is it running? --driver null runs "
-                           "without sound)");
-    pw_close(p);
+             pw->error[0] ? pw->error
+                          : "no connection (is it running? --driver null runs "
+                            "without sound)");
+    pw_close(pw);
     return NULL;
   }
-  return p;
+
+  return pw;
 }
 
-static void pw_close(void *d) {
-  PW *p = d;
-  if (p->loop) {
-    pw_thread_loop_stop(p->loop);
+static void pw_close(void *ctx) {
+  PW *pw = ctx;
+  if (pw->loop) {
+    pw_thread_loop_stop(pw->loop);
   }
-  for (int i = 0; i < p->n_links; i++) {
-    pw_proxy_destroy(p->links[i].proxy);
+
+  for (int i = 0; i < pw->n_links; i++) {
+    pw_proxy_destroy(pw->links[i].proxy);
   }
-  if (p->metadata) {
-    pw_proxy_destroy((struct pw_proxy *)p->metadata);
+
+  if (pw->metadata) {
+    pw_proxy_destroy((struct pw_proxy *)pw->metadata);
   }
-  if (p->registry) {
-    pw_proxy_destroy((struct pw_proxy *)p->registry);
+
+  if (pw->registry) {
+    pw_proxy_destroy((struct pw_proxy *)pw->registry);
   }
-  if (p->filter) {
-    pw_filter_destroy(p->filter);
+
+  if (pw->filter) {
+    pw_filter_destroy(pw->filter);
   }
+
   /* after the filter: the data loop runs on past the stop above, and its
    * on_process reads this */
-  daw_pw_midi_free(p->midi);
-  p->midi = NULL;
-  if (p->core) {
-    pw_core_disconnect(p->core);
+  daw_pw_midi_free(pw->midi);
+  pw->midi = NULL;
+
+  if (pw->core) {
+    pw_core_disconnect(pw->core);
   }
-  if (p->context) {
-    pw_context_destroy(p->context);
+
+  if (pw->context) {
+    pw_context_destroy(pw->context);
   }
-  if (p->loop) {
-    pw_thread_loop_destroy(p->loop);
+
+  if (pw->loop) {
+    pw_thread_loop_destroy(pw->loop);
   }
-  free(p->buf);
-  free(p);
+
+  free(pw->buf);
+  free(pw);
   pw_deinit();
 }
 
-static void pw_active(void *d, int active) {
-  PW *p = d;
+static void pw_active(void *ctx, int active) {
+  PW *pw = ctx;
   char latency[32];
   snprintf(latency, sizeof(latency), "%u/%u",
-           active ? p->cfg.quantum : PW_IDLE_QUANTUM, p->cfg.rate);
+           active ? pw->cfg.quantum : PW_IDLE_QUANTUM, pw->cfg.rate);
   const struct spa_dict_item items[] = {{PW_KEY_NODE_LATENCY, latency}};
   const struct spa_dict dict = SPA_DICT_INIT_ARRAY(items);
-  pw_thread_loop_lock(p->loop);
-  pw_filter_update_properties(p->filter, NULL, &dict);
-  pw_thread_loop_unlock(p->loop);
+
+  pw_thread_loop_lock(pw->loop);
+  pw_filter_update_properties(pw->filter, NULL, &dict);
+  pw_thread_loop_unlock(pw->loop);
 }
 
 /* a reported latency in frames at quantum and rate */
-static uint32_t frames_of(const PORTDATA *pd, uint32_t quantum, uint32_t rate) {
-  if (!pd || !pd->has_lat) {
+static uint32_t frames_of(const PORTDATA *portdata, uint32_t quantum,
+                          uint32_t rate) {
+  if (!portdata || !portdata->has_lat) {
     return 0;
   }
-  double f = (double)pd->lat.min_quantum * quantum + (double)pd->lat.min_rate +
-             (double)pd->lat.min_ns * rate / 1e9;
+
+  double f = (double)portdata->lat.min_quantum * quantum +
+             (double)portdata->lat.min_rate +
+             (double)portdata->lat.min_ns * rate / 1e9;
   return f > 0 ? (uint32_t)(f + 0.5) : 0;
 }
 
-static void pw_info(void *d, DAW_DRIVER_INFO *info) {
-  PW *p = d;
+static void pw_info(void *ctx, DAW_DRIVER_INFO *info) {
+  PW *pw = ctx;
   memset(info, 0, sizeof(*info));
-  uint32_t bits = atomic_load_explicit(&p->load_bits, memory_order_relaxed);
-  info->rate = atomic_load_explicit(&p->rate, memory_order_relaxed);
-  info->quantum = atomic_load_explicit(&p->quantum, memory_order_relaxed);
-  info->xruns = atomic_load_explicit(&p->xruns, memory_order_relaxed);
-  info->cycles = atomic_load_explicit(&p->cycles, memory_order_relaxed);
+  uint32_t bits = atomic_load_explicit(&pw->load_bits, memory_order_relaxed);
+
+  info->rate = atomic_load_explicit(&pw->rate, memory_order_relaxed);
+  info->quantum = atomic_load_explicit(&pw->quantum, memory_order_relaxed);
+  info->xruns = atomic_load_explicit(&pw->xruns, memory_order_relaxed);
+  info->cycles = atomic_load_explicit(&pw->cycles, memory_order_relaxed);
   memcpy(&info->load, &bits, sizeof(info->load));
   const uint32_t q = info->quantum ? info->quantum : PW_IDLE_QUANTUM;
-  const uint32_t rate = info->rate ? info->rate : p->cfg.rate;
-  pw_thread_loop_lock(p->loop);
-  uint32_t a = frames_of(p->out[0], q, rate), b = frames_of(p->out[1], q, rate);
+  const uint32_t rate = info->rate ? info->rate : pw->cfg.rate;
+  pw_thread_loop_lock(pw->loop);
+  uint32_t a = frames_of(pw->out[0], q, rate);
+  uint32_t b = frames_of(pw->out[1], q, rate);
+
   info->out_latency = a > b ? a : b;
   for (int k = 0; k < DAW_DRIVER_INPUTS; k++) {
     info->in_latency[k] =
-        p->patch[k].name[0] ? frames_of(p->in[k], q, rate) : 0;
+        pw->patch[k].name[0] ? frames_of(pw->in[k], q, rate) : 0;
   }
-  if (p->state == PW_FILTER_STATE_ERROR) {
-    snprintf(info->state, sizeof info->state, "error: %.80s", p->error);
-  } else {
+
+  if (pw->state == PW_FILTER_STATE_ERROR) {
+    snprintf(info->state, sizeof info->state, "error: %.80s", pw->error);
+  }
+
+  else {
     snprintf(info->state, sizeof info->state, "%s, %d links",
-             pw_filter_state_as_string(p->state), p->n_links);
+             pw_filter_state_as_string(pw->state), pw->n_links);
   }
-  pw_thread_loop_unlock(p->loop);
+
+  pw_thread_loop_unlock(pw->loop);
 }
 
-static void pw_midi_inputs(void *d, char *buf, size_t len) {
-  PW *p = d;
-  if (!p->midi) {
+static void pw_midi_inputs(void *ctx, char *buf, size_t len) {
+  PW *pw = ctx;
+  if (!pw->midi) {
     return;
   }
-  pw_thread_loop_lock(p->loop);
-  daw_pw_midi_names(p->midi, buf, len);
-  pw_thread_loop_unlock(p->loop);
+
+  pw_thread_loop_lock(pw->loop);
+  daw_pw_midi_names(pw->midi, buf, len);
+  pw_thread_loop_unlock(pw->loop);
 }
 
-static size_t pw_sources(void *d, DAW_DRIVER_SOURCE *out, size_t max) {
-  PW *p = d;
-  size_t n = 0;
-  pw_thread_loop_lock(p->loop);
-  const uint32_t self = pw_filter_get_node_id(p->filter);
-  for (int i = 0; i < p->n_nodes && n < max; i++) {
-    const NODE *nd = &p->nodes[i];
+static size_t pw_sources(void *ctx, DAW_DRIVER_SOURCE *out, size_t max) {
+  PW *pw = ctx;
+  size_t count = 0;
+  pw_thread_loop_lock(pw->loop);
+  const uint32_t self = pw_filter_get_node_id(pw->filter);
+
+  for (int i = 0; i < pw->n_nodes && count < max; i++) {
+    const NODE *node = &pw->nodes[i];
     const PORT *cp[DAW_DRIVER_CHANNELS];
-    int ch = nd->source && nd->id != self
-                 ? node_ports(p, nd->id, 1, cp, DAW_DRIVER_CHANNELS)
+    int ch = node->source && node->id != self
+                 ? node_ports(pw, node->id, 1, cp, DAW_DRIVER_CHANNELS)
                  : 0;
+
     if (ch > 0) {
-      snprintf(out[n].name, sizeof out[n].name, "%s", nd->name);
-      snprintf(out[n].desc, sizeof out[n].desc, "%s", nd->desc);
-      out[n].channels = (uint32_t)ch;
-      out[n].is_default = strcmp(nd->name, p->default_source) == 0;
-      n++;
+      snprintf(out[count].name, sizeof out[count].name, "%s", node->name);
+      snprintf(out[count].desc, sizeof out[count].desc, "%s", node->desc);
+      out[count].channels = (uint32_t)ch;
+      out[count].is_default = strcmp(node->name, pw->default_source) == 0;
+      count++;
     }
   }
-  pw_thread_loop_unlock(p->loop);
-  return n;
+
+  pw_thread_loop_unlock(pw->loop);
+  return count;
 }
 
-static void pw_patch(void *d, const DAW_DRIVER_PATCH *patch, size_t n) {
-  PW *p = d;
-  pw_thread_loop_lock(p->loop);
-  memset(p->patch, 0, sizeof p->patch);
-  for (size_t k = 0; k < n && k < DAW_DRIVER_INPUTS; k++) {
-    p->patch[k] = patch[k];
+static void pw_patch(void *ctx, const DAW_DRIVER_PATCH *patch, size_t count) {
+  PW *pw = ctx;
+  pw_thread_loop_lock(pw->loop);
+  memset(pw->patch, 0, sizeof pw->patch);
+
+  for (size_t k = 0; k < count && k < DAW_DRIVER_INPUTS; k++) {
+    pw->patch[k] = patch[k];
   }
-  sync_links(p);
-  pw_thread_loop_unlock(p->loop);
+
+  sync_links(pw);
+  pw_thread_loop_unlock(pw->loop);
 }
 
-static size_t pw_midi_ports(void *d, DAW_DRIVER_PORT *out, size_t max) {
-  PW *p = d;
-  size_t n = 0;
-  pw_thread_loop_lock(p->loop);
-  const uint32_t self = pw_filter_get_node_id(p->filter);
-  for (int i = 0; i < p->n_ports && n < max; i++) {
-    const PORT *q = &p->ports[i];
-    if (!midi_dest(p, q, self)) {
+static size_t pw_midi_ports(void *ctx, DAW_DRIVER_PORT *out, size_t max) {
+  PW *pw = ctx;
+  size_t count = 0;
+  pw_thread_loop_lock(pw->loop);
+  const uint32_t self = pw_filter_get_node_id(pw->filter);
+
+  for (int i = 0; i < pw->n_ports && count < max; i++) {
+    const PORT *q = &pw->ports[i];
+    if (!midi_dest(pw, q, self)) {
       continue;
     }
-    snprintf(out[n].name, sizeof out[n].name, "%s", q->alias);
+
+    snprintf(out[count].name, sizeof out[count].name, "%s", q->alias);
     /* "TD-3:TD-3 MIDI 1": past the device's name */
-    const char *c = strchr(q->alias, ':');
-    snprintf(out[n].desc, sizeof out[n].desc, "%s",
-             c && c[1] ? c + 1 : q->alias);
-    n++;
+    const char *cur = strchr(q->alias, ':');
+
+    snprintf(out[count].desc, sizeof out[count].desc, "%s",
+             cur && cur[1] ? cur + 1 : q->alias);
+    count++;
   }
-  pw_thread_loop_unlock(p->loop);
-  return n;
+
+  pw_thread_loop_unlock(pw->loop);
+  return count;
 }
 
-static void pw_midi_patch(void *d, const char *const *names, size_t n) {
-  PW *p = d;
-  pw_thread_loop_lock(p->loop);
+static void pw_midi_patch(void *ctx, const char *const *names, size_t count) {
+  PW *pw = ctx;
+  pw_thread_loop_lock(pw->loop);
+
   for (size_t k = 0; k < DAW_DRIVER_MIDI_OUTS; k++) {
-    snprintf(p->midi_patch[k], sizeof p->midi_patch[k], "%s",
-             k < n && names[k] ? names[k] : "");
+    snprintf(pw->midi_patch[k], sizeof pw->midi_patch[k], "%s",
+             k < count && names[k] ? names[k] : "");
   }
-  sync_links(p);
-  pw_thread_loop_unlock(p->loop);
+
+  sync_links(pw);
+  pw_thread_loop_unlock(pw->loop);
 }
 
 /* a live pool's worker (driver.h): made by module-rt's thread utils
@@ -938,57 +1086,70 @@ static void pw_midi_patch(void *d, const char *const *names, size_t n) {
  * at its default priority, the data loop's (rtkit when the process may
  * not set it itself). Joined with pthread_join: the record goes with the
  * context. */
-static struct spa_thread_utils *utils(PW *p) {
-  return pw_context_get_object(p->context, SPA_TYPE_INTERFACE_ThreadUtils);
+static struct spa_thread_utils *utils(PW *pw) {
+  return pw_context_get_object(pw->context, SPA_TYPE_INTERFACE_ThreadUtils);
 }
 
-static int pw_thread(void *v, pthread_t *t, void *(*fn)(void *), void *arg) {
-  PW *p = v;
-  pw_thread_loop_lock(p->loop);
-  struct spa_thread_utils *u = utils(p);
-  struct spa_thread *st = u ? spa_thread_utils_create(u, NULL, fn, arg) : NULL;
-  pw_thread_loop_unlock(p->loop);
-  if (!u) {
-    return pthread_create(t, NULL, fn, arg);
+static int pw_thread(void *data, pthread_t *pthread, void *(*fn)(void *),
+                     void *arg) {
+  PW *pw = data;
+  pw_thread_loop_lock(pw->loop);
+  struct spa_thread_utils *thread_utils = utils(pw);
+  struct spa_thread *st =
+      thread_utils ? spa_thread_utils_create(thread_utils, NULL, fn, arg)
+                   : NULL;
+
+  pw_thread_loop_unlock(pw->loop);
+  if (!thread_utils) {
+    return pthread_create(pthread, NULL, fn, arg);
   }
+
   if (!st) {
     return -1;
   }
-  *t = (pthread_t)st;
+
+  *pthread = (pthread_t)st;
   return 0;
 }
 
 /* asked only: module-rt asks rtkit from a thread of its own, and its
  * answer is 0 also when rtkit refuses (its burst limit: 25 requests in
  * 20 s a user) -- driver.c reads what the thread became */
-static void pw_realtime(void *v, pthread_t t) {
-  PW *p = v;
-  pw_thread_loop_lock(p->loop);
-  struct spa_thread_utils *u = utils(p);
-  if (u) {
-    spa_thread_utils_acquire_rt(u, (struct spa_thread *)t, -1);
+static void pw_realtime(void *data, pthread_t pthread) {
+  PW *pw = data;
+  pw_thread_loop_lock(pw->loop);
+  struct spa_thread_utils *thread_utils = utils(pw);
+
+  if (thread_utils) {
+    spa_thread_utils_acquire_rt(thread_utils, (struct spa_thread *)pthread, -1);
   }
-  pw_thread_loop_unlock(p->loop);
+
+  pw_thread_loop_unlock(pw->loop);
 }
 
-static size_t pw_midi_sources(void *d, DAW_DRIVER_PORT *out, size_t max) {
-  PW *p = d;
-  size_t n = 0;
-  pw_thread_loop_lock(p->loop);
-  if (p->midi) {
-    daw_pw_midi_sources(p->midi, out, max, &n);
+static size_t pw_midi_sources(void *ctx, DAW_DRIVER_PORT *out, size_t max) {
+  PW *pw = ctx;
+  size_t len = 0;
+
+  pw_thread_loop_lock(pw->loop);
+  if (pw->midi) {
+    daw_pw_midi_sources(pw->midi, out, max, &len);
   }
-  pw_thread_loop_unlock(p->loop);
-  return n;
+
+  pw_thread_loop_unlock(pw->loop);
+  return len;
 }
 
-static void pw_midi_in_patch(void *d, const char *const *names, size_t n) {
-  PW *p = d;
-  pw_thread_loop_lock(p->loop);
-  if (p->midi) {
-    daw_pw_midi_patch(p->midi, names, n);
+static void pw_midi_in_patch(void *ctx, const char *const *names,
+                             size_t count) {
+  PW *pw = ctx;
+  pw_thread_loop_lock(pw->loop);
+
+  if (pw->midi) {
+    daw_pw_midi_patch(pw->midi, names, count);
   }
-  pw_thread_loop_unlock(p->loop);
+
+  pw_thread_loop_unlock(pw->loop);
 }
 
 const DAW_DRIVER_KIND daw_driver_pipewire = {

@@ -2,6 +2,25 @@
 
 The session log, newest first. The study behind it: `notes/daw.md`.
 
+## Session 166: the code made easier to read (2026-12-25)
+
+Layout and names only, the program unchanged; ctui's and ctui-wm's rules
+(CLAUDE.md "Names"), `NAMES.md` new.
+
+- Braces always, `else` on its own line, a declaration and a statement a
+  line, a blank line between steps; `.clang-format` holds what of it it can.
+- Locals and parameters say what they are (~18,000); a formula's letters,
+  the formats' and libraries' words, struct fields and functions stay. The
+  comments that quoted an old name follow. utrk/ (but fx_names.c) and
+  decode/ as they were.
+- Checked by comparing objects before and after (`__LINE__` pinned, no debug
+  info): v3, SSE2, DAW_PROFILE and Windows'. The same, but for the order of
+  a few files' statics (gcc's goes by their names) and
+  tests/project_test.c, whose CHECK prints its expression.
+- lint-baseline.txt: 22 lines quoted a variable that has a new name.
+- The files are longer (braces, blank lines): 32 past 1000 lines in src/,
+  PLAN.md's list of splits brought up to date.
+
 ## Session 165: w5, the package for Windows (2026-12-24)
 
 What's built: notes/roadmap.md "w5 built". `make WIN=1 dist-win` makes the

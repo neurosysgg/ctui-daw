@@ -16,21 +16,27 @@
 
 static void save(const char *dir) {
   char err[512] = "";
-  DAW_PROJECT *p = daw_project_new(48000);
-  DAW_TEST_ASSERT(p && daw_project_save(p, dir, err, sizeof err),
+  DAW_PROJECT *project = daw_project_new(48000);
+
+  DAW_TEST_ASSERT(project && daw_project_save(project, dir, err, sizeof err),
                   "%s saved (%s)", dir, err);
-  daw_project_free(p);
+  daw_project_free(project);
 }
 
 static void test_list(void) {
-  char base[256], dir[512], path[700];
+  char base[256];
+  char dir[512];
+  char path[700];
+
   snprintf(base, sizeof base, "/tmp/daw_templates_test_%d", (int)getpid());
   setenv("XDG_DATA_HOME", base, 1);
   DAW_TEST_ASSERT(daw_templates_dir(dir, sizeof dir) &&
                       !strcmp(dir + strlen(base), "/ctui-daw/templates"),
                   "under XDG_DATA_HOME: %s", dir);
-  DAW_TEMPLATE t[DAW_TEMPLATES];
-  DAW_TEST_ASSERT(daw_templates_list(t, DAW_TEMPLATES) == 0, "no folder: none");
+  DAW_TEMPLATE template_s[DAW_TEMPLATES];
+
+  DAW_TEST_ASSERT(daw_templates_list(template_s, DAW_TEMPLATES) == 0,
+                  "no folder: none");
   snprintf(path, sizeof path, "%s/techno", dir);
   save(path);
   snprintf(path, sizeof path, "%s/Ambient", dir);
@@ -39,12 +45,13 @@ static void test_list(void) {
   save(path);
   snprintf(path, sizeof path, "%s/empty", dir);
   daw_os_mkdir(path, 0755);
-  const int n = daw_templates_list(t, DAW_TEMPLATES);
-  DAW_TEST_ASSERT(n == 2 && !strcmp(t[0].name, "Ambient") &&
-                      !strcmp(t[1].name, "techno") &&
-                      !strcmp(t[1].path + strlen(dir), "/techno"),
-                  "the projects by name, case aside (%d)", n);
-  DAW_TEST_ASSERT(daw_templates_list(t, 1) == 1, "at most cap");
+  const int count = daw_templates_list(template_s, DAW_TEMPLATES);
+
+  DAW_TEST_ASSERT(count == 2 && !strcmp(template_s[0].name, "Ambient") &&
+                      !strcmp(template_s[1].name, "techno") &&
+                      !strcmp(template_s[1].path + strlen(dir), "/techno"),
+                  "the projects by name, case aside (%d)", count);
+  DAW_TEST_ASSERT(daw_templates_list(template_s, 1) == 1, "at most cap");
   daw_test_rm_rf(base);
   unsetenv("XDG_DATA_HOME");
 }
@@ -54,6 +61,7 @@ static void test_names(void) {
                       daw_templates_name_ok("a.b"),
                   "names that will do");
   char big[300];
+
   memset(big, 'x', sizeof big - 1);
   big[sizeof big - 1] = '\0';
   DAW_TEST_ASSERT(!daw_templates_name_ok("") && !daw_templates_name_ok("a/b") &&
@@ -67,5 +75,6 @@ int main(void) {
   printf("templates\n");
   test_list();
   test_names();
+
   return daw_test_summary();
 }

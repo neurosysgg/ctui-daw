@@ -25,9 +25,11 @@ static void usage(void) {
 static FILE *own_stdout(void) {
   fflush(stdout);
   int fd = dup(STDOUT_FILENO);
+
   if (fd < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
     return NULL;
   }
+
   return fdopen(fd, "w");
 }
 
@@ -36,16 +38,17 @@ typedef struct {
   int failed;
 } OUT;
 
-/* what's in b so far written out, b emptied */
-static void flush_out(CTUI_BUF *b, void *ctx) {
-  OUT *o = ctx;
-  if (b->len &&
-      (fwrite(b->s, 1, b->len, o->out) != b->len || fflush(o->out) != 0)) {
-    o->failed = 1;
+/* what's in `buf` so far written out, `buf` emptied */
+static void flush_out(CTUI_BUF *buf, void *ctx) {
+  OUT *output = ctx;
+  if (buf->len && (fwrite(buf->s, 1, buf->len, output->out) != buf->len ||
+                   fflush(output->out) != 0)) {
+    output->failed = 1;
   }
-  b->len = 0;
-  if (b->s) {
-    b->s[0] = 0;
+
+  buf->len = 0;
+  if (buf->s) {
+    buf->s[0] = 0;
   }
 }
 
@@ -56,17 +59,22 @@ int main(int argc, char **argv) {
       perror("ctui-daw-vst3");
       return 1;
     }
-    CTUI_BUF b = {0};
-    OUT o = {out, 0};
-    int ok = daw_vst3_scan(argv[2], &b, flush_out, &o);
-    flush_out(&b, &o);
-    free(b.s);
-    o.failed |= fclose(out) != 0;
-    return o.failed ? 1 : ok ? 0 : 2;
+
+    CTUI_BUF buf = {0};
+    OUT output = {out, 0};
+    int ok = daw_vst3_scan(argv[2], &buf, flush_out, &output);
+
+    flush_out(&buf, &output);
+    free(buf.s);
+    output.failed |= fclose(out) != 0;
+
+    return output.failed ? 1 : ok ? 0 : 2;
   }
+
   if (argc == 4 && strcmp(argv[1], "host") == 0) {
     return daw_vst3_host_main(argv[2], argv[3], 3, 4);
   }
+
   usage();
   return 1;
 }

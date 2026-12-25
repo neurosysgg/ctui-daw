@@ -17,13 +17,13 @@
 /* what's picked: an operator A-D, or one of the voice's envelopes */
 enum { DAW_UI_FM_FENV = 4, DAW_UI_FM_PENV, DAW_UI_FM_TARGETS };
 
-int daw_ui_fm_is(const DAW_DEVICE *d);
+int daw_ui_fm_is(const DAW_DEVICE *device);
 /* "A" .. "D", "Filter", "Pitch" */
 const char *daw_ui_fm_target_name(int target);
 /* the target a knob is part of (an operator's, an envelope's), -1 */
-int daw_ui_fm_target_of(const DAW_DEVICE *d, uint32_t param);
+int daw_ui_fm_target_of(const DAW_DEVICE *device, uint32_t param);
 /* the target a matrix source's view stands for (the two envelopes), -1 */
-int daw_ui_fm_source_target(const DAW_DEVICE *d, int v);
+int daw_ui_fm_source_target(const DAW_DEVICE *device, int value);
 
 /* --- the algorithm ------------------------------------------------------- */
 
@@ -40,11 +40,12 @@ typedef struct {
   int h;                      /* the rows it takes */
 } DAW_UI_FM_ALGO;
 
-void daw_ui_fm_algo(int a, DAW_UI_FM_ALGO *g);
+void daw_ui_fm_algo(int algorithm, DAW_UI_FM_ALGO *algo);
 /* the operator whose box is at (row, col), -1 */
-int daw_ui_fm_algo_at(const DAW_UI_FM_ALGO *g, int row, int col);
-/* row r as text (for the suites): its glyphs, blanks a space */
-void daw_ui_fm_algo_row(const DAW_UI_FM_ALGO *g, int r, char *buf, size_t cap);
+int daw_ui_fm_algo_at(const DAW_UI_FM_ALGO *algo, int row, int col);
+/* `row` as text (for the suites): its glyphs, blanks a space */
+void daw_ui_fm_algo_row(const DAW_UI_FM_ALGO *algo, int row, char *buf,
+                        size_t cap);
 
 /* --- an envelope --------------------------------------------------------- */
 
@@ -56,7 +57,7 @@ typedef struct {
   float lo, hi;
 } DAW_UI_FM_ENV;
 
-void daw_ui_fm_env(int target, DAW_UI_FM_ENV *e);
+void daw_ui_fm_env(int target, DAW_UI_FM_ENV *env);
 
 /* its corners: the start (initial), the attack's end (peak), the decay's
  * (sustain), the release's start (sustain held) and end (end) */
@@ -82,23 +83,25 @@ typedef struct {
   double level[DAW_UI_FM_CORNERS];
 } DAW_UI_FM_SHAPE;
 
-void daw_ui_fm_shape(const DAW_DEVICE *d, int target, int w,
-                     DAW_UI_FM_SHAPE *s);
+void daw_ui_fm_shape(const DAW_DEVICE *device, int target, int w,
+                     DAW_UI_FM_SHAPE *shape);
 /* its value (0..1 of the range) at column x (fractions between), as the
  * slopes bend it */
-double daw_ui_fm_shape_at(const DAW_DEVICE *d, int target,
-                          const DAW_UI_FM_SHAPE *s, double x);
-/* the corner nearest column x within tol columns, -1 */
-int daw_ui_fm_corner_near(const DAW_UI_FM_SHAPE *s, double x, double tol);
+double daw_ui_fm_shape_at(const DAW_DEVICE *device, int target,
+                          const DAW_UI_FM_SHAPE *shape, double x);
+/* the corner nearest column x within `tolerance` columns, -1 */
+int daw_ui_fm_corner_near(const DAW_UI_FM_SHAPE *shape, double x,
+                          double tolerance);
 /* the segment (its slope's parameter) over column x: the attack, decay
  * or release, -1 the sustain or past the end */
-int daw_ui_fm_slope_at(int target, const DAW_UI_FM_SHAPE *s, double x);
+int daw_ui_fm_slope_at(int target, const DAW_UI_FM_SHAPE *shape, double x);
 
 /* corner c dragged to column x and level (0..1): the time of the segment
  * ending there from x (the start and the held corner keep theirs), its
  * level (an operator's end stays 0) */
-void daw_ui_fm_corner_set(DAW_DEVICE *d, int target, const DAW_UI_FM_SHAPE *s,
-                          int c, double x, double level);
+void daw_ui_fm_corner_set(DAW_DEVICE *device, int target,
+                          const DAW_UI_FM_SHAPE *shape, int c, double x,
+                          double level);
 /* the level and the time parameters a corner moves, -1 none */
 int daw_ui_fm_corner_level(int target, int c);
 int daw_ui_fm_corner_time(int target, int c);
@@ -108,23 +111,23 @@ int daw_ui_fm_corner_time(int target, int c);
 #define DAW_UI_FM_PARTIALS 64
 
 /* operator op plays its user wave */
-int daw_ui_fm_user(const DAW_DEVICE *d, int op);
+int daw_ui_fm_user(const DAW_DEVICE *device, int op);
 /* harmonic h's (1-64) amplitude as heard: the user wave's, else the
  * wave's own recipe (a sine's first alone; the digital waves and noise:
  * their nearest recipe) */
-float daw_ui_fm_partial(const DAW_DEVICE *d, int op, int h);
+float daw_ui_fm_partial(const DAW_DEVICE *device, int op, int h);
 /* the wave the user one, its partials the wave's recipe first when it
  * wasn't: whether that changed anything */
-int daw_ui_fm_make_user(DAW_DEVICE *d, int op);
+int daw_ui_fm_make_user(DAW_DEVICE *device, int op);
 /* harmonic h set (clamped 0..1); from h0 to h1 a line of them (a drag) */
-void daw_ui_fm_partial_set(DAW_DEVICE *d, int op, int h, float amp);
-void daw_ui_fm_partial_line(DAW_DEVICE *d, int op, int h0, float a0, int h1,
-                            float a1);
+void daw_ui_fm_partial_set(DAW_DEVICE *device, int op, int h, float amp);
+void daw_ui_fm_partial_line(DAW_DEVICE *device, int op, int h0, float a0,
+                            int h1, float a1);
 /* every partial zero but the first (a sine) */
-void daw_ui_fm_partials_clear(DAW_DEVICE *d, int op);
+void daw_ui_fm_partials_clear(DAW_DEVICE *device, int op);
 
-/* a cycle of operator op's wave as n values across (-1..1, its peak at
+/* a cycle of operator op's wave as `count` values across (-1..1, its peak at
  * 1 as its table's is): the panel's picture; noise a fixed scatter */
-void daw_ui_fm_wave(const DAW_DEVICE *d, int op, float *out, int n);
+void daw_ui_fm_wave(const DAW_DEVICE *device, int op, float *out, int count);
 
 #endif

@@ -18,11 +18,11 @@ int daw_wav_load(const char *path, float **frames, uint32_t *frame_count,
  * [-1, 1] first (its mixer's clamp), times 32767, rounded half away from
  * zero. No dither (d5) -- a render that's compared to the bit against
  * another implementation can't have any. */
-void daw_pcm16(const float *in, int16_t *out, size_t n);
+void daw_pcm16(const float *in, int16_t *out, size_t count);
 
 /* float -> 24-bit the same way (times 8388607), as libsndfile's int
  * writer takes it: in the top 24 bits of an int32 */
-void daw_pcm24(const float *in, int32_t *out, size_t n);
+void daw_pcm24(const float *in, int32_t *out, size_t count);
 
 typedef enum {
   DAW_WAV_PCM16,
@@ -53,18 +53,18 @@ int daw_wav_commit(const char *part, const char *path, char *err,
  * chunk, a FLAC's Vorbis comments; the URL has no place in either), title
  * in place of its own (NULL: its own), software the program's name; before
  * the first frames. 0 if one was refused */
-int daw_wav_tags(DAW_WAV_WRITER *w, char *const info[DAW_INFO_FIELDS],
+int daw_wav_tags(DAW_WAV_WRITER *writer, char *const info[DAW_INFO_FIELDS],
                  const char *title, const char *software);
 /* frames interleaved frames (its channels each); 0 on a write error */
-int daw_wav_write(DAW_WAV_WRITER *w, const float *frames, size_t n);
+int daw_wav_write(DAW_WAV_WRITER *writer, const float *frames, size_t count);
 /* 0 if anything failed on the way */
-int daw_wav_close(DAW_WAV_WRITER *w);
+int daw_wav_close(DAW_WAV_WRITER *writer);
 
 /* sample smp's frames [first, first + count) of its file into a new float
  * WAV at path (its rate and channels: the same values, bit for bit) --
  * from memory when it holds them, else read from its file; written beside
  * path and renamed when whole. 0 with the reason in err */
-int daw_wav_crop(const DAW_SAMPLE *smp, uint64_t first, uint64_t count,
+int daw_wav_crop(const DAW_SAMPLE *sample, uint64_t first, uint64_t count,
                  const char *path, char *err, size_t errlen);
 
 #endif

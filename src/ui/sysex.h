@@ -14,9 +14,9 @@ typedef struct {
   size_t msgs;
 } DAW_UI_DUMP;
 
-/* a message (n bytes) after the others; 0 out of memory */
-int daw_ui_dump_add(DAW_UI_DUMP *d, const uint8_t *b, size_t n);
-void daw_ui_dump_clear(DAW_UI_DUMP *d);
+/* a message (`len` bytes) after the others; 0 out of memory */
+int daw_ui_dump_add(DAW_UI_DUMP *dump, const uint8_t *bytes, size_t len);
+void daw_ui_dump_clear(DAW_UI_DUMP *dump);
 
 /* where SysEx files are kept: $CTUI_DAW_SYSEX (an absolute path), else
  * ~/Documents/ctui-daw/SysEx; 0 with no home or when it doesn't fit */

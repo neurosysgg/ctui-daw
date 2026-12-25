@@ -9,130 +9,168 @@
 
 enum { ROW_GO = DAW_INFO_FIELDS, ROWS };
 
-void daw_screen_info_open(SCREEN *s) {
-  s->nf.on = 1;
-  s->nf.row = 0;
-  s->nf.editing = 0;
+void daw_screen_info_open(SCREEN *screen) {
+  screen->nf.on = 1;
+  screen->nf.row = 0;
+  screen->nf.editing = 0;
 }
 
-static void put_in(SCREEN *s) {
-  const DAW_INFO f = (DAW_INFO)s->nf.row;
-  s->nf.editing = 0;
-  daw_screen_edit(s, "Project info");
-  daw_ui_info_set(s->h, s->p, f, s->nf.text);
-  daw_screen_done(s);
+static void put_in(SCREEN *screen) {
+  const DAW_INFO info = (DAW_INFO)screen->nf.row;
+  screen->nf.editing = 0;
+  daw_screen_edit(screen, "Project info");
+  daw_ui_info_set(screen->h, screen->p, info, screen->nf.text);
+  daw_screen_done(screen);
 }
 
 /* --- drawing ------------------------------------------------------------ */
 
-/* v's end that fits in w cells (being typed: the caret's end shown) */
-static const char *tail(const char *v, int w) {
-  while (*v && ctui_utf8_width(v) > w) {
-    v++;
-    while ((*v & 0xc0) == 0x80) {
-      v++;
+/* `value`'s end that fits in w cells (being typed: the caret's end shown) */
+static const char *tail(const char *value, int w) {
+  while (*value && ctui_utf8_width(value) > w) {
+    value++;
+    while ((*value & 0xc0) == 0x80) {
+      value++;
     }
   }
-  return v;
+
+  return value;
 }
 
-void daw_screen_info_view(SCREEN *s, CTUI_COMPOSITOR *c, int rows, int cols) {
-  const int w = cols - 8 < 76 ? cols - 8 : 76, h = ROWS + 4;
-  const int x0 = (cols - w) / 2, y0 = (rows - h) / 2, y1 = y0 + h - 1;
+void daw_screen_info_view(SCREEN *screen, CTUI_COMPOSITOR *comp, int rows,
+                          int cols) {
+  const int w = cols - 8 < 76 ? cols - 8 : 76;
+  const int h = ROWS + 4;
+  const int x0 = (cols - w) / 2;
+  const int y0 = (rows - h) / 2;
+  const int y1 = y0 + h - 1;
+
   if (w < 30 || h > rows) {
     return;
   }
+
   for (int y = y0; y <= y1; y++) {
-    daw_screen_fill(s, c, y, x0, w, " ", &s->text);
+    daw_screen_fill(screen, comp, y, x0, w, " ", &screen->text);
   }
-  daw_screen_fill(s, c, y0, x0 + 1, w - 2, "─", &s->accent);
-  daw_screen_fill(s, c, y1, x0 + 1, w - 2, "─", &s->accent);
+
+  daw_screen_fill(screen, comp, y0, x0 + 1, w - 2, "─", &screen->accent);
+  daw_screen_fill(screen, comp, y1, x0 + 1, w - 2, "─", &screen->accent);
+
   for (int y = y0 + 1; y < y1; y++) {
-    daw_screen_put(s, c, y, x0, "│", &s->accent);
-    daw_screen_put(s, c, y, x0 + w - 1, "│", &s->accent);
+    daw_screen_put(screen, comp, y, x0, "│", &screen->accent);
+    daw_screen_put(screen, comp, y, x0 + w - 1, "│", &screen->accent);
   }
-  daw_screen_put(s, c, y0, x0, "┌", &s->accent);
-  daw_screen_put(s, c, y0, x0 + w - 1, "┐", &s->accent);
-  daw_screen_put(s, c, y1, x0, "└", &s->accent);
-  daw_screen_put(s, c, y1, x0 + w - 1, "┘", &s->accent);
-  daw_screen_put(s, c, y0, x0 + 2, " PROJECT INFO ", &s->accent);
-  const int vw = w - 15;
+
+  daw_screen_put(screen, comp, y0, x0, "┌", &screen->accent);
+  daw_screen_put(screen, comp, y0, x0 + w - 1, "┐", &screen->accent);
+  daw_screen_put(screen, comp, y1, x0, "└", &screen->accent);
+  daw_screen_put(screen, comp, y1, x0 + w - 1, "┘", &screen->accent);
+  daw_screen_put(screen, comp, y0, x0 + 2, " PROJECT INFO ", &screen->accent);
+  const int value_w = w - 15;
+
   for (int r = 0; r < ROWS; r++) {
     const int y = y0 + 1 + r + (r == ROW_GO);
-    const int sel = r == s->nf.row;
-    const CTUI_CELL *st = sel ? &s->sel : &s->text;
+    const int sel = r == screen->nf.row;
+    const CTUI_CELL *style = sel ? &screen->sel : &screen->text;
+
     if (r == ROW_GO) {
-      daw_screen_put_mid(s, c, y, x0 + 1, "[ Done ]", w - 2, st);
+      daw_screen_put_mid(screen, comp, y, x0 + 1, "[ Done ]", w - 2, style);
       continue;
     }
-    daw_screen_fill(s, c, y, x0 + 1, w - 2, " ", st);
-    daw_screen_put_cut(s, c, y, x0 + 2, daw_ui_info_label((DAW_INFO)r), 10,
-                       sel ? st : &s->dim);
-    char v[DAW_UI_INFO_TEXT + 8];
-    if (sel && s->nf.editing) {
-      snprintf(v, sizeof v, "%s▏", s->nf.text);
-      daw_screen_put_cut(s, c, y, x0 + 13, tail(v, vw), vw, st);
+
+    daw_screen_fill(screen, comp, y, x0 + 1, w - 2, " ", style);
+    daw_screen_put_cut(screen, comp, y, x0 + 2, daw_ui_info_label((DAW_INFO)r),
+                       10, sel ? style : &screen->dim);
+    char value[DAW_UI_INFO_TEXT + 8];
+
+    if (sel && screen->nf.editing) {
+      snprintf(value, sizeof value, "%s▏", screen->nf.text);
+      daw_screen_put_cut(screen, comp, y, x0 + 13, tail(value, value_w),
+                         value_w, style);
       continue;
     }
-    snprintf(v, sizeof v, "%s", s->p->info[r] ? s->p->info[r] : "");
-    for (char *n = v; *n; n++) {
-      *n = *n == '\n' ? ' ' : *n; /* a comment's lines on one */
+
+    snprintf(value, sizeof value, "%s",
+             screen->p->info[r] ? screen->p->info[r] : "");
+    for (char *name = value; *name; name++) {
+      *name = *name == '\n' ? ' ' : *name; /* a comment's lines on one */
     }
-    daw_screen_put_cut(s, c, y, x0 + 13, v, vw, st);
+
+    daw_screen_put_cut(screen, comp, y, x0 + 13, value, value_w, style);
   }
-  daw_screen_put_cut(s, c, y1 - 1, x0 + 2,
-                     s->nf.editing ? "Type  Enter put it in  Esc leave it"
-                                   : "↑ ↓ pick  Enter type  Del clear  "
-                                     "Esc close",
-                     w - 4, &s->dim);
+
+  daw_screen_put_cut(screen, comp, y1 - 1, x0 + 2,
+                     screen->nf.editing ? "Type  Enter put it in  Esc leave it"
+                                        : "↑ ↓ pick  Enter type  Del clear  "
+                                          "Esc close",
+                     w - 4, &screen->dim);
 }
 
 /* --- keys ---------------------------------------------------------------- */
 
-void daw_screen_info_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
-  if (s->nf.editing) {
-    if (k->type == CTUI_KEY_ENTER) {
-      put_in(s);
-    } else if (k->type == CTUI_KEY_ESC) {
-      s->nf.editing = 0;
-    } else if (k->type == CTUI_KEY_CHAR && (k->ch == 0x7f || k->ch == 8)) {
-      daw_ui_text_back(s->nf.text);
-    } else if (k->type == CTUI_KEY_CHAR && k->ch == 0x15) {
-      s->nf.text[0] = '\0'; /* ctrl+U */
-    } else if (k->type == CTUI_KEY_CHAR) {
-      daw_ui_text_type(s->nf.text, sizeof s->nf.text, k->ch);
+void daw_screen_info_key(SCREEN *screen,
+                         const CTUI_KEYPRESS_EVENT_DATA *keypress) {
+  if (screen->nf.editing) {
+    if (keypress->type == CTUI_KEY_ENTER) {
+      put_in(screen);
     }
+
+    else if (keypress->type == CTUI_KEY_ESC) {
+      screen->nf.editing = 0;
+    }
+
+    else if (keypress->type == CTUI_KEY_CHAR &&
+             (keypress->ch == 0x7f || keypress->ch == 8)) {
+      daw_ui_text_back(screen->nf.text);
+    }
+
+    else if (keypress->type == CTUI_KEY_CHAR && keypress->ch == 0x15) {
+      screen->nf.text[0] = '\0'; /* ctrl+U */
+    }
+
+    else if (keypress->type == CTUI_KEY_CHAR) {
+      daw_ui_text_type(screen->nf.text, sizeof screen->nf.text, keypress->ch);
+    }
+
     return;
   }
-  switch (k->type) {
+
+  switch (keypress->type) {
   case CTUI_KEY_ESC:
-    s->nf.on = 0;
+    screen->nf.on = 0;
     return;
   case CTUI_KEY_UP:
   case CTUI_KEY_DOWN:
-    s->nf.row = (s->nf.row + (k->type == CTUI_KEY_UP ? ROWS - 1 : 1)) % ROWS;
+    screen->nf.row =
+        (screen->nf.row + (keypress->type == CTUI_KEY_UP ? ROWS - 1 : 1)) %
+        ROWS;
     return;
   case CTUI_KEY_DELETE:
-    if (s->nf.row < ROW_GO) {
-      s->nf.text[0] = '\0';
-      put_in(s);
+    if (screen->nf.row < ROW_GO) {
+      screen->nf.text[0] = '\0';
+      put_in(screen);
     }
+
     return;
   case CTUI_KEY_ENTER:
-    if (s->nf.row == ROW_GO) {
-      s->nf.on = 0;
+    if (screen->nf.row == ROW_GO) {
+      screen->nf.on = 0;
       return;
     }
+
     {
-      const char *v = s->p->info[s->nf.row];
-      if (v && strlen(v) >= sizeof s->nf.text) {
-        snprintf(s->msg, sizeof s->msg,
-                 "Project info: too long to edit here (%zu bytes).", strlen(v));
+      const char *info = screen->p->info[screen->nf.row];
+      if (info && strlen(info) >= sizeof screen->nf.text) {
+        snprintf(screen->msg, sizeof screen->msg,
+                 "Project info: too long to edit here (%zu bytes).",
+                 strlen(info));
         return;
       }
-      snprintf(s->nf.text, sizeof s->nf.text, "%s", v ? v : "");
-      s->nf.editing = 1;
+
+      snprintf(screen->nf.text, sizeof screen->nf.text, "%s", info ? info : "");
+      screen->nf.editing = 1;
     }
+
     return;
   default:
     return;

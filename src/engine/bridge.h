@@ -103,8 +103,8 @@ typedef struct {
 /* the bytes a block for max_block frames maps */
 size_t daw_bridge_shm_size(uint32_t max_block);
 /* channel ch of an input / output bus: max_block planar floats */
-float *daw_bridge_in(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch);
-float *daw_bridge_out(DAW_BRIDGE_SHM *s, uint32_t bus, uint32_t ch);
+float *daw_bridge_in(DAW_BRIDGE_SHM *shm, uint32_t bus, uint32_t ch);
+float *daw_bridge_out(DAW_BRIDGE_SHM *shm, uint32_t bus, uint32_t ch);
 
 /* --- a bridged plugin as a run-time device type -------------------------- */
 
@@ -146,12 +146,12 @@ typedef struct DAW_BRIDGE DAW_BRIDGE;
 
 typedef struct {
   /* the helper told a block is there (the realtime side's) */
-  void (*wake)(DAW_BRIDGE *b);
+  void (*wake)(DAW_BRIDGE *bridge);
   /* until done reaches seq, within the deadline: 1 answered, 0 late, -1
    * the helper's gone (the realtime side's) */
-  int (*wait)(DAW_BRIDGE *b, uint32_t seq);
+  int (*wait)(DAW_BRIDGE *bridge, uint32_t seq);
   /* whether the helper's gone, at once (a late one's asked each block) */
-  int (*gone)(DAW_BRIDGE *b);
+  int (*gone)(DAW_BRIDGE *bridge);
 } DAW_BRIDGE_OPS;
 
 /* an instance's bridge, the host's (bridge_open made it, with the
@@ -182,25 +182,26 @@ struct DAW_BRIDGE {
   _Atomic uint32_t blocks; /* blocks it answered */
 };
 
-/* the buses the helper negotiated copied into b, clamped to what the block
- * has room for; before b's ready, with b's max_block and offline set */
-void daw_bridge_take_buses(DAW_BRIDGE *b);
+/* the buses the helper negotiated copied into `bridge`, clamped to what the
+ * block has room for; before it's ready, with its max_block and offline set
+ * */
+void daw_bridge_take_buses(DAW_BRIDGE *bridge);
 
 /* the device functions a bridged type has (vst3dev.c fills a
  * DAW_DEVICE_TYPE with them) */
-size_t daw_bridge_size(const DAW_SETUP *s);
-void daw_bridge_init(void *st, const DAW_SETUP *s, const void *data);
-void daw_bridge_set_param(void *st, uint32_t index, float value);
-void daw_bridge_process(void *st, const DAW_PROCESS *p);
+size_t daw_bridge_size(const DAW_SETUP *setup);
+void daw_bridge_init(void *state, const DAW_SETUP *setup, const void *data);
+void daw_bridge_set_param(void *state, uint32_t index, float value);
+void daw_bridge_process(void *state, const DAW_PROCESS *proc);
 /* process in two (device.h's start / ready / finish; p4) */
-int daw_bridge_start(void *st, const DAW_PROCESS *p);
-int daw_bridge_ready(const void *st);
-void daw_bridge_finish(void *st, const DAW_PROCESS *p);
-uint32_t daw_bridge_latency(const void *st);
-uint32_t daw_bridge_tail(const void *st);
-void daw_bridge_fini(void *st);
+int daw_bridge_start(void *state, const DAW_PROCESS *proc);
+int daw_bridge_ready(const void *state);
+void daw_bridge_finish(void *state, const DAW_PROCESS *proc);
+uint32_t daw_bridge_latency(const void *state);
+uint32_t daw_bridge_tail(const void *state);
+void daw_bridge_fini(void *state);
 
 /* an instance's bridge (NULL: it didn't start) */
-DAW_BRIDGE *daw_bridge_of(void *st);
+DAW_BRIDGE *daw_bridge_of(void *state);
 
 #endif

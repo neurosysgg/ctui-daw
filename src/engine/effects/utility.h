@@ -71,7 +71,7 @@ extern const DAW_DEVICE_TYPE daw_utility_type;
 
 /* its levels in and out (fx.h's DAW_FX_LEVELS: watched, taken while so),
  * an instance's */
-DAW_FX_LEVELS *daw_utility_levels(const void *st);
+DAW_FX_LEVELS *daw_utility_levels(const void *state);
 
 /* stereoize's taps for ms (1..20) at rate: the delay's one, the
  * diffuser's drawn (Ozone's law; daw.imager's too) */

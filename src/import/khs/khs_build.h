@@ -76,7 +76,7 @@ typedef struct {
    * if it couldn't be. Without them no Convolver is made. */
   DAW_PROJECT *p;
   const DAW_KHS *state;
-  DAW_SAMPLE *(*impulse)(void *files, DAW_PROJECT *p, const char *path,
+  DAW_SAMPLE *(*impulse)(void *files, DAW_PROJECT *project, const char *path,
                          int factory, char *err, size_t errlen);
   char *(*keep)(void *files, const char *name, const void *data, size_t len);
   void *files;
@@ -93,11 +93,11 @@ typedef struct {
   void *made_list;
 } DAW_KHS_BUILD;
 
-/* model as ours at the end of ch: the one device added (a rack holding
+/* model as ours at the end of `chain`: the one device added (a rack holding
  * them when it takes several), NULL when none -- a module we've no
  * device for (nothing added, nothing reported), one whose file isn't
- * there (reported), or out of memory (b->failed) */
-DAW_DEVICE *daw_khs_build(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+ * there (reported), or out of memory (build->failed) */
+DAW_DEVICE *daw_khs_build(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
                           const CTUI_JSON *model);
 /* whether a module of type has a device of ours (made unless its file
  * isn't there) */

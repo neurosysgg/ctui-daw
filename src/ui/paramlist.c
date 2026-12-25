@@ -9,139 +9,169 @@
 #include "layout.h"
 #include "os/os.h"
 
-static const char *group_name(const DAW_DEVICE *d, uint32_t g) {
-  return d->type->groups && g < d->type->n_groups ? d->type->groups[g] : "";
+static const char *group_name(const DAW_DEVICE *device, uint32_t g) {
+  return device->type->groups && g < device->type->n_groups
+             ? device->type->groups[g]
+             : "";
 }
 
-static int push(DAW_UI_PLIST *l, DAW_UI_PLIST_ROW r) {
-  if (l->n == l->cap) {
-    int cap = l->cap ? l->cap * 2 : 64;
-    DAW_UI_PLIST_ROW *n = realloc(l->rows, (size_t)cap * sizeof(*n));
-    if (!n) {
+static int push(DAW_UI_PLIST *plist, DAW_UI_PLIST_ROW row) {
+  if (plist->n == plist->cap) {
+    int cap = plist->cap ? plist->cap * 2 : 64;
+    DAW_UI_PLIST_ROW *grown =
+        realloc(plist->rows, (size_t)cap * sizeof(*grown));
+
+    if (!grown) {
       return 0;
     }
-    l->rows = n;
-    l->cap = cap;
+
+    plist->rows = grown;
+    plist->cap = cap;
   }
-  l->rows[l->n++] = r;
+
+  plist->rows[plist->n++] = row;
   return 1;
 }
 
 /* every word of the filter in the name or the section's name */
-static int matches(const DAW_DEVICE *d, uint32_t i, const char *filter) {
-  char f[64];
-  snprintf(f, sizeof f, "%s", filter);
-  const char *name = d->type->params[i].name;
-  const char *group = group_name(d, d->type->params[i].group);
-  for (char *save = NULL, *w = strtok_r(f, " ", &save); w;
+static int matches(const DAW_DEVICE *device, uint32_t i, const char *filter) {
+  char words[64];
+  snprintf(words, sizeof words, "%s", filter);
+  const char *name = device->type->params[i].name;
+  const char *group = group_name(device, device->type->params[i].group);
+
+  for (char *save = NULL, *w = strtok_r(words, " ", &save); w;
        w = strtok_r(NULL, " ", &save)) {
     if (!daw_os_strcasestr(name, w) && !daw_os_strcasestr(group, w)) {
       return 0;
     }
   }
+
   return 1;
 }
 
-static int build(DAW_UI_PLIST *l) {
-  const DAW_DEVICE *d = l->d;
-  const uint32_t ng = d->type->n_groups ? d->type->n_groups : 1;
-  const int sections = d->type->n_groups > 1;
-  l->n = l->n_params = 0;
+static int build(DAW_UI_PLIST *plist) {
+  const DAW_DEVICE *device = plist->d;
+  const uint32_t n_groups = device->type->n_groups ? device->type->n_groups : 1;
+  const int sections = device->type->n_groups > 1;
+
+  plist->n = plist->n_params = 0;
   /* by section in the type's order, then the parameters' own */
-  for (uint32_t g = 0; g < ng; g++) {
+  for (uint32_t g = 0; g < n_groups; g++) {
     int headed = 0;
-    for (uint32_t i = 0; i < d->type->n_params; i++) {
-      if ((d->type->n_groups && d->type->params[i].group != g) ||
-          !daw_ui_knobbable(d, i) || !matches(d, i, l->filter)) {
+    for (uint32_t i = 0; i < device->type->n_params; i++) {
+      if ((device->type->n_groups && device->type->params[i].group != g) ||
+          !daw_ui_knobbable(device, i) || !matches(device, i, plist->filter)) {
         continue;
       }
-      if (sections && !headed && group_name(d, g)[0]) {
-        if (!push(l, (DAW_UI_PLIST_ROW){1, g, 0})) {
+
+      if (sections && !headed && group_name(device, g)[0]) {
+        if (!push(plist, (DAW_UI_PLIST_ROW){1, g, 0})) {
           return 0;
         }
+
         headed = 1;
       }
-      if (!push(l, (DAW_UI_PLIST_ROW){0, g, i})) {
+
+      if (!push(plist, (DAW_UI_PLIST_ROW){0, g, i})) {
         return 0;
       }
-      l->n_params++;
+
+      plist->n_params++;
     }
   }
+
   return 1;
 }
 
-int daw_ui_plist_open(DAW_UI_PLIST *l, const DAW_DEVICE *d) {
-  memset(l, 0, sizeof(*l));
-  l->d = d;
-  if (!build(l)) {
+int daw_ui_plist_open(DAW_UI_PLIST *plist, const DAW_DEVICE *device) {
+  memset(plist, 0, sizeof(*plist));
+  plist->d = device;
+
+  if (!build(plist)) {
     return 0;
   }
-  daw_ui_plist_move(l, 0, 1);
+
+  daw_ui_plist_move(plist, 0, 1);
   return 1;
 }
 
-void daw_ui_plist_free(DAW_UI_PLIST *l) {
-  free(l->rows);
-  memset(l, 0, sizeof(*l));
+void daw_ui_plist_free(DAW_UI_PLIST *plist) {
+  free(plist->rows);
+  memset(plist, 0, sizeof(*plist));
 }
 
-int daw_ui_plist_param(const DAW_UI_PLIST *l) {
-  return l->n && l->cursor < l->n && !l->rows[l->cursor].header
-             ? (int)l->rows[l->cursor].param
+int daw_ui_plist_param(const DAW_UI_PLIST *plist) {
+  return plist->n && plist->cursor < plist->n &&
+                 !plist->rows[plist->cursor].header
+             ? (int)plist->rows[plist->cursor].param
              : -1;
 }
 
-int daw_ui_plist_filter(DAW_UI_PLIST *l, const char *filter) {
-  const int was = daw_ui_plist_param(l);
-  snprintf(l->filter, sizeof l->filter, "%s", filter);
-  if (!build(l)) {
+int daw_ui_plist_filter(DAW_UI_PLIST *plist, const char *filter) {
+  const int was = daw_ui_plist_param(plist);
+  snprintf(plist->filter, sizeof plist->filter, "%s", filter);
+
+  if (!build(plist)) {
     return 0;
   }
-  l->cursor = l->scroll = 0;
-  for (int r = 0; was >= 0 && r < l->n; r++) {
-    if (!l->rows[r].header && l->rows[r].param == (uint32_t)was) {
-      l->cursor = r;
+
+  plist->cursor = plist->scroll = 0;
+  for (int r = 0; was >= 0 && r < plist->n; r++) {
+    if (!plist->rows[r].header && plist->rows[r].param == (uint32_t)was) {
+      plist->cursor = r;
     }
   }
-  daw_ui_plist_move(l, 0, 1);
+
+  daw_ui_plist_move(plist, 0, 1);
   return 1;
 }
 
-void daw_ui_plist_move(DAW_UI_PLIST *l, int delta, int rows) {
-  if (!l->n_params) {
-    l->cursor = l->scroll = 0;
+void daw_ui_plist_move(DAW_UI_PLIST *plist, int delta, int rows) {
+  if (!plist->n_params) {
+    plist->cursor = plist->scroll = 0;
     return;
   }
+
   /* the cursor's place among the parameters (a header's: the next's) */
   int at = 0;
-  for (int r = 0; r < l->cursor && r < l->n; r++) {
-    at += !l->rows[r].header;
+  for (int r = 0; r < plist->cursor && r < plist->n; r++) {
+    at += !plist->rows[r].header;
   }
+
   at += delta;
-  at = at < 0 ? 0 : at >= l->n_params ? l->n_params - 1 : at;
-  for (int r = 0, k = 0; r < l->n; r++) {
-    if (!l->rows[r].header && k++ == at) {
-      l->cursor = r;
+  at = at < 0 ? 0 : at >= plist->n_params ? plist->n_params - 1 : at;
+
+  for (int r = 0, k = 0; r < plist->n; r++) {
+    if (!plist->rows[r].header && k++ == at) {
+      plist->cursor = r;
       break;
     }
   }
+
   rows = rows < 1 ? 1 : rows;
   /* a section's heading kept in view above its first parameter */
-  const int c = l->cursor;
-  const int top = c > 0 && l->rows[c - 1].header ? c - 1 : c;
-  if (top < l->scroll) {
-    l->scroll = top;
-  } else if (c >= l->scroll + rows) {
-    l->scroll = c - rows + 1;
+  const int cursor = plist->cursor;
+  const int top =
+      cursor > 0 && plist->rows[cursor - 1].header ? cursor - 1 : cursor;
+
+  if (top < plist->scroll) {
+    plist->scroll = top;
   }
-  const int most = l->n - rows;
-  l->scroll = l->scroll > most ? (most > 0 ? most : 0) : l->scroll;
+
+  else if (cursor >= plist->scroll + rows) {
+    plist->scroll = cursor - rows + 1;
+  }
+
+  const int most = plist->n - rows;
+  plist->scroll = plist->scroll > most ? (most > 0 ? most : 0) : plist->scroll;
 }
 
-int daw_ui_plist_at(DAW_UI_PLIST *l, int r) {
-  if (r < 0 || r >= l->n || l->rows[r].header) {
+int daw_ui_plist_at(DAW_UI_PLIST *plist, int row) {
+  if (row < 0 || row >= plist->n || plist->rows[row].header) {
     return 0;
   }
-  l->cursor = r;
+
+  plist->cursor = row;
   return 1;
 }

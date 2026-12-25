@@ -99,10 +99,10 @@ float daw_synth_points_at(const float *params, uint32_t points, double t);
 
 #define SYN_MOD_ROWS 16
 
-/* matrix row r's source (r 0..15); its destination and amount follow */
-static inline uint32_t daw_synth_mod_src(int r) {
-  return r < 4 ? (uint32_t)(SYN_MOD1_SRC + 3 * r)
-               : (uint32_t)(SYN_MOD5_SRC + 3 * (r - 4));
+/* matrix row `row`'s source (`row` 0..15); its destination and amount follow */
+static inline uint32_t daw_synth_mod_src(int row) {
+  return row < 4 ? (uint32_t)(SYN_MOD1_SRC + 3 * row)
+                 : (uint32_t)(SYN_MOD5_SRC + 3 * (row - 4));
 }
 
 /* the matrix: what modulates (SYN_MODn_SRC's list) ... */
@@ -171,6 +171,6 @@ extern const DAW_DEVICE_TYPE daw_synth_type;
 
 /* the voices sounding (held or releasing), their notes into notes
  * (SYNTH_VOICES of room) unless NULL: for the tests and a screen */
-uint32_t daw_synth_voices(const void *st, int *notes);
+uint32_t daw_synth_voices(const void *state, int *notes);
 
 #endif

@@ -22,11 +22,11 @@
 /* UTF-16 (at most max units, or up to a 0) as UTF-8 into out (cap bytes,
  * NUL-terminated, cut at a whole character); a lone surrogate as U+FFFD.
  * The bytes written */
-size_t daw_vst3_utf8(const Steinberg_char16 *s, size_t max, char *out,
+size_t daw_vst3_utf8(const Steinberg_char16 *char16, size_t max, char *out,
                      size_t cap);
 /* UTF-8 as UTF-16 into out (cap units, 0-terminated); invalid bytes as
  * U+FFFD */
-void daw_vst3_utf16(const char *s, Steinberg_char16 *out, size_t cap);
+void daw_vst3_utf16(const char *text, Steinberg_char16 *out, size_t cap);
 
 /* a class id as 32 hex digits (its 16 bytes in order) and back; 0 if hex
  * isn't one */
@@ -58,10 +58,12 @@ typedef struct {
 } DAW_VST3_STREAM;
 
 /* empty, or a copy of len bytes at data to read, at its start */
-void daw_vst3_stream_init(DAW_VST3_STREAM *s, const void *data, size_t len);
-void daw_vst3_stream_free(DAW_VST3_STREAM *s);
-static inline struct Steinberg_IBStream *daw_vst3_stream(DAW_VST3_STREAM *s) {
-  return (struct Steinberg_IBStream *)s;
+void daw_vst3_stream_init(DAW_VST3_STREAM *stream, const void *data,
+                          size_t len);
+void daw_vst3_stream_free(DAW_VST3_STREAM *stream);
+static inline struct Steinberg_IBStream *
+daw_vst3_stream(DAW_VST3_STREAM *stream) {
+  return (struct Steinberg_IBStream *)stream;
 }
 
 /* a message (IMessage) with its attribute list, refcounted (1 here) */

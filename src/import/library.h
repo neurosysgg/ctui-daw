@@ -70,7 +70,7 @@ int daw_library_cache(char *out, size_t cap);
  * in err. A project that won't read is left out. */
 DAW_LIBRARY *daw_library_scan(const char *root, const char *cache, char *err,
                               size_t errlen);
-void daw_library_free(DAW_LIBRARY *l);
+void daw_library_free(DAW_LIBRARY *library);
 
 /* --- what varies (library_vary.c) ----------------------------------------- */
 
@@ -101,16 +101,17 @@ typedef struct {
 
 /* what varies through c's variants, each project read again; 0 with the
  * reason in err */
-int daw_library_vary(const DAW_LIB_CANDIDATE *c, DAW_LIB_VARY *out, char *err,
-                     size_t errlen);
-void daw_library_vary_free(DAW_LIB_VARY *v);
+int daw_library_vary(const DAW_LIB_CANDIDATE *candidate, DAW_LIB_VARY *out,
+                     char *err, size_t errlen);
+void daw_library_vary_free(DAW_LIB_VARY *vary);
 
 /* c's most common variant saved as a preset under dir -- its varying
  * parameters on macros (of its rack; else a rack made round the effects
  * they're on), the value each's most common -- as the file path says; a
  * line in warn for what didn't fit. 0 with the reason in err. */
-int daw_library_save(const DAW_LIB_CANDIDATE *c, const DAW_LIB_VARY *v,
-                     const char *dir, const char *name, char *path, size_t cap,
-                     char *err, size_t errlen, char *warn, size_t warnlen);
+int daw_library_save(const DAW_LIB_CANDIDATE *candidate,
+                     const DAW_LIB_VARY *vary, const char *dir,
+                     const char *name, char *path, size_t cap, char *err,
+                     size_t errlen, char *warn, size_t warnlen);
 
 #endif

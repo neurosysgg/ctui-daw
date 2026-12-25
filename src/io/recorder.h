@@ -25,24 +25,24 @@ typedef struct {
 
 DAW_RECORDER *daw_recorder_new(void);
 /* its thread, writing every ~10 ms; 0 if it couldn't start */
-int daw_recorder_start(DAW_RECORDER *r);
+int daw_recorder_start(DAW_RECORDER *recorder);
 /* the thread stopped (if started), the takes' files closed, the takes
  * and their captures freed: after the engine is done with them (freed) */
-void daw_recorder_free(DAW_RECORDER *r);
+void daw_recorder_free(DAW_RECORDER *recorder);
 
-/* a take: capture c's lane k into the file paths[k] (made now, in a
- * folder that's there), at rate; the take the recorder's (c with it) until
- * collected. NULL with the reason in err (nothing made, c the caller's
- * again). */
-DAW_TAKE *daw_recorder_add(DAW_RECORDER *r, DAW_CAPTURE *c,
+/* a take: capture `capture`'s lane k into the file paths[k] (made now, in a
+ * folder that's there), at rate; the take the recorder's (`capture` with it)
+ * until collected. NULL with the reason in err (nothing made, `capture` the
+ * caller's again). */
+DAW_TAKE *daw_recorder_add(DAW_RECORDER *recorder, DAW_CAPTURE *capture,
                            const char *const *paths, uint32_t rate, char *err,
                            size_t errlen);
 /* one pass by hand: every lane drained, finished takes closed (not with
  * the thread running) */
-void daw_recorder_pump(DAW_RECORDER *r);
+void daw_recorder_pump(DAW_RECORDER *recorder);
 /* a finished take, the caller's now (daw_take_free), NULL none */
-DAW_TAKE *daw_recorder_collect(DAW_RECORDER *r);
+DAW_TAKE *daw_recorder_collect(DAW_RECORDER *recorder);
 /* the take, its capture and its paths freed (the files stay) */
-void daw_take_free(DAW_TAKE *t);
+void daw_take_free(DAW_TAKE *take);
 
 #endif

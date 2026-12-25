@@ -14,7 +14,8 @@
  * at tick `at`, replacing what's there, its beats kept: from's tempo map
  * isn't taken. Inside the caller's command. The tracks' clips: how many
  * put, *first the first track given one; -1 out of memory. */
-int daw_ui_midi_into(DAW_HISTORY *h, DAW_PROJECT *p, const DAW_PROJECT *from,
-                     DAW_TRACK *onto, int64_t at, DAW_TRACK **first);
+int daw_ui_midi_into(DAW_HISTORY *history, DAW_PROJECT *project,
+                     const DAW_PROJECT *from, DAW_TRACK *onto, int64_t at,
+                     DAW_TRACK **first);
 
 #endif

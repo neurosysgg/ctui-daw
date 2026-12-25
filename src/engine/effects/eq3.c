@@ -53,191 +53,216 @@ typedef struct {
   float out0, out;
 } EQ3;
 
-static size_t eq3_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t eq3_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(EQ3);
 }
 
-static int shelves(const EQ3 *e) {
-  return (int)e->p[EQ3_SHAPE] == DAW_EQ3_SHELVES;
+static int shelves(const EQ3 *eq3) {
+  return (int)eq3->p[EQ3_SHAPE] == DAW_EQ3_SHELVES;
 }
 
-static void retune(EQ3 *e) {
-  float hz[2] = {e->lo.value, e->hi.value};
+static void retune(EQ3 *eq3) {
+  float hz[2] = {eq3->lo.value, eq3->hi.value};
   /* each above the one before: the crossover's splits go up */
   hz[1] = hz[1] < hz[0] ? hz[0] : hz[1];
-  udsp_xover_set(&e->x, 3, hz, e->rate);
+  udsp_xover_set(&eq3->x, 3, hz, eq3->rate);
 }
 
 /* a gain's dB, a kill at the shelves' floor (udsp_eq_set holds it there) */
-static float db_of(float g) { return g > 1e-4f ? 20.0f * log10f(g) : -80.0f; }
+static float db_of(float gain) {
+  return gain > 1e-4f ? 20.0f * log10f(gain) : -80.0f;
+}
 
 /* the shelves where the gains and the splits are now: into to[2] */
-static void shelves_at(const EQ3 *e, UDSP_EQ_BAND to[2]) {
-  const float mid = db_of(e->g[1].value);
-  udsp_eq_set(&to[0], UDSP_EQ_LOW_SHELF, e->lo.value, SHELF_Q,
-              db_of(e->g[0].value) - mid, e->rate);
-  udsp_eq_set(&to[1], UDSP_EQ_HIGH_SHELF, e->hi.value, SHELF_Q,
-              db_of(e->g[2].value) - mid, e->rate);
+static void shelves_at(const EQ3 *eq3, UDSP_EQ_BAND to[2]) {
+  const float mid = db_of(eq3->g[1].value);
+  udsp_eq_set(&to[0], UDSP_EQ_LOW_SHELF, eq3->lo.value, SHELF_Q,
+              db_of(eq3->g[0].value) - mid, eq3->rate);
+  udsp_eq_set(&to[1], UDSP_EQ_HIGH_SHELF, eq3->hi.value, SHELF_Q,
+              db_of(eq3->g[2].value) - mid, eq3->rate);
 }
 
-static void gain(EQ3 *e, int b) {
-  const float on = e->p[EQ3_LOW_ON + b] >= 0.5f;
-  const float db = e->p[EQ3_LOW + b];
-  daw_fx_glide(&e->g[b], on && db > DAW_EQ3_FLOOR_DB ? daw_fx_db(db) : 0.0f,
-               e->live);
+static void gain(EQ3 *eq3, int b) {
+  const float on = eq3->p[EQ3_LOW_ON + b] >= 0.5f;
+  const float db = eq3->p[EQ3_LOW + b];
+
+  daw_fx_glide(&eq3->g[b], on && db > DAW_EQ3_FLOOR_DB ? daw_fx_db(db) : 0.0f,
+               eq3->live);
 }
 
-static void eq3_set(void *st, uint32_t i, float x) {
-  EQ3 *e = st;
-  e->p[i] = x;
+static void eq3_set(void *state, uint32_t i, float x) {
+  EQ3 *eq3 = state;
+  eq3->p[i] = x;
+
   switch (i) {
   case EQ3_FREQ_LOW:
-    daw_fx_glide(&e->lo, x, e->live);
+    daw_fx_glide(&eq3->lo, x, eq3->live);
     break;
   case EQ3_FREQ_HIGH:
-    daw_fx_glide(&e->hi, x, e->live);
+    daw_fx_glide(&eq3->hi, x, eq3->live);
     break;
   case EQ3_LOW_ON:
   case EQ3_MID_ON:
   case EQ3_HIGH_ON:
-    gain(e, (int)(i - EQ3_LOW_ON));
+    gain(eq3, (int)(i - EQ3_LOW_ON));
     break;
   case EQ3_SHAPE: /* from rest */
-    udsp_xover_reset(&e->x);
-    udsp_eq_reset(&e->shelf[0]);
-    udsp_eq_reset(&e->shelf[1]);
+    udsp_xover_reset(&eq3->x);
+    udsp_eq_reset(&eq3->shelf[0]);
+    udsp_eq_reset(&eq3->shelf[1]);
     break;
   default:
-    gain(e, (int)i);
+    gain(eq3, (int)i);
     break;
   }
+
   /* before it plays, at once */
-  if (!e->live) {
-    retune(e);
-    shelves_at(e, e->shelf);
-    e->out0 = e->out = e->g[1].value;
-  } else if (i == EQ3_SHAPE) {
-    shelves_at(e, e->shelf);
+  if (!eq3->live) {
+    retune(eq3);
+    shelves_at(eq3, eq3->shelf);
+    eq3->out0 = eq3->out = eq3->g[1].value;
+  }
+
+  else if (i == EQ3_SHAPE) {
+    shelves_at(eq3, eq3->shelf);
   }
 }
 
-static void eq3_init(void *st, const DAW_SETUP *s, const void *data) {
+static void eq3_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  EQ3 *e = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  e->rate = s->rate;
+  EQ3 *eq3 = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  eq3->rate = setup->rate;
   for (int b = 0; b < 3; b++) {
-    e->p[EQ3_LOW_ON + b] = 1.0f;
-    udsp_smooth_init(&e->g[b], 1.0f, f);
+    eq3->p[EQ3_LOW_ON + b] = 1.0f;
+    udsp_smooth_init(&eq3->g[b], 1.0f, frames);
   }
-  udsp_smooth_init(&e->lo, 250.0f, f);
-  udsp_smooth_init(&e->hi, 2500.0f, f);
-  udsp_xover_reset(&e->x);
-  retune(e);
-  udsp_eq_reset(&e->shelf[0]);
-  udsp_eq_reset(&e->shelf[1]);
-  shelves_at(e, e->shelf);
-  e->out0 = e->out = 1.0f;
+
+  udsp_smooth_init(&eq3->lo, 250.0f, frames);
+  udsp_smooth_init(&eq3->hi, 2500.0f, frames);
+  udsp_xover_reset(&eq3->x);
+  retune(eq3);
+  udsp_eq_reset(&eq3->shelf[0]);
+  udsp_eq_reset(&eq3->shelf[1]);
+  shelves_at(eq3, eq3->shelf);
+  eq3->out0 = eq3->out = 1.0f;
 }
 
-static void crossover_render(EQ3 *e, float *io, uint32_t frames) {
+static void crossover_render(EQ3 *eq3, float *io, uint32_t frames) {
   while (frames) {
     const int moving =
-        !udsp_smooth_settled(&e->lo) || !udsp_smooth_settled(&e->hi);
+        !udsp_smooth_settled(&eq3->lo) || !udsp_smooth_settled(&eq3->hi);
     /* a glide moves the splits a period at a time, from its start */
-    if (moving && e->pos == 0) {
-      udsp_smooth_skip(&e->lo, DAW_FX_STEP);
-      udsp_smooth_skip(&e->hi, DAW_FX_STEP);
-      retune(e);
+    if (moving && eq3->pos == 0) {
+      udsp_smooth_skip(&eq3->lo, DAW_FX_STEP);
+      udsp_smooth_skip(&eq3->hi, DAW_FX_STEP);
+      retune(eq3);
     }
-    const uint32_t k = moving ? daw_fx_chunk(e->pos, frames) : frames;
-    float *const out[3] = {e->band[0], e->band[1], io};
-    udsp_xover_split(&e->x, io, out, k);
-    for (uint32_t i = 0; i < k; i++) {
-      const float a = udsp_smooth_next(&e->g[0]),
-                  b = udsp_smooth_next(&e->g[1]),
-                  c = udsp_smooth_next(&e->g[2]);
-      io[2 * i] = e->band[0][2 * i] * a + e->band[1][2 * i] * b + io[2 * i] * c;
-      io[2 * i + 1] = e->band[0][2 * i + 1] * a + e->band[1][2 * i + 1] * b +
-                      io[2 * i + 1] * c;
+
+    const uint32_t idx = moving ? daw_fx_chunk(eq3->pos, frames) : frames;
+    float *const out[3] = {eq3->band[0], eq3->band[1], io};
+
+    udsp_xover_split(&eq3->x, io, out, idx);
+    for (uint32_t i = 0; i < idx; i++) {
+      const float a = udsp_smooth_next(&eq3->g[0]);
+      const float b = udsp_smooth_next(&eq3->g[1]);
+      const float c = udsp_smooth_next(&eq3->g[2]);
+
+      io[2 * i] =
+          eq3->band[0][2 * i] * a + eq3->band[1][2 * i] * b + io[2 * i] * c;
+      io[2 * i + 1] = eq3->band[0][2 * i + 1] * a +
+                      eq3->band[1][2 * i + 1] * b + io[2 * i + 1] * c;
     }
-    io += 2 * k;
-    frames -= k;
-    e->pos = (uint32_t)((e->pos + k) % DAW_FX_STEP);
+
+    io += 2 * idx;
+    frames -= idx;
+    eq3->pos = (uint32_t)((eq3->pos + idx) % DAW_FX_STEP);
   }
 }
 
-static int gliding(const EQ3 *e) {
+static int gliding(const EQ3 *eq3) {
   for (int b = 0; b < 3; b++) {
-    if (!udsp_smooth_settled(&e->g[b])) {
+    if (!udsp_smooth_settled(&eq3->g[b])) {
       return 1;
     }
   }
-  return !udsp_smooth_settled(&e->lo) || !udsp_smooth_settled(&e->hi);
+
+  return !udsp_smooth_settled(&eq3->lo) || !udsp_smooth_settled(&eq3->hi);
 }
 
 /* the gains and the splits move a period at a time: the shelves ramped
  * across it to where they are at its end, the mid's gain along it */
-static void shelves_render(EQ3 *e, float *io, uint32_t frames) {
+static void shelves_render(EQ3 *eq3, float *io, uint32_t frames) {
   while (frames) {
-    if (e->pos == 0) {
-      if (gliding(e)) {
+    if (eq3->pos == 0) {
+      if (gliding(eq3)) {
         for (int b = 0; b < 3; b++) {
-          udsp_smooth_skip(&e->g[b], DAW_FX_STEP);
+          udsp_smooth_skip(&eq3->g[b], DAW_FX_STEP);
         }
-        udsp_smooth_skip(&e->lo, DAW_FX_STEP);
-        udsp_smooth_skip(&e->hi, DAW_FX_STEP);
+
+        udsp_smooth_skip(&eq3->lo, DAW_FX_STEP);
+        udsp_smooth_skip(&eq3->hi, DAW_FX_STEP);
         UDSP_EQ_BAND to[2];
-        shelves_at(e, to);
-        udsp_eq_ramp(&e->shelf[0], &to[0], DAW_FX_STEP);
-        udsp_eq_ramp(&e->shelf[1], &to[1], DAW_FX_STEP);
+
+        shelves_at(eq3, to);
+        udsp_eq_ramp(&eq3->shelf[0], &to[0], DAW_FX_STEP);
+        udsp_eq_ramp(&eq3->shelf[1], &to[1], DAW_FX_STEP);
       }
-      e->out0 = e->out;
+
+      eq3->out0 = eq3->out;
     }
+
     /* settled, the rest at once: the same bits as a period at a time */
-    const float to = e->g[1].value;
-    const int quiet =
-        !gliding(e) && !e->shelf[0].ramp && !e->shelf[1].ramp && e->out0 == to;
-    const uint32_t k = quiet ? frames : daw_fx_chunk(e->pos, frames);
-    UDSP_EQ_BAND *const both[2] = {&e->shelf[0], &e->shelf[1]};
-    udsp_eq_chain(both, 2, io, k);
-    if (e->out0 == to) {
-      udsp_gain_stereo(io, k, to, to);
-    } else {
-      const float d = (to - e->out0) / (float)DAW_FX_STEP;
-      for (uint32_t i = 0; i < k; i++) {
-        const float g = e->out0 + d * (float)(e->pos + i + 1);
-        io[2 * i] *= g;
-        io[2 * i + 1] *= g;
+    const float to = eq3->g[1].value;
+    const int quiet = !gliding(eq3) && !eq3->shelf[0].ramp &&
+                      !eq3->shelf[1].ramp && eq3->out0 == to;
+    const uint32_t idx = quiet ? frames : daw_fx_chunk(eq3->pos, frames);
+    UDSP_EQ_BAND *const both[2] = {&eq3->shelf[0], &eq3->shelf[1]};
+
+    udsp_eq_chain(both, 2, io, idx);
+    if (eq3->out0 == to) {
+      udsp_gain_stereo(io, idx, to, to);
+    }
+
+    else {
+      const float depth = (to - eq3->out0) / (float)DAW_FX_STEP;
+      for (uint32_t i = 0; i < idx; i++) {
+        const float gain = eq3->out0 + depth * (float)(eq3->pos + i + 1);
+        io[2 * i] *= gain;
+        io[2 * i + 1] *= gain;
       }
     }
-    e->out = e->pos + k >= DAW_FX_STEP || quiet ? to : e->out;
-    io += 2 * k;
-    frames -= k;
-    e->pos = (uint32_t)((e->pos + k) % DAW_FX_STEP);
+
+    eq3->out = eq3->pos + idx >= DAW_FX_STEP || quiet ? to : eq3->out;
+    io += 2 * idx;
+    frames -= idx;
+    eq3->pos = (uint32_t)((eq3->pos + idx) % DAW_FX_STEP);
   }
 }
 
-static void eq3_render(void *st, float *io, uint32_t frames) {
-  EQ3 *e = st;
-  if (shelves(e)) {
-    shelves_render(e, io, frames);
-  } else {
-    crossover_render(e, io, frames);
+static void eq3_render(void *state, float *io, uint32_t frames) {
+  EQ3 *eq3 = state;
+  if (shelves(eq3)) {
+    shelves_render(eq3, io, frames);
+  }
+
+  else {
+    crossover_render(eq3, io, frames);
   }
 }
 
 static const DAW_SPLIT SPLIT = {eq3_set, NULL, eq3_render, NULL};
 
-static void eq3_process(void *st, const DAW_PROCESS *p) {
-  ((EQ3 *)st)->live = 1;
-  daw_process_split(st, p, &SPLIT);
+static void eq3_process(void *state, const DAW_PROCESS *proc) {
+  ((EQ3 *)state)->live = 1;
+  daw_process_split(state, proc, &SPLIT);
 }
 
-static void eq3_idle(void *st, uint32_t frames) {
-  EQ3 *e = st;
-  e->pos = (uint32_t)((e->pos + frames) % DAW_FX_STEP);
+static void eq3_idle(void *state, uint32_t frames) {
+  EQ3 *eq3 = state;
+  eq3->pos = (uint32_t)((eq3->pos + frames) % DAW_FX_STEP);
 }
 
 const DAW_DEVICE_TYPE daw_eq3_type = {

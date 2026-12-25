@@ -22,21 +22,22 @@ typedef struct DAW_VST3_EDITOR DAW_VST3_EDITOR;
 
 /* ctl's editor in a window titled title, shown; NULL with why in err (no
  * editor, no X11 view, no X display) */
-DAW_VST3_EDITOR *daw_vst3_editor_open(struct Steinberg_Vst_IEditController *ctl,
-                                      const char *title, char *err, size_t cap);
+DAW_VST3_EDITOR *
+daw_vst3_editor_open(struct Steinberg_Vst_IEditController *controller,
+                     const char *title, char *err, size_t cap);
 /* the view removed, the window gone, the plugin's fds and timers let go */
-void daw_vst3_editor_close(DAW_VST3_EDITOR *e);
+void daw_vst3_editor_close(DAW_VST3_EDITOR *editor);
 
 /* the window (its X id, its HWND) and its size now */
-uint32_t daw_vst3_editor_window(const DAW_VST3_EDITOR *e);
+uint32_t daw_vst3_editor_window(const DAW_VST3_EDITOR *editor);
 /* mapped again and on top: asked to show one that's already open */
-void daw_vst3_editor_raise(DAW_VST3_EDITOR *e);
-void daw_vst3_editor_size(const DAW_VST3_EDITOR *e, int *w, int *h);
+void daw_vst3_editor_raise(DAW_VST3_EDITOR *editor);
+void daw_vst3_editor_size(const DAW_VST3_EDITOR *editor, int *w, int *h);
 
 /* its window's connection: what to wait on (Linux only) */
-int daw_vst3_editor_fd(const DAW_VST3_EDITOR *e);
+int daw_vst3_editor_fd(const DAW_VST3_EDITOR *editor);
 /* after the wait: the window's events. 0 once the window was closed (its
  * close button: the caller closes the editor) */
-int daw_vst3_editor_dispatch(DAW_VST3_EDITOR *e);
+int daw_vst3_editor_dispatch(DAW_VST3_EDITOR *editor);
 
 #endif

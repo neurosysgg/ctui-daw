@@ -47,6 +47,7 @@ static inline int daw_wine_module(const char *bundle, char *out, size_t cap) {
   (void)bundle;
   (void)out;
   (void)cap;
+
   return 0;
 }
 #else
@@ -68,7 +69,8 @@ int daw_wine_module(const char *bundle, char *out, size_t cap);
  * the channel's in and out, asked, done; NULL: none), with fa's files
  * and the prefix's environment; -1 if no prefix, no helper or no wine */
 pid_t daw_wine_spawn(const char *verb, const char *bundle, const char *cid,
-                     const char *fds, const posix_spawn_file_actions_t *fa);
+                     const char *fds,
+                     const posix_spawn_file_actions_t *file_actions);
 #endif
 
 #endif

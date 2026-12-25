@@ -84,6 +84,6 @@ extern const DAW_DEVICE_TYPE daw_convolver_type;
 /* the response's frames as prepared (at the project's rate), and its
  * channels' layout (1 mono, 2 stereo, 4 true stereo; 0 none): for the
  * tests and the panel */
-uint32_t daw_convolver_frames(const void *st, uint32_t *layout);
+uint32_t daw_convolver_frames(const void *state, uint32_t *layout);
 
 #endif

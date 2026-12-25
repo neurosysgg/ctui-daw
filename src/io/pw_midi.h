@@ -23,24 +23,24 @@ typedef struct PW_MIDI PW_MIDI;
 /* on core, the thread loop locked; NULL if the filter can't be made */
 PW_MIDI *daw_pw_midi_new(struct pw_core *core, const char *name);
 /* the thread loop locked */
-void daw_pw_midi_free(PW_MIDI *m);
+void daw_pw_midi_free(PW_MIDI *midi);
 
 /* the data thread's: the events since the last take, at most max -- a
- * SysEx's bytes copied into sx (cap; one past it waits for the next
+ * SysEx's bytes copied into `sysex` (cap; one past it waits for the next
  * take) */
-uint32_t daw_pw_midi_take(PW_MIDI *m, DAW_MIDI_EVENT *out, uint32_t max,
-                          uint8_t *sx, size_t cap);
+uint32_t daw_pw_midi_take(PW_MIDI *midi, DAW_MIDI_EVENT *out, uint32_t max,
+                          uint8_t *sysex, size_t cap);
 
 /* the hardware's MIDI sources there are now (driver.h's
- * daw_driver_midi_sources), *n of them; the thread loop locked */
-void daw_pw_midi_sources(PW_MIDI *m, DAW_DRIVER_PORT *out, size_t max,
-                         size_t *n);
+ * daw_driver_midi_sources), *len of them; the thread loop locked */
+void daw_pw_midi_sources(PW_MIDI *midi, DAW_DRIVER_PORT *out, size_t max,
+                         size_t *len);
 /* the slots' ports by alias (driver.h's daw_driver_midi_in_patch), the
  * links moved to match; the thread loop locked */
-void daw_pw_midi_patch(PW_MIDI *m, const char *const *names, size_t n);
+void daw_pw_midi_patch(PW_MIDI *midi, const char *const *names, size_t count);
 
 /* the keyboards linked (not Bluetooth's own endpoint), ", "-joined;
  * the thread loop locked */
-void daw_pw_midi_names(PW_MIDI *m, char *buf, size_t len);
+void daw_pw_midi_names(PW_MIDI *midi, char *buf, size_t len);
 
 #endif

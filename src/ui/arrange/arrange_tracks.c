@@ -7,86 +7,107 @@
 
 /* --- a time selection's clipboard ---------------------------------------- */
 
-void daw_arr_range_free(DAW_CLIP **clips, size_t n) {
-  for (size_t i = 0; i < n; i++) {
+void daw_arr_range_free(DAW_CLIP **clips, size_t count) {
+  for (size_t i = 0; i < count; i++) {
     daw_clip_free(clips[i]);
   }
+
   free(clips);
 }
 
-int daw_arr_range_copy(const DAW_PROJECT *p, const DAW_TRACK *t, int64_t a,
-                       int64_t b, DAW_CLIP ***out, size_t *n) {
+int daw_arr_range_copy(const DAW_PROJECT *project, const DAW_TRACK *track,
+                       int64_t a, int64_t b, DAW_CLIP ***out, size_t *count) {
   *out = NULL;
-  *n = 0;
-  if (b <= a || !t->n_clips) {
+  *count = 0;
+
+  if (b <= a || !track->n_clips) {
     return 1;
   }
-  DAW_CLIP **got = calloc(t->n_clips, sizeof *got);
+
+  DAW_CLIP **got = calloc(track->n_clips, sizeof *got);
   if (!got) {
     return 0;
   }
-  size_t k = 0;
-  for (size_t i = 0; i < t->n_clips; i++) {
-    const DAW_CLIP *c = t->clips[i];
-    const int64_t cs = c->start, ce = daw_clip_end(c);
-    const int64_t x = a > cs ? a : cs, y = b < ce ? b : ce;
+
+  size_t idx = 0;
+  for (size_t i = 0; i < track->n_clips; i++) {
+    const DAW_CLIP *clip = track->clips[i];
+    const int64_t start = clip->start;
+    const int64_t end = daw_clip_end(clip);
+    const int64_t x = a > start ? a : start;
+    const int64_t y = b < end ? b : end;
+
     if (y <= x) {
       continue;
     }
+
     /* comp's stretch, starting from a */
-    DAW_CLIP *d = calloc(1, sizeof *d);
-    got[k] = d;
-    if (!d) {
-      daw_arr_range_free(got, k);
+    DAW_CLIP *other_clip = calloc(1, sizeof *other_clip);
+    got[idx] = other_clip;
+
+    if (!other_clip) {
+      daw_arr_range_free(got, idx);
       return 0;
     }
-    k++;
-    d->start = x - a;
-    d->length = y - x;
-    d->muted = c->muted;
-    memcpy(d->name, c->name, sizeof d->name);
-    d->color = c->color;
-    if (c->sample) {
-      daw_arr_audio_from(p, d, c, x);
-      d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;
-      d->fade_out = y < ce ? daw_arr_declick(p) : d->fade_out;
-      d->curve_in = x > cs ? 0.0f : d->curve_in;
-      d->curve_out = y < ce ? 0.0f : d->curve_out;
-    } else if (!daw_arr_copy_midi(d, c, x == cs ? INT64_MIN : x - cs,
-                                  y == ce ? INT64_MAX : y - cs, x - cs)) {
-      daw_arr_range_free(got, k);
+
+    idx++;
+    other_clip->start = x - a;
+    other_clip->length = y - x;
+    other_clip->muted = clip->muted;
+    memcpy(other_clip->name, clip->name, sizeof other_clip->name);
+    other_clip->color = clip->color;
+
+    if (clip->sample) {
+      daw_arr_audio_from(project, other_clip, clip, x);
+      other_clip->fade_in =
+          x > start ? daw_arr_declick(project) : other_clip->fade_in;
+      other_clip->fade_out =
+          y < end ? daw_arr_declick(project) : other_clip->fade_out;
+      other_clip->curve_in = x > start ? 0.0f : other_clip->curve_in;
+      other_clip->curve_out = y < end ? 0.0f : other_clip->curve_out;
+    }
+
+    else if (!daw_arr_copy_midi(other_clip, clip,
+                                x == start ? INT64_MIN : x - start,
+                                y == end ? INT64_MAX : y - start, x - start)) {
+      daw_arr_range_free(got, idx);
       return 0;
     }
   }
-  if (!k) {
+
+  if (!idx) {
     free(got);
     return 1;
   }
+
   *out = got;
-  *n = k;
+  *count = idx;
   return 1;
 }
 
-int daw_arr_range_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                        DAW_CLIP *const *clips, size_t n, int64_t length,
-                        int64_t at) {
+int daw_arr_range_paste(DAW_HISTORY *history, DAW_PROJECT *project,
+                        DAW_TRACK *track, DAW_CLIP *const *clips, size_t count,
+                        int64_t length, int64_t at) {
   at = at < 0 ? 0 : at;
-  if (!daw_arr_clear(h, p, t, at, at + length, NULL)) {
+  if (!daw_arr_clear(history, project, track, at, at + length, NULL)) {
     return 0;
   }
-  for (size_t i = 0; i < n; i++) {
-    if (daw_arr_fits(t, clips[i]) &&
-        !daw_arr_paste(h, p, t, clips[i], at + clips[i]->start)) {
+
+  for (size_t i = 0; i < count; i++) {
+    if (daw_arr_fits(track, clips[i]) &&
+        !daw_arr_paste(history, project, track, clips[i],
+                       at + clips[i]->start)) {
       return 0;
     }
   }
-  daw_arr_fit(h, p);
+
+  daw_arr_fit(history, project);
   return 1;
 }
 
-/* whether n (of a clip starting at at) sounds at tick */
-static int sounds(const DAW_NOTE *n, int64_t at, int64_t tick) {
-  return at + n->start <= tick && tick < at + n->start + n->length;
+/* whether `note` (of a clip starting at at) sounds at tick */
+static int sounds(const DAW_NOTE *note, int64_t at, int64_t tick) {
+  return at + note->start <= tick && tick < at + note->start + note->length;
 }
 
 /* whether every note of a (at a0) sounding at tick has its double in b
@@ -94,386 +115,476 @@ static int sounds(const DAW_NOTE *n, int64_t at, int64_t tick) {
 static int notes_in(const DAW_CLIP *a, int64_t a0, const DAW_CLIP *b,
                     int64_t b0, int64_t tick) {
   for (size_t i = 0; i < a->n_notes; i++) {
-    const DAW_NOTE *n = &a->notes[i];
-    if (!sounds(n, a0, tick)) {
+    const DAW_NOTE *note = &a->notes[i];
+    if (!sounds(note, a0, tick)) {
       continue;
     }
+
     int found = 0;
     for (size_t j = 0; b && j < b->n_notes && !found; j++) {
-      const DAW_NOTE *m = &b->notes[j];
-      found = b0 + m->start == a0 + n->start && m->length == n->length &&
-              m->pitch == n->pitch;
+      const DAW_NOTE *this_note = &b->notes[j];
+      found = b0 + this_note->start == a0 + note->start &&
+              this_note->length == note->length &&
+              this_note->pitch == note->pitch;
     }
+
     if (!found) {
       return 0;
     }
   }
+
   return 1;
 }
 
-int daw_arr_take_used(const DAW_PROJECT *p, const DAW_TRACK *t,
-                      const DAW_CLIP *c, int64_t tick) {
-  if (tick < c->start || tick >= daw_clip_end(c)) {
+int daw_arr_take_used(const DAW_PROJECT *project, const DAW_TRACK *track,
+                      const DAW_CLIP *clip, int64_t tick) {
+  if (tick < clip->start || tick >= daw_clip_end(clip)) {
     return 0;
   }
-  const int at = daw_arr_clip_at(t, tick);
-  const DAW_CLIP *m = at >= 0 ? t->clips[at] : NULL;
-  if (c->sample) {
-    return m && m->sample == c->sample && m->warp == c->warp &&
-           ((m->fx ^ c->fx) & DAW_CLIP_REVERSE) == 0 &&
-           m->bpm_milli == c->bpm_milli &&
-           daw_clip_tick_of(m, &p->tempo, 0) ==
-               daw_clip_tick_of(c, &p->tempo, 0);
+
+  const int at = daw_arr_clip_at(track, tick);
+  const DAW_CLIP *other_clip = at >= 0 ? track->clips[at] : NULL;
+
+  if (clip->sample) {
+    return other_clip && other_clip->sample == clip->sample &&
+           other_clip->warp == clip->warp &&
+           ((other_clip->fx ^ clip->fx) & DAW_CLIP_REVERSE) == 0 &&
+           other_clip->bpm_milli == clip->bpm_milli &&
+           daw_clip_tick_of(other_clip, &project->tempo, 0) ==
+               daw_clip_tick_of(clip, &project->tempo, 0);
   }
-  return m && notes_in(c, c->start, m, m->start, tick) &&
-         notes_in(m, m->start, c, c->start, tick);
+
+  return other_clip &&
+         notes_in(clip, clip->start, other_clip, other_clip->start, tick) &&
+         notes_in(other_clip, other_clip->start, clip, clip->start, tick);
 }
 
 /* --- the tracks' edits --------------------------------------------------- */
 
-/* whether track k is inside track g (at any depth) */
-static int inside(const DAW_PROJECT *p, int k, int g) {
-  for (int a = p->tracks[k]->parent, n = 0; a >= 0 && n < 64;
-       a = p->tracks[a]->parent, n++) {
-    if (a == g) {
+/* whether track `idx` is inside track g (at any depth) */
+static int inside(const DAW_PROJECT *project, int idx, int g) {
+  for (int parent = project->tracks[idx]->parent, count = 0;
+       parent >= 0 && count < 64;
+       parent = project->tracks[parent]->parent, count++) {
+    if (parent == g) {
       return 1;
     }
   }
+
   return 0;
 }
 
-int daw_arr_subtree_end(const DAW_PROJECT *p, int i) {
+int daw_arr_subtree_end(const DAW_PROJECT *project, int i) {
   int j = i;
-  while (j + 1 < (int)p->n_tracks && inside(p, j + 1, i)) {
+  while (j + 1 < (int)project->n_tracks && inside(project, j + 1, i)) {
     j++;
   }
+
   return j;
 }
 
 /* a track just made (daw_track_add's place) moved to index at; 0 if it
  * couldn't be */
-static int place(DAW_PROJECT *p, DAW_TRACK *t, size_t at) {
-  const size_t from = (size_t)daw_track_index(p, t);
+static int place(DAW_PROJECT *project, DAW_TRACK *track, size_t at) {
+  const size_t from = (size_t)daw_track_index(project, track);
   if (at == from) {
     return 1;
   }
-  daw_track_detach(p, from);
-  if (!daw_track_attach(p, at, t)) {
-    daw_track_free(t);
+
+  daw_track_detach(project, from);
+  if (!daw_track_attach(project, at, track)) {
+    daw_track_free(track);
     return 0;
   }
+
   return 1;
 }
 
-int daw_arr_track_new(DAW_HISTORY *h, DAW_PROJECT *p, int after,
+int daw_arr_track_new(DAW_HISTORY *history, DAW_PROJECT *project, int after,
                       DAW_TRACK_KIND kind) {
-  const int n = (int)p->n_tracks;
-  after = after >= n ? n - 1 : after;
+  const int n_tracks = (int)project->n_tracks;
+  after = after >= n_tracks ? n_tracks - 1 : after;
   /* after a return: after the last other track */
-  const int first = (int)daw_project_first_return(p);
+  const int first = (int)daw_project_first_return(project);
   after = after >= first ? first - 1 : after;
-  const int parent = after >= 0 ? p->tracks[after]->parent : -1;
-  const int at = after >= 0 ? daw_arr_subtree_end(p, after) + 1 : 0;
+  const int parent = after >= 0 ? project->tracks[after]->parent : -1;
+  const int at = after >= 0 ? daw_arr_subtree_end(project, after) + 1 : 0;
   char name[32];
   snprintf(name, sizeof name, "%d %s", at + 1,
            kind == DAW_TRACK_AUDIO ? "Audio" : "MIDI");
-  DAW_TRACK *t = daw_track_add(
-      p, name, kind == DAW_TRACK_AUDIO ? DAW_TRACK_AUDIO : DAW_TRACK_MIDI,
+  DAW_TRACK *track = daw_track_add(
+      project, name, kind == DAW_TRACK_AUDIO ? DAW_TRACK_AUDIO : DAW_TRACK_MIDI,
       parent);
-  if (!t || !place(p, t, (size_t)at) || !daw_edit_track_added(h, (size_t)at)) {
+
+  if (!track || !place(project, track, (size_t)at) ||
+      !daw_edit_track_added(history, (size_t)at)) {
     return -1;
   }
+
   return at;
 }
 
-int daw_arr_group(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
+int daw_arr_group(DAW_HISTORY *history, DAW_PROJECT *project, int first,
+                  int last) {
   if (first > last) {
     int x = first;
     first = last;
     last = x;
   }
-  if (first < 0 || last >= (int)daw_project_first_return(p)) {
+
+  if (first < 0 || last >= (int)daw_project_first_return(project)) {
     return -1; /* returns aren't grouped */
   }
-  const int parent = p->tracks[first]->parent;
-  int end = daw_arr_subtree_end(p, last);
+
+  const int parent = project->tracks[first]->parent;
+  int end = daw_arr_subtree_end(project, last);
+
   for (int k = first; k <= end; k++) {
-    const int pk = p->tracks[k]->parent;
-    if (pk != parent && pk < first) {
+    const int peak = project->tracks[k]->parent;
+    if (peak != parent && peak < first) {
       return -1; /* not one group's tracks */
     }
-    const int e = daw_arr_subtree_end(p, k);
-    end = e > end ? e : end;
+
+    const int end_at = daw_arr_subtree_end(project, k);
+    end = end_at > end ? end_at : end;
   }
-  DAW_TRACK *g = daw_track_add(p, "Group", DAW_TRACK_GROUP, parent);
-  if (!g || !place(p, g, (size_t)first) ||
-      !daw_edit_track_added(h, (size_t)first)) {
+
+  DAW_TRACK *group_track =
+      daw_track_add(project, "Group", DAW_TRACK_GROUP, parent);
+  if (!group_track || !place(project, group_track, (size_t)first) ||
+      !daw_edit_track_added(history, (size_t)first)) {
     return -1;
   }
+
   for (int k = first + 1; k <= end + 1; k++) {
-    int *pk = &p->tracks[k]->parent;
+    int *pk = &project->tracks[k]->parent;
     if (*pk == parent) {
-      daw_edit_touch(h, pk, sizeof *pk);
+      daw_edit_touch(history, pk, sizeof *pk);
       *pk = first;
     }
   }
+
   return first;
 }
 
 /* first..last's whole extent when they're one group's tracks, else -1 */
-static int block_end(const DAW_PROJECT *p, int first, int last) {
-  if (first < 0 || last >= (int)daw_project_first_return(p)) {
+static int block_end(const DAW_PROJECT *project, int first, int last) {
+  if (first < 0 || last >= (int)daw_project_first_return(project)) {
     return -1;
   }
-  const int parent = p->tracks[first]->parent;
-  int end = daw_arr_subtree_end(p, last);
+
+  const int parent = project->tracks[first]->parent;
+  int end = daw_arr_subtree_end(project, last);
+
   for (int k = first; k <= end; k++) {
-    const int pk = p->tracks[k]->parent;
-    if (pk != parent && pk < first) {
+    const int peak = project->tracks[k]->parent;
+    if (peak != parent && peak < first) {
       return -1;
     }
-    const int e = daw_arr_subtree_end(p, k);
-    end = e > end ? e : end;
+
+    const int end_at = daw_arr_subtree_end(project, k);
+    end = end_at > end ? end_at : end;
   }
+
   return end;
 }
 
-int daw_arr_tracks_move(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
-                        int to, int parent) {
+int daw_arr_tracks_move(DAW_HISTORY *history, DAW_PROJECT *project, int first,
+                        int last, int to, int parent) {
   if (first > last) {
     const int x = first;
     first = last;
     last = x;
   }
-  const int end = block_end(p, first, last);
-  const int n_all = (int)daw_project_first_return(p);
+
+  const int end = block_end(project, first, last);
+  const int n_all = (int)daw_project_first_return(project);
+
   if (end < 0 || to < 0 || to > n_all || (to > first && to <= end) ||
       (parent >= first && parent <= end) || parent >= n_all) {
     return -1;
   }
+
   /* a place of that group's: before a child of its own, or past its last */
-  const int stop = parent < 0 ? n_all : daw_arr_subtree_end(p, parent) + 1;
+  const int stop =
+      parent < 0 ? n_all : daw_arr_subtree_end(project, parent) + 1;
   if (to > stop || to <= parent ||
-      (to < stop && p->tracks[to]->parent != parent)) {
+      (to < stop && project->tracks[to]->parent != parent)) {
     return -1;
   }
-  const int parent0 = p->tracks[first]->parent;
+
+  const int parent0 = project->tracks[first]->parent;
   if ((to == first || to == end + 1) && parent == parent0) {
     return first;
   }
-  const int n = (int)p->n_tracks;
-  DAW_TRACK **order = malloc((size_t)n * sizeof *order);
-  int *at = malloc((size_t)n * sizeof *at);
+
+  const int n_tracks = (int)project->n_tracks;
+  DAW_TRACK **order = malloc((size_t)n_tracks * sizeof *order);
+  int *at = malloc((size_t)n_tracks * sizeof *at);
+
   if (!order || !at) {
     free(order);
     free(at);
     return -1;
   }
-  int k = 0, placed = -1;
-  for (int i = 0; i <= n; i++) {
+
+  int count = 0;
+  int placed = -1;
+
+  for (int i = 0; i <= n_tracks; i++) {
     if (i == to) {
-      placed = k;
+      placed = count;
       for (int b = first; b <= end; b++) {
-        at[b] = k;
-        order[k++] = p->tracks[b];
+        at[b] = count;
+        order[count++] = project->tracks[b];
       }
     }
-    if (i < n && (i < first || i > end)) {
-      at[i] = k;
-      order[k++] = p->tracks[i];
+
+    if (i < n_tracks && (i < first || i > end)) {
+      at[i] = count;
+      order[count++] = project->tracks[i];
     }
   }
-  daw_edit_touch_array(h, &p->tracks, &p->n_tracks, NULL, sizeof *p->tracks);
-  for (int i = 0; i < n; i++) {
-    DAW_TRACK *t = p->tracks[i];
-    const int was = t->parent;
+
+  daw_edit_touch_array(history, &project->tracks, &project->n_tracks, NULL,
+                       sizeof *project->tracks);
+  for (int i = 0; i < n_tracks; i++) {
+    DAW_TRACK *track = project->tracks[i];
+    const int was = track->parent;
     const int now = i >= first && was == parent0 && i <= end ? parent : was;
     const int to_parent = now >= 0 ? at[now] : -1;
+
     if (to_parent != was) {
-      daw_edit_touch(h, &t->parent, sizeof t->parent);
-      t->parent = to_parent;
+      daw_edit_touch(history, &track->parent, sizeof track->parent);
+      track->parent = to_parent;
     }
   }
-  memcpy(p->tracks, order, (size_t)n * sizeof *order);
+
+  memcpy(project->tracks, order, (size_t)n_tracks * sizeof *order);
   free(order);
   free(at);
+
   return placed;
 }
 
 /* inside a group that's also in which (ascending): it goes along */
-static int goes_along(const DAW_PROJECT *p, const int *which, size_t n, int i) {
-  for (size_t k = 0; k < n && which[k] < i; k++) {
-    if (daw_arr_subtree_end(p, which[k]) >= i) {
+static int goes_along(const DAW_PROJECT *project, const int *which,
+                      size_t count, int i) {
+  for (size_t k = 0; k < count && which[k] < i; k++) {
+    if (daw_arr_subtree_end(project, which[k]) >= i) {
       return 1;
     }
   }
+
   return 0;
 }
 
-int daw_arr_tracks_siblings(const DAW_PROJECT *p, const int *which, size_t n) {
-  int have = 0, parent = -1;
-  for (size_t k = 0; k < n; k++) {
-    if (goes_along(p, which, n, which[k])) {
+int daw_arr_tracks_siblings(const DAW_PROJECT *project, const int *which,
+                            size_t count) {
+  int have = 0;
+  int parent = -1;
+
+  for (size_t k = 0; k < count; k++) {
+    if (goes_along(project, which, count, which[k])) {
       continue;
     }
-    if (which[k] >= (int)daw_project_first_return(p)) {
+
+    if (which[k] >= (int)daw_project_first_return(project)) {
       return 0; /* returns stay where they are */
     }
-    const int pk = p->tracks[which[k]]->parent;
-    if (have && pk != parent) {
+
+    const int peak = project->tracks[which[k]]->parent;
+    if (have && peak != parent) {
       return 0;
     }
+
     have = 1;
-    parent = pk;
+    parent = peak;
   }
+
   return have;
 }
 
 /* those of which no selected group takes along, as pointers (a move changes
- * the indices after it), malloc'd; their count in *m */
-static DAW_TRACK **roots_of(const DAW_PROJECT *p, const int *which, size_t n,
-                            size_t *m) {
-  DAW_TRACK **roots = malloc(n * sizeof(*roots));
-  *m = 0;
-  for (size_t k = 0; roots && k < n; k++) {
-    if (!goes_along(p, which, n, which[k])) {
-      roots[(*m)++] = p->tracks[which[k]];
+ * the indices after it), malloc'd; their count in *total */
+static DAW_TRACK **roots_of(const DAW_PROJECT *project, const int *which,
+                            size_t count, size_t *total) {
+  DAW_TRACK **roots = malloc(count * sizeof(*roots));
+  *total = 0;
+
+  for (size_t k = 0; roots && k < count; k++) {
+    if (!goes_along(project, which, count, which[k])) {
+      roots[(*total)++] = project->tracks[which[k]];
     }
   }
+
   return roots;
 }
 
-static int index_of(const DAW_PROJECT *p, const DAW_TRACK *t) {
-  for (int i = 0; i < (int)p->n_tracks; i++) {
-    if (p->tracks[i] == t) {
+static int index_of(const DAW_PROJECT *project, const DAW_TRACK *track) {
+  for (int i = 0; i < (int)project->n_tracks; i++) {
+    if (project->tracks[i] == track) {
       return i;
     }
   }
+
   return -1;
 }
 
-int daw_arr_tracks_gather(DAW_HISTORY *h, DAW_PROJECT *p, const int *which,
-                          size_t n, int *first, int *last) {
-  size_t m = 0;
-  DAW_TRACK **roots =
-      daw_arr_tracks_siblings(p, which, n) ? roots_of(p, which, n, &m) : NULL;
+int daw_arr_tracks_gather(DAW_HISTORY *history, DAW_PROJECT *project,
+                          const int *which, size_t count, int *first,
+                          int *last) {
+  size_t len = 0;
+  DAW_TRACK **roots = daw_arr_tracks_siblings(project, which, count)
+                          ? roots_of(project, which, count, &len)
+                          : NULL;
+
   if (!roots) {
     return 0;
   }
+
   const int parent = roots[0]->parent;
-  int ok = 1, at = -1, prev = -1;
-  for (size_t k = 0; ok && k < m; k++) {
-    at = index_of(p, roots[k]);
+  int ok = 1;
+  int at = -1;
+  int prev = -1;
+
+  for (size_t k = 0; ok && k < len; k++) {
+    at = index_of(project, roots[k]);
     if (k == 0) {
       *first = at;
-    } else if (at != prev + 1) {
-      at = daw_arr_tracks_move(h, p, at, at, prev + 1, parent);
+    }
+
+    else if (at != prev + 1) {
+      at = daw_arr_tracks_move(history, project, at, at, prev + 1, parent);
       ok = at >= 0;
     }
-    prev = ok ? daw_arr_subtree_end(p, at) : prev;
+
+    prev = ok ? daw_arr_subtree_end(project, at) : prev;
     *last = at;
   }
+
   free(roots);
   return ok;
 }
 
 /* the group first, the first track in it, the others moved in after: a track
  * added after the track list's touched would come back twice on a redo */
-int daw_arr_tracks_group(DAW_HISTORY *h, DAW_PROJECT *p, const int *which,
-                         size_t n) {
-  size_t m = 0;
-  DAW_TRACK **roots =
-      daw_arr_tracks_siblings(p, which, n) ? roots_of(p, which, n, &m) : NULL;
+int daw_arr_tracks_group(DAW_HISTORY *history, DAW_PROJECT *project,
+                         const int *which, size_t count) {
+  size_t len = 0;
+  DAW_TRACK **roots = daw_arr_tracks_siblings(project, which, count)
+                          ? roots_of(project, which, count, &len)
+                          : NULL;
+
   if (!roots) {
     return -1;
   }
-  const int at =
-      daw_arr_group(h, p, index_of(p, roots[0]), index_of(p, roots[0]));
+
+  const int at = daw_arr_group(history, project, index_of(project, roots[0]),
+                               index_of(project, roots[0]));
   int ok = at >= 0;
-  for (size_t k = 1; ok && k < m; k++) {
-    const int i = index_of(p, roots[k]);
-    ok = daw_arr_tracks_move(h, p, i, i, daw_arr_subtree_end(p, at) + 1, at) >=
-         0;
+
+  for (size_t k = 1; ok && k < len; k++) {
+    const int i = index_of(project, roots[k]);
+    ok = daw_arr_tracks_move(history, project, i, i,
+                             daw_arr_subtree_end(project, at) + 1, at) >= 0;
   }
+
   free(roots);
   return ok ? at : -1;
 }
 
-int daw_arr_tracks_step(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last,
-                        int dir) {
+int daw_arr_tracks_step(DAW_HISTORY *history, DAW_PROJECT *project, int first,
+                        int last, int dir) {
   if (first > last) {
     const int x = first;
     first = last;
     last = x;
   }
-  const int end = block_end(p, first, last);
+
+  const int end = block_end(project, first, last);
   if (end < 0) {
     return -1;
   }
-  const int parent = p->tracks[first]->parent;
+
+  const int parent = project->tracks[first]->parent;
   if (dir < 0) {
     int prev = first - 1;
-    while (prev >= 0 && prev != parent && p->tracks[prev]->parent != parent) {
+    while (prev >= 0 && prev != parent &&
+           project->tracks[prev]->parent != parent) {
       prev--; /* up out of the sibling above's insides */
     }
+
     if (prev < 0) {
       return first;
     }
+
     return prev == parent
-               ? daw_arr_tracks_move(h, p, first, last, parent,
-                                     p->tracks[parent]->parent)
-               : daw_arr_tracks_move(h, p, first, last, prev, parent);
+               ? daw_arr_tracks_move(history, project, first, last, parent,
+                                     project->tracks[parent]->parent)
+               : daw_arr_tracks_move(history, project, first, last, prev,
+                                     parent);
   }
-  const int stop = parent < 0 ? (int)daw_project_first_return(p)
-                              : daw_arr_subtree_end(p, parent) + 1;
+
+  const int stop = parent < 0 ? (int)daw_project_first_return(project)
+                              : daw_arr_subtree_end(project, parent) + 1;
   if (end + 1 >= stop) {
     return parent < 0 ? first
-                      : daw_arr_tracks_move(h, p, first, last, stop,
-                                            p->tracks[parent]->parent);
+                      : daw_arr_tracks_move(history, project, first, last, stop,
+                                            project->tracks[parent]->parent);
   }
-  return daw_arr_tracks_move(h, p, first, last,
-                             daw_arr_subtree_end(p, end + 1) + 1, parent);
+
+  return daw_arr_tracks_move(history, project, first, last,
+                             daw_arr_subtree_end(project, end + 1) + 1, parent);
 }
 
-int daw_arr_track_delete(DAW_HISTORY *h, DAW_PROJECT *p, int first, int last) {
+int daw_arr_track_delete(DAW_HISTORY *history, DAW_PROJECT *project, int first,
+                         int last) {
   if (first > last) {
     int x = first;
     first = last;
     last = x;
   }
-  if (first < 0 || last >= (int)p->n_tracks) {
+
+  if (first < 0 || last >= (int)project->n_tracks) {
     return 0;
   }
+
   int end = last;
   for (int k = first; k <= end; k++) {
-    const int e = daw_arr_subtree_end(p, k);
-    end = e > end ? e : end;
+    const int end_at = daw_arr_subtree_end(project, k);
+    end = end_at > end ? end_at : end;
   }
+
   int gone = 0;
   for (int k = end; k >= first; k--) {
-    const int r = daw_return_order(p, k);
-    if (r >= 0) {
+    const int ret = daw_return_order(project, k);
+    if (ret >= 0) {
       /* every send after it one return down, its own gone */
-      for (size_t i = 0; i < p->n_tracks; i++) {
-        float *send = p->tracks[i]->chain.mixer.send;
-        daw_edit_touch(h, send, sizeof(float) * DAW_SENDS);
-        memmove(&send[r], &send[r + 1],
-                sizeof(float) * (size_t)(DAW_SENDS - 1 - r));
+      for (size_t i = 0; i < project->n_tracks; i++) {
+        float *send = project->tracks[i]->chain.mixer.send;
+        daw_edit_touch(history, send, sizeof(float) * DAW_SENDS);
+        memmove(&send[ret], &send[ret + 1],
+                sizeof(float) * (size_t)(DAW_SENDS - 1 - ret));
         send[DAW_SENDS - 1] = 0.0f;
       }
     }
-    gone += daw_edit_track_remove(h, (size_t)k);
+
+    gone += daw_edit_track_remove(history, (size_t)k);
   }
+
   return gone;
 }
 
-int daw_arr_return_new(DAW_HISTORY *h, DAW_PROJECT *p) {
-  DAW_TRACK *t = daw_track_add(p, "Return", DAW_TRACK_RETURN, -1);
-  if (!t) {
+int daw_arr_return_new(DAW_HISTORY *history, DAW_PROJECT *project) {
+  DAW_TRACK *return_track =
+      daw_track_add(project, "Return", DAW_TRACK_RETURN, -1);
+  if (!return_track) {
     return -1;
   }
-  const size_t at = p->n_tracks - 1;
-  return daw_edit_track_added(h, at) ? (int)at : -1;
+
+  const size_t at = project->n_tracks - 1;
+  return daw_edit_track_added(history, at) ? (int)at : -1;
 }
 
 /* --- flatten and bounce (d9f) --------------------------------------------- */
@@ -486,177 +597,222 @@ typedef struct {
 } SPAN;
 
 static int span_cmp(const void *x, const void *y) {
-  const SPAN *a = x, *b = y;
+  const SPAN *a = x;
+  const SPAN *b = y;
   return a->a < b->a ? -1 : a->a > b->a;
 }
 
-/* the frame past the last loud one in [from, to) by s's peaks (to when
+/* the frame past the last loud one in [from, to) by `sample`'s peaks (to when
  * it has none: kept whole), from when it's all quiet */
-static int64_t last_loud(const DAW_SAMPLE *s, int64_t from, int64_t to) {
-  if (!s->peaks || !s->peaks->v[0]) {
+static int64_t last_loud(const DAW_SAMPLE *sample, int64_t from, int64_t to) {
+  if (!sample->peaks || !sample->peaks->v[0]) {
     return to;
   }
-  const float *v = s->peaks->v[0];
-  const int64_t n = (int64_t)s->peaks->n[0];
-  int64_t k = (to + DAW_PEAK_BASE - 1) / DAW_PEAK_BASE;
+
+  const float *values = sample->peaks->v[0];
+  const int64_t count = (int64_t)sample->peaks->n[0];
+  int64_t part = (to + DAW_PEAK_BASE - 1) / DAW_PEAK_BASE;
   const int64_t k0 = from / DAW_PEAK_BASE;
-  k = k > n ? n : k;
-  while (k > k0) {
-    k--;
-    if (v[2 * k] <= -PART_QUIET || v[2 * k + 1] >= PART_QUIET) {
-      const int64_t end = (k + 1) * DAW_PEAK_BASE;
+
+  part = part > count ? count : part;
+  while (part > k0) {
+    part--;
+    if (values[2 * part] <= -PART_QUIET || values[2 * part + 1] >= PART_QUIET) {
+      const int64_t end = (part + 1) * DAW_PEAK_BASE;
       return end < to ? end : to;
     }
   }
+
   return from;
 }
 
-/* the first tick at or after frame f */
-static int64_t tick_up(const DAW_TEMPO_MAP *m, int64_t f) {
-  int64_t t = daw_tempo_map_tick(m, f);
-  while (daw_tempo_map_frame(m, t) < f) {
-    t++;
+/* the first tick at or after `frame` */
+static int64_t tick_up(const DAW_TEMPO_MAP *tempo_map, int64_t frame) {
+  int64_t tick = daw_tempo_map_tick(tempo_map, frame);
+  while (daw_tempo_map_frame(tempo_map, tick) < frame) {
+    tick++;
   }
-  return t;
+
+  return tick;
 }
 
-size_t daw_arr_render_parts(const DAW_PROJECT *p, int i, const DAW_SAMPLE *s,
-                            int64_t frames, DAW_ARR_PART *out, size_t cap) {
-  const DAW_TEMPO_MAP *m = &p->tempo;
-  const int last = daw_arr_subtree_end(p, i);
-  size_t n = 0, room = 16;
-  SPAN *sp = malloc(room * sizeof *sp);
-  for (int k = i; sp && k <= last; k++) {
-    const DAW_TRACK *t = p->tracks[k];
-    for (size_t c = 0; sp && c < t->n_clips; c++) {
-      if (n == room) {
-        SPAN *g = realloc(sp, (room *= 2) * sizeof *sp);
-        if (!g) {
-          free(sp);
-          sp = NULL;
+size_t daw_arr_render_parts(const DAW_PROJECT *project, int i,
+                            const DAW_SAMPLE *sample, int64_t frames,
+                            DAW_ARR_PART *out, size_t cap) {
+  const DAW_TEMPO_MAP *tempo_map = &project->tempo;
+  const int last = daw_arr_subtree_end(project, i);
+  size_t count = 0;
+  size_t room = 16;
+  SPAN *span = malloc(room * sizeof *span);
+
+  for (int k = i; span && k <= last; k++) {
+    const DAW_TRACK *track = project->tracks[k];
+    for (size_t c = 0; span && c < track->n_clips; c++) {
+      if (count == room) {
+        SPAN *grown = realloc(span, (room *= 2) * sizeof *span);
+        if (!grown) {
+          free(span);
+          span = NULL;
           break;
         }
-        sp = g;
+
+        span = grown;
       }
-      sp[n++] = (SPAN){t->clips[c]->start, daw_clip_end(t->clips[c])};
+
+      span[count++] =
+          (SPAN){track->clips[c]->start, daw_clip_end(track->clips[c])};
     }
   }
-  if (!sp) {
+
+  if (!span) {
     return 0;
   }
-  qsort(sp, n, sizeof *sp, span_cmp);
+
+  qsort(span, count, sizeof *span, span_cmp);
   size_t runs = 0;
-  for (size_t k = 0; k < n; k++) { /* runs: overlapping or touching */
-    if (runs && sp[k].a <= sp[runs - 1].b) {
-      sp[runs - 1].b = sp[k].b > sp[runs - 1].b ? sp[k].b : sp[runs - 1].b;
-    } else {
-      sp[runs++] = sp[k];
+
+  for (size_t k = 0; k < count; k++) {
+    /* runs: overlapping or touching */
+    if (runs && span[k].a <= span[runs - 1].b) {
+      span[runs - 1].b =
+          span[k].b > span[runs - 1].b ? span[k].b : span[runs - 1].b;
+    }
+
+    else {
+      span[runs++] = span[k];
     }
   }
-  if (!runs) { /* nothing played: what's loud in it, from the start */
-    const int64_t e = last_loud(s, 0, frames);
-    if (e > 0 && cap) {
-      out[0] = (DAW_ARR_PART){0, tick_up(m, e), 0};
-      free(sp);
+
+  if (!runs) {
+    /* nothing played: what's loud in it, from the start */
+    const int64_t end = last_loud(sample, 0, frames);
+    if (end > 0 && cap) {
+      out[0] = (DAW_ARR_PART){0, tick_up(tempo_map, end), 0};
+      free(span);
       return 1;
     }
   }
+
   size_t got = 0;
   for (size_t k = 0; k < runs && got < cap; k++) {
-    const int64_t a = sp[k].a < 0 ? 0 : sp[k].a;
-    const int64_t fa = daw_tempo_map_frame(m, a);
-    const int64_t fb = daw_tempo_map_frame(m, sp[k].b);
-    if (fa >= frames) {
+    const int64_t a = span[k].a < 0 ? 0 : span[k].a;
+    const int64_t frame = daw_tempo_map_frame(tempo_map, a);
+    const int64_t frame_at = daw_tempo_map_frame(tempo_map, span[k].b);
+
+    if (frame >= frames) {
       break;
     }
+
     const int64_t limit =
-        k + 1 < runs ? daw_tempo_map_frame(m, sp[k + 1].a) : frames;
-    int64_t fe = last_loud(s, fb < limit ? fb : limit, limit);
-    fe = fe > fb ? fe : fb;
-    fe = fe < frames ? fe : frames;
-    int64_t te = tick_up(m, fe);
-    if (k + 1 < runs && te > sp[k + 1].a) {
-      te = sp[k + 1].a;
+        k + 1 < runs ? daw_tempo_map_frame(tempo_map, span[k + 1].a) : frames;
+    int64_t frame_end =
+        last_loud(sample, frame_at < limit ? frame_at : limit, limit);
+
+    frame_end = frame_end > frame_at ? frame_end : frame_at;
+    frame_end = frame_end < frames ? frame_end : frames;
+    int64_t tick_end = tick_up(tempo_map, frame_end);
+
+    if (k + 1 < runs && tick_end > span[k + 1].a) {
+      tick_end = span[k + 1].a;
     }
-    if (te > a) {
-      out[got++] = (DAW_ARR_PART){a, te - a, fa};
+
+    if (tick_end > a) {
+      out[got++] = (DAW_ARR_PART){a, tick_end - a, frame};
     }
   }
-  free(sp);
+
+  free(span);
   return got;
 }
 
-int daw_arr_place_parts(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                        const DAW_SAMPLE *s, const DAW_ARR_PART *parts,
-                        size_t n) {
-  for (size_t k = 0; k < n; k++) {
-    DAW_CLIP *c = daw_arr_new_audio_part(h, p, t, parts[k].start,
-                                         parts[k].length, s, parts[k].offset);
-    if (!c) {
+int daw_arr_place_parts(DAW_HISTORY *history, DAW_PROJECT *project,
+                        DAW_TRACK *track, const DAW_SAMPLE *sample,
+                        const DAW_ARR_PART *parts, size_t count) {
+  for (size_t k = 0; k < count; k++) {
+    DAW_CLIP *clip =
+        daw_arr_new_audio_part(history, project, track, parts[k].start,
+                               parts[k].length, sample, parts[k].offset);
+    if (!clip) {
       return 0;
     }
-    c->fade_in = c->fade_out = 0; /* the file's frames back to back */
+
+    clip->fade_in = clip->fade_out = 0; /* the file's frames back to back */
   }
+
   return 1;
 }
 
-int daw_arr_flatten(DAW_HISTORY *h, DAW_PROJECT *p, int i) {
-  DAW_TRACK *t = i >= 0 && (size_t)i < p->n_tracks ? p->tracks[i] : NULL;
-  if (!t || !t->frozen) {
+int daw_arr_flatten(DAW_HISTORY *history, DAW_PROJECT *project, int i) {
+  DAW_TRACK *track =
+      i >= 0 && (size_t)i < project->n_tracks ? project->tracks[i] : NULL;
+  if (!track || !track->frozen) {
     return 0;
   }
+
   DAW_ARR_PART *parts = malloc(PARTS_MAX * sizeof *parts);
   if (!parts) {
     return 0;
   }
-  const DAW_SAMPLE *s = t->frozen;
-  const size_t n =
-      daw_arr_render_parts(p, i, s, t->frozen_frames, parts, PARTS_MAX);
+
+  const DAW_SAMPLE *sample = track->frozen;
+  const size_t len = daw_arr_render_parts(
+      project, i, sample, track->frozen_frames, parts, PARTS_MAX);
   int ok = 1;
-  while (ok && t->n_takes) {
-    ok = daw_edit_take_remove(h, t, t->n_takes - 1);
+
+  while (ok && track->n_takes) {
+    ok = daw_edit_take_remove(history, track, track->n_takes - 1);
   }
-  while (ok && t->n_clips) {
-    ok = daw_edit_clip_remove(h, t, t->n_clips - 1);
+
+  while (ok && track->n_clips) {
+    ok = daw_edit_clip_remove(history, track, track->n_clips - 1);
   }
-  while (ok && t->chain.n_devices) {
-    ok = daw_edit_remove(h, &t->chain, t->chain.n_devices - 1);
+
+  while (ok && track->chain.n_devices) {
+    ok = daw_edit_remove(history, &track->chain, track->chain.n_devices - 1);
   }
+
   if (ok) {
-    daw_edit_touch(h, &t->kind, sizeof t->kind);
-    daw_edit_touch(h, &t->frozen, sizeof t->frozen);
-    daw_edit_touch(h, &t->frozen_frames, sizeof t->frozen_frames);
-    t->kind = DAW_TRACK_AUDIO;
-    t->frozen = NULL;
-    t->frozen_frames = 0;
-    ok = daw_arr_place_parts(h, p, t, s, parts, n);
+    daw_edit_touch(history, &track->kind, sizeof track->kind);
+    daw_edit_touch(history, &track->frozen, sizeof track->frozen);
+    daw_edit_touch(history, &track->frozen_frames, sizeof track->frozen_frames);
+    track->kind = DAW_TRACK_AUDIO;
+    track->frozen = NULL;
+    track->frozen_frames = 0;
+    ok = daw_arr_place_parts(history, project, track, sample, parts, len);
   }
+
   free(parts);
   return ok;
 }
 
-int daw_arr_bounce(DAW_HISTORY *h, DAW_PROJECT *p, int i, const DAW_SAMPLE *s,
-                   int64_t frames) {
-  if (i < 0 || (size_t)i >= p->n_tracks) {
+int daw_arr_bounce(DAW_HISTORY *history, DAW_PROJECT *project, int i,
+                   const DAW_SAMPLE *sample, int64_t frames) {
+  if (i < 0 || (size_t)i >= project->n_tracks) {
     return -1;
   }
+
   DAW_ARR_PART *parts = malloc(PARTS_MAX * sizeof *parts);
   if (!parts) {
     return -1;
   }
-  const size_t n = daw_arr_render_parts(p, i, s, frames, parts, PARTS_MAX);
-  const DAW_TRACK *src = p->tracks[i];
+
+  const size_t frame_count =
+      daw_arr_render_parts(project, i, sample, frames, parts, PARTS_MAX);
+  const DAW_TRACK *src = project->tracks[i];
   char name[300];
   snprintf(name, sizeof name, "%s bounce", src->name);
-  const DAW_MIXER mix = src->chain.mixer;
-  const int at = daw_arr_track_new(h, p, i, DAW_TRACK_AUDIO);
-  DAW_TRACK *t = at >= 0 ? p->tracks[at] : NULL;
-  int ok = t && daw_edit_name(h, &t->name, name);
+  const DAW_MIXER mixer = src->chain.mixer;
+  const int at = daw_arr_track_new(history, project, i, DAW_TRACK_AUDIO);
+  DAW_TRACK *track = at >= 0 ? project->tracks[at] : NULL;
+  int ok = track && daw_edit_name(history, &track->name, name);
+
   if (ok) {
-    t->chain.mixer.volume = mix.volume;
-    t->chain.mixer.pan = mix.pan;
-    ok = daw_arr_place_parts(h, p, t, s, parts, n);
+    track->chain.mixer.volume = mixer.volume;
+    track->chain.mixer.pan = mixer.pan;
+    ok = daw_arr_place_parts(history, project, track, sample, parts,
+                             frame_count);
   }
+
   free(parts);
   return ok ? at : -1;
 }

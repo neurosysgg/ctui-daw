@@ -3,104 +3,131 @@
 #include <stdio.h>
 #include <string.h>
 
-int daw_vst3_instance_open(DAW_VST3_INSTANCE *in,
-                           struct Steinberg_IPluginFactory *f,
+int daw_vst3_instance_open(DAW_VST3_INSTANCE *instance,
+                           struct Steinberg_IPluginFactory *factory,
                            const Steinberg_TUID cid,
                            struct Steinberg_Vst_IComponentHandler *handler,
                            char *err, size_t cap) {
-  memset(in, 0, sizeof(*in));
+  memset(instance, 0, sizeof(*instance));
   void *obj = NULL;
-  if (f->lpVtbl->createInstance(f, cid,
-                                (const char *)Steinberg_Vst_IComponent_iid,
-                                &obj) != Steinberg_kResultOk ||
+
+  if (factory->lpVtbl->createInstance(
+          factory, cid, (const char *)Steinberg_Vst_IComponent_iid, &obj) !=
+          Steinberg_kResultOk ||
       !obj) {
     snprintf(err, cap, "its component wouldn't be made");
     return 0;
   }
-  in->comp = obj;
-  if (in->comp->lpVtbl->initialize(in->comp, daw_vst3_host_app()) !=
+
+  instance->comp = obj;
+  if (instance->comp->lpVtbl->initialize(instance->comp, daw_vst3_host_app()) !=
       Steinberg_kResultOk) {
     snprintf(err, cap, "its component wouldn't initialize");
-    daw_vst3_release(in->comp);
-    in->comp = NULL;
+    daw_vst3_release(instance->comp);
+    instance->comp = NULL;
+
     return 0;
   }
-  in->proc = daw_vst3_query(in->comp, Steinberg_Vst_IAudioProcessor_iid);
-  if (!in->proc) {
+
+  instance->proc =
+      daw_vst3_query(instance->comp, Steinberg_Vst_IAudioProcessor_iid);
+  if (!instance->proc) {
     snprintf(err, cap, "no audio processor");
-    daw_vst3_instance_close(in);
+    daw_vst3_instance_close(instance);
     return 0;
   }
+
   /* the controller: a class of its own, or the component itself (a
    * "single component" plugin) */
   Steinberg_TUID ccid;
   obj = NULL;
-  if (in->comp->lpVtbl->getControllerClassId(in->comp, ccid) ==
+
+  if (instance->comp->lpVtbl->getControllerClassId(instance->comp, ccid) ==
           Steinberg_kResultOk &&
-      f->lpVtbl->createInstance(f, ccid,
-                                (const char *)Steinberg_Vst_IEditController_iid,
-                                &obj) == Steinberg_kResultOk &&
+      factory->lpVtbl->createInstance(
+          factory, ccid, (const char *)Steinberg_Vst_IEditController_iid,
+          &obj) == Steinberg_kResultOk &&
       obj) {
-    in->ctl = obj;
-    if (in->ctl->lpVtbl->initialize(in->ctl, daw_vst3_host_app()) !=
+    instance->ctl = obj;
+    if (instance->ctl->lpVtbl->initialize(instance->ctl, daw_vst3_host_app()) !=
         Steinberg_kResultOk) {
-      daw_vst3_release(in->ctl);
-      in->ctl = NULL;
-    } else {
-      in->ctl_own = 1;
+      daw_vst3_release(instance->ctl);
+      instance->ctl = NULL;
+    }
+
+    else {
+      instance->ctl_own = 1;
     }
   }
-  if (!in->ctl) {
-    in->ctl = daw_vst3_query(in->comp, Steinberg_Vst_IEditController_iid);
+
+  if (!instance->ctl) {
+    instance->ctl =
+        daw_vst3_query(instance->comp, Steinberg_Vst_IEditController_iid);
   }
-  if (in->ctl && handler) {
-    in->ctl->lpVtbl->setComponentHandler(in->ctl, handler);
+
+  if (instance->ctl && handler) {
+    instance->ctl->lpVtbl->setComponentHandler(instance->ctl, handler);
   }
-  if (in->ctl_own) {
-    in->comp_cp = daw_vst3_query(in->comp, Steinberg_Vst_IConnectionPoint_iid);
-    in->ctl_cp = daw_vst3_query(in->ctl, Steinberg_Vst_IConnectionPoint_iid);
-    if (in->comp_cp && in->ctl_cp) {
-      in->comp_cp->lpVtbl->connect(in->comp_cp, in->ctl_cp);
-      in->ctl_cp->lpVtbl->connect(in->ctl_cp, in->comp_cp);
-    } else {
-      daw_vst3_release(in->comp_cp);
-      daw_vst3_release(in->ctl_cp);
-      in->comp_cp = in->ctl_cp = NULL;
+
+  if (instance->ctl_own) {
+    instance->comp_cp =
+        daw_vst3_query(instance->comp, Steinberg_Vst_IConnectionPoint_iid);
+    instance->ctl_cp =
+        daw_vst3_query(instance->ctl, Steinberg_Vst_IConnectionPoint_iid);
+
+    if (instance->comp_cp && instance->ctl_cp) {
+      instance->comp_cp->lpVtbl->connect(instance->comp_cp, instance->ctl_cp);
+      instance->ctl_cp->lpVtbl->connect(instance->ctl_cp, instance->comp_cp);
+    }
+
+    else {
+      daw_vst3_release(instance->comp_cp);
+      daw_vst3_release(instance->ctl_cp);
+      instance->comp_cp = instance->ctl_cp = NULL;
     }
   }
+
   /* the controller learns the component's state (the SDK's host does
    * this before anything else is asked of it) */
-  if (in->ctl) {
-    DAW_VST3_STREAM s;
-    daw_vst3_stream_init(&s, NULL, 0);
-    if (in->comp->lpVtbl->getState(in->comp, daw_vst3_stream(&s)) ==
-        Steinberg_kResultOk) {
-      s.pos = 0;
-      in->ctl->lpVtbl->setComponentState(in->ctl, daw_vst3_stream(&s));
+  if (instance->ctl) {
+    DAW_VST3_STREAM stream;
+    daw_vst3_stream_init(&stream, NULL, 0);
+
+    if (instance->comp->lpVtbl->getState(
+            instance->comp, daw_vst3_stream(&stream)) == Steinberg_kResultOk) {
+      stream.pos = 0;
+      instance->ctl->lpVtbl->setComponentState(instance->ctl,
+                                               daw_vst3_stream(&stream));
     }
-    daw_vst3_stream_free(&s);
+
+    daw_vst3_stream_free(&stream);
   }
+
   return 1;
 }
 
-void daw_vst3_instance_close(DAW_VST3_INSTANCE *in) {
-  if (in->comp_cp) {
-    in->comp_cp->lpVtbl->disconnect(in->comp_cp, in->ctl_cp);
-    in->ctl_cp->lpVtbl->disconnect(in->ctl_cp, in->comp_cp);
-    daw_vst3_release(in->comp_cp);
-    daw_vst3_release(in->ctl_cp);
+void daw_vst3_instance_close(DAW_VST3_INSTANCE *instance) {
+  if (instance->comp_cp) {
+    instance->comp_cp->lpVtbl->disconnect(instance->comp_cp, instance->ctl_cp);
+    instance->ctl_cp->lpVtbl->disconnect(instance->ctl_cp, instance->comp_cp);
+    daw_vst3_release(instance->comp_cp);
+    daw_vst3_release(instance->ctl_cp);
   }
-  if (in->ctl) {
-    if (in->ctl_own) {
-      in->ctl->lpVtbl->setComponentHandler(in->ctl, NULL);
-      in->ctl->lpVtbl->terminate(in->ctl);
+
+  if (instance->ctl) {
+    if (instance->ctl_own) {
+      instance->ctl->lpVtbl->setComponentHandler(instance->ctl, NULL);
+      instance->ctl->lpVtbl->terminate(instance->ctl);
     }
-    daw_vst3_release(in->ctl);
+
+    daw_vst3_release(instance->ctl);
   }
-  daw_vst3_release(in->proc);
-  if (in->comp) {
-    in->comp->lpVtbl->terminate(in->comp);
-    daw_vst3_release(in->comp);
+
+  daw_vst3_release(instance->proc);
+  if (instance->comp) {
+    instance->comp->lpVtbl->terminate(instance->comp);
+    daw_vst3_release(instance->comp);
   }
-  memset(in, 0, sizeof(*in));
+
+  memset(instance, 0, sizeof(*instance));
 }

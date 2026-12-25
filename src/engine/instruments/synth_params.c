@@ -41,14 +41,14 @@ static const char *const MODES[] = {"poly", "mono", "legato"};
 #define DST_MAX (SYN_DSTS - 1)
 
 /* rows 5-16 of the matrix: off, onto pitch, nothing */
-#define MOD_ROW(id, n)                                                         \
-  {id, "mod" #n " src", "",       0, SYN_SRCS - 1, 0, LIST, SRCS,              \
-   A,  G_MATRIX,        "src " #n},                                            \
-      {id + 1, "mod" #n " dst", "",       0, DST_MAX, 0, LIST, DSTS,           \
-       A,      G_MATRIX,        "dst " #n},                                    \
+#define MOD_ROW(id, number)                                                    \
+  {id,       "mod" #number " src", "", 0, SYN_SRCS - 1, 0, LIST, SRCS, A,      \
+   G_MATRIX, "src " #number},                                                  \
+      {id + 1,   "mod" #number " dst", "", 0, DST_MAX, 0, LIST, DSTS, A,       \
+       G_MATRIX, "dst " #number},                                              \
   {                                                                            \
-    id + 2, "mod" #n " amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX,          \
-        "amt " #n                                                              \
+    id + 2, "mod" #number " amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX,     \
+        "amt " #number                                                         \
   }
 
 /* the ids are what projects store: never renumbered */
@@ -385,9 +385,11 @@ int daw_synth_dst_param(int dst) {
   if (dst < 0 || dst >= SYN_DSTS) {
     return -1;
   }
+
   if (dst >= SYN_DST_AMT1) {
     return (int)daw_synth_mod_src(dst - SYN_DST_AMT1) + 2;
   }
+
   return DST_PARAM[dst];
 }
 
@@ -397,6 +399,7 @@ int daw_synth_dst_of(uint32_t param) {
       return d;
     }
   }
+
   return -1;
 }
 

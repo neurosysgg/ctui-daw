@@ -19,7 +19,7 @@
 
 /* band b's parameters: EQ8_BAND(b) + one of these */
 enum { EQ8_ON, EQ8_SHAPE, EQ8_FREQ, EQ8_GAIN, EQ8_Q, EQ8_PER_BAND };
-#define EQ8_BAND(b) ((b) * EQ8_PER_BAND)
+#define EQ8_BAND(band) ((band) * EQ8_PER_BAND)
 #define EQ8_SCALE (EQ8_BANDS * EQ8_PER_BAND)
 #define EQ8_OUTPUT (EQ8_SCALE + 1)
 #define EQ8_PARAMS (EQ8_OUTPUT + 1)

@@ -61,24 +61,25 @@ typedef struct {
 /* the UI side's: the slots and their rings (two channels each); NULL out
  * of memory. Free after the realtime side and the reader stopped. */
 DAW_STREAMS *daw_streams_new(void);
-void daw_streams_free(DAW_STREAMS *s);
+void daw_streams_free(DAW_STREAMS *streams);
 
-/* realtime: a slot for s from frame start on, -1 when none is free */
-int daw_stream_claim(DAW_STREAMS *s, const DAW_SAMPLE *smp, uint64_t start);
-/* the same in smp's mirror (smp->total known) */
-int daw_stream_claim_back(DAW_STREAMS *s, const DAW_SAMPLE *smp,
+/* realtime: a slot for `streams` from frame start on, -1 when none is free */
+int daw_stream_claim(DAW_STREAMS *streams, const DAW_SAMPLE *sample,
+                     uint64_t start);
+/* the same in `sample`'s mirror (sample->total known) */
+int daw_stream_claim_back(DAW_STREAMS *streams, const DAW_SAMPLE *sample,
                           uint64_t start);
-void daw_stream_release(DAW_STREAMS *s, int slot);
+void daw_stream_release(DAW_STREAMS *streams, int slot);
 
-/* realtime: frames [from, from + n) of the slot's sample into out (its
+/* realtime: frames [from, from + count) of the slot's sample into out (its
  * channels per frame); what isn't written yet is silence (an underrun
  * unless the file ended). Returns the frames that were there. Frames
  * below from - 1 are let go (the cubic reads one back). */
-uint32_t daw_stream_fetch(DAW_STREAMS *s, int slot, uint64_t from, uint32_t n,
-                          float *out);
+uint32_t daw_stream_fetch(DAW_STREAMS *streams, int slot, uint64_t from,
+                          uint32_t count, float *out);
 /* realtime: the sample's frames once the reader found its end, else
  * UINT64_MAX */
-uint64_t daw_stream_length(DAW_STREAMS *s, int slot);
+uint64_t daw_stream_length(DAW_STREAMS *streams, int slot);
 
 /* the host services a device instance may use (VST3's IHostApplication,
  * the little of it here): DAW_SETUP.host, NULL for none */
@@ -90,12 +91,12 @@ typedef struct DAW_HOST {
   void *pump_user;
   /* plugins in processes of their own (bridge.h): a bridged type's init
    * asks for its instance's helper, started and READY (the type is
-   * s->type; data the device's, as init got it), NULL if it won't start
+   * setup->type; data the device's, as init got it), NULL if it won't start
    * -- the device then passes its input or is silent -- and its fini
    * lets it go. NULL: none (bridged devices are all silent) */
-  struct DAW_BRIDGE *(*bridge_open)(void *user, const DAW_SETUP *s,
+  struct DAW_BRIDGE *(*bridge_open)(void *user, const DAW_SETUP *setup,
                                     const void *data);
-  void (*bridge_close)(void *user, struct DAW_BRIDGE *b);
+  void (*bridge_close)(void *user, struct DAW_BRIDGE *bridge);
   void *bridge_user;
   /* threads an offline render's ops run on (pool.h; notes/daw-threads.md
    * p2), NULL one; one render at a time on it */

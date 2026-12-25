@@ -38,11 +38,11 @@ typedef struct {
  * DAW_UI_FRAME_LEFT on), a title title_w cells wide, the meter meter_w (a
  * cell's gap before the row's end; left out unless DAW_UI_FRAME_MIN_TITLE
  * cells are left for a title) */
-void daw_ui_frame_layout(DAW_UI_FRAME *f, int cols, int menus_from,
+void daw_ui_frame_layout(DAW_UI_FRAME *frame, int cols, int menus_from,
                          int menus_to, int title_w, int meter_w);
 /* what's at col on the row: DAW_UI_FRAME_* */
-int daw_ui_frame_hit(const DAW_UI_FRAME *f, int col);
+int daw_ui_frame_hit(const DAW_UI_FRAME *frame, int col);
 /* a button's first column (part MIN, MAX or CLOSE) */
-int daw_ui_frame_button_col(const DAW_UI_FRAME *f, int part);
+int daw_ui_frame_button_col(const DAW_UI_FRAME *frame, int part);
 
 #endif

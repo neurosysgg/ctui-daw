@@ -28,7 +28,7 @@ typedef struct {
  * max slots; each track's slot[] set to them (-1: no input, a group or
  * MIDI track, or past the slots), each such device's in_slot[] (1 + the
  * slot, 0 none). How many slots are used. */
-size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max);
+size_t daw_ui_patch(DAW_PROJECT *project, DAW_UI_PATCH *out, size_t max);
 
 /* MIDI out (m4a): the output slots there are (io/driver.h's
  * DAW_DRIVER_MIDI_OUTS) */
@@ -40,7 +40,7 @@ size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max);
  * most max; each device's out_slot set to it (0 none: no port, or past
  * the slots). out[k] the port of slot k (the project's); *clock the
  * slots the clock goes to (bit k slot k). How many slots are used. */
-size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max,
+size_t daw_ui_midi_patch(DAW_PROJECT *project, const char **out, size_t max,
                          uint32_t *clock);
 
 /* a MIDI Out's port as its panel shows it: the port's description,
@@ -48,8 +48,8 @@ size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max,
 typedef struct {
   const char *name, *desc;
 } DAW_UI_PORT;
-void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
-                       char *buf, size_t cap);
+void daw_ui_port_label(const DAW_DEVICE *device, const DAW_UI_PORT *ports,
+                       size_t count, char *buf, size_t cap);
 
 /* --- MIDI in (m3) ------------------------------------------------------- */
 
@@ -61,7 +61,7 @@ void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
  * its slot --, at most max; each MIDI track's midi_slot set to it (1 +
  * the slot, 0 none: no port named, or past the slots). out[k] the port
  * of slot k (the project's). How many slots are used. */
-size_t daw_ui_midi_in_patch(DAW_PROJECT *p, const char **out, size_t max);
+size_t daw_ui_midi_in_patch(DAW_PROJECT *project, const char **out, size_t max);
 
 /* m7 e5a: MPE's configuration as a controller sends it -- RPN 6 on a
  * zone's master channel (1 the lower's, 16 the upper's), its data entry
@@ -74,14 +74,14 @@ typedef struct {
   uint8_t on[DAW_MIDI_IN_SLOTS + 1][16]; /* one selected */
 } DAW_UI_MPE_SEEN;
 enum { DAW_UI_MPE_NONE, DAW_UI_MPE_ZONE, DAW_UI_MPE_BEND };
-/* what ev says: DAW_UI_MPE_ZONE (*zone the zone, DAW_MPE_*; *n its note
+/* what `event` says: DAW_UI_MPE_ZONE (*zone the zone, DAW_MPE_*; *n its note
  * channels, 0 it's off), DAW_UI_MPE_BEND (*n the semitones, *zone none),
  * else DAW_UI_MPE_NONE */
-int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *ev,
+int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *event,
                     uint8_t *zone, uint8_t *n);
-/* what it does to t, which hears it: 1 t's zone or bend range changed
- * (the caller's undo step around it), 0 nothing to do */
-int daw_ui_mpe_apply(DAW_TRACK *t, int what, uint8_t zone, uint8_t n);
+/* what it does to `track`, which hears it: 1 `track`'s zone or bend range
+ * changed (the caller's undo step around it), 0 nothing to do */
+int daw_ui_mpe_apply(DAW_TRACK *track, int what, uint8_t zone, uint8_t count);
 
 /* the MIDI tracks hearing the MIDI in (after daw_ui_midi_in_patch), in
  * track order, at most max: every armed one (played unless its monitor
@@ -89,24 +89,25 @@ int daw_ui_mpe_apply(DAW_TRACK *t, int what, uint8_t zone, uint8_t n);
  * (selected: its id) as if it were. Each with its port (its slot, every
  * port, or none: the keyboard's alone, a port past the slots) and
  * channel; a frozen track or one with no input hears nothing. How many. */
-size_t daw_ui_midi_listen(const DAW_PROJECT *p, uint32_t selected,
+size_t daw_ui_midi_listen(const DAW_PROJECT *project, uint32_t selected,
                           DAW_ENGINE_LISTENER *out, size_t max);
 /* whether a listener's track hears the computer keyboard: every port,
  * or the keyboard alone (its track's midi_in) */
-int daw_ui_hears_keys(const DAW_PROJECT *p, const DAW_ENGINE_LISTENER *l);
+int daw_ui_hears_keys(const DAW_PROJECT *project,
+                      const DAW_ENGINE_LISTENER *listener);
 
 /* the MIDI tracks a take records (their ids, at most max): every armed
  * one with an input, or -- no track armed at all -- the selected one,
  * a MIDI track (Ableton's auto-arm). How many. */
-size_t daw_ui_midi_rec(const DAW_PROJECT *p, uint32_t selected, uint32_t *out,
-                       size_t max);
+size_t daw_ui_midi_rec(const DAW_PROJECT *project, uint32_t selected,
+                       uint32_t *out, size_t max);
 
 /* a MIDI track's input as its header shows it: "All ins", "Keyboard",
  * "No input", a port's description ("(not here)" when it isn't there, "(past 8
  * ports: unheard)" when it has no slot: daw_ui_midi_in_patch());
  * a channel after it ("TD-3 MIDI 1 · 2") */
-void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
-                          size_t n, char *buf, size_t cap);
+void daw_ui_midi_in_label(const DAW_TRACK *track, const DAW_UI_PORT *ports,
+                          size_t count, char *buf, size_t cap);
 
 /* a source as the screen has it from the driver */
 typedef struct {
@@ -117,11 +118,11 @@ typedef struct {
 } DAW_UI_SOURCE;
 
 /* the input's channels, 1-based: "1", "1/2"; "" with no source */
-void daw_ui_input_channels(const DAW_INPUT *in, char *buf, size_t cap);
+void daw_ui_input_channels(const DAW_INPUT *input, char *buf, size_t cap);
 /* the input as a track shows it: "1/2 USB Interface", "No input"; a
  * source that isn't there now (unplugged): "1/2 (not here)" */
-void daw_ui_input_label(const DAW_INPUT *in, const DAW_UI_SOURCE *src, size_t n,
-                        char *buf, size_t cap);
+void daw_ui_input_label(const DAW_INPUT *input, const DAW_UI_SOURCE *source,
+                        size_t count, char *buf, size_t cap);
 
 /* one line of the input picker: no input (source -1), or a source's
  * channel or stereo pair */
@@ -133,15 +134,15 @@ typedef struct {
 
 /* the picker's lines: "No input" first, then each source's stereo pairs
  * and then its channels one by one (Ableton's order), at most max */
-size_t daw_ui_input_choices(const DAW_UI_SOURCE *src, size_t n,
+size_t daw_ui_input_choices(const DAW_UI_SOURCE *source, size_t count,
                             DAW_UI_INPUT_CHOICE *out, size_t max);
-/* the choice in out[0..n) that is in (by source name); 0 (no input) if
+/* the choice in out[0..count) that is `input` (by source name); 0 (no input) if
  * none is */
-size_t daw_ui_input_find(const DAW_UI_INPUT_CHOICE *c, size_t n,
-                         const DAW_UI_SOURCE *src, const DAW_INPUT *in);
+size_t daw_ui_input_find(const DAW_UI_INPUT_CHOICE *choice, size_t count,
+                         const DAW_UI_SOURCE *source, const DAW_INPUT *input);
 /* a new audio track's input: the default source's 1/2 (1 when it's
  * mono), else the first source's; 0 when there's no source */
-int daw_ui_input_default(const DAW_UI_SOURCE *src, size_t n,
+int daw_ui_input_default(const DAW_UI_SOURCE *source, size_t count,
                          DAW_UI_INPUT_CHOICE *out);
 
 #endif

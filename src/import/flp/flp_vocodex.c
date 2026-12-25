@@ -87,179 +87,212 @@ typedef struct {
   uint8_t lr; /* L-R encoding */
 } VX;
 
-static uint32_t u32(const uint8_t *p) {
-  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-         (uint32_t)p[3] << 24;
+static uint32_t u32(const uint8_t *bytes) {
+  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
-static double f64(const uint8_t *p) {
+static double f64(const uint8_t *bytes) {
   uint64_t u = 0;
   for (int k = 7; k >= 0; k--) {
-    u = u << 8 | p[k];
+    u = u << 8 | bytes[k];
   }
+
   double d;
   memcpy(&d, &u, sizeof d);
   return d;
 }
 
 /* the state read, 0 not one */
-static int parse(const uint8_t *p, size_t n, VX *x) {
+static int parse(const uint8_t *bytes, size_t len, VX *x) {
   size_t at = 4;
-  if (n < at) {
+  if (len < at) {
     return 0;
   }
-  for (int m = 0; m < MAPS; m++) {
-    if (n - at < 12) {
+
+  for (int total = 0; total < MAPS; total++) {
+    if (len - at < 12) {
       return 0;
     }
-    const uint32_t count = u32(p + at + 8);
+
+    const uint32_t count = u32(bytes + at + 8);
     at += 12;
-    if (count == 0 || count > MAP_POINTS || (n - at) / 24 < count) {
+
+    if (count == 0 || count > MAP_POINTS || (len - at) / 24 < count) {
       return 0;
     }
-    MAP *mp = &x->map[m];
-    mp->flat = 1;
-    mp->y0 = f64(p + at + 8);
+
+    MAP *map = &x->map[total];
+    map->flat = 1;
+    map->y0 = f64(bytes + at + 8);
+
     for (uint32_t k = 0; k < count; k++, at += 24) {
-      mp->y1 = f64(p + at + 8);
-      mp->flat &= mp->y1 == mp->y0;
+      map->y1 = f64(bytes + at + 8);
+      map->flat &= map->y1 == map->y0;
     }
-    if (n - at < 20) {
+
+    if (len - at < 20) {
       return 0;
     }
+
     at += 20;
   }
-  if (n - at < 4 * VX_INTS + 21) {
+
+  if (len - at < 4 * VX_INTS + 21) {
     return 0;
   }
+
   for (int k = 0; k < VX_INTS; k++) {
-    x->v[k] = (int32_t)u32(p + at + 4 * (size_t)k);
+    x->v[k] = (int32_t)u32(bytes + at + 4 * (size_t)k);
   }
-  x->lr = p[at + 4 * VX_INTS];
+
+  x->lr = bytes[at + 4 * VX_INTS];
   return 1;
 }
 
 /* the maps a default state holds: flat at 0.5 (x1) or 0, the
  * distribution 0.1429 .. 0.9918, the saturation curve 0 .. 1 */
-static int map_default(int m, const MAP *mp) {
-  switch (m) {
+static int map_default(int count, const MAP *map) {
+  switch (count) {
   case 3:
   case 4:
   case 11:
-    return mp->flat && mp->y0 == 0;
+    return map->flat && map->y0 == 0;
   case 8:
-    return fabs(mp->y0 - 0.1429) < 1e-3 && fabs(mp->y1 - 0.9918) < 1e-3;
+    return fabs(map->y0 - 0.1429) < 1e-3 && fabs(map->y1 - 0.9918) < 1e-3;
   case 12:
-    return mp->y0 == 0 && mp->y1 == 1;
+    return map->y0 == 0 && map->y1 == 1;
   default:
-    return mp->flat && mp->y0 == 0.5;
+    return map->flat && map->y0 == 0.5;
   }
 }
 
-static double level_db(double v, double unit) {
-  return v > 0 ? 20 * log10(v / unit) : DAW_VOCODER_OFF_DB;
+static double level_db(double value, double unit) {
+  return value > 0 ? 20 * log10(value / unit) : DAW_VOCODER_OFF_DB;
 }
 
 /* 0..65536 -> 20 Hz .. 20 kHz */
-static double freq(int32_t v) {
-  const double t = v < 0 ? 0 : v > 65536 ? 1 : v / 65536.0;
+static double freq(int32_t value) {
+  const double t = value < 0 ? 0 : value > 65536 ? 1 : value / 65536.0;
   return 20 * pow(1000, t);
 }
 
-static void set(DAW_DEVICE *d, const char *name, double v) {
-  daw_device_set(d, name, (float)v);
+static void set(DAW_DEVICE *device, const char *name, double value) {
+  daw_device_set(device, name, (float)value);
 }
 
-DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                            size_t n) {
+DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *build, DAW_CHAIN *chain,
+                            const uint8_t *bytes, size_t len) {
   VX x;
   memset(&x, 0, sizeof x);
-  if (!parse(p, n, &x)) {
-    daw_flp_report(b->doc, "Vocodex: a state not read: a placeholder");
+
+  if (!parse(bytes, len, &x)) {
+    daw_flp_report(build->doc, "Vocodex: a state not read: a placeholder");
     return NULL;
   }
-  const int32_t *v = x.v;
-  const int side_mod = v[VX_MOD_IN] != 0;
-  if (side_mod && v[VX_CAR_IN] > 0 && v[VX_CAR_IN] != v[VX_MOD_IN]) {
-    daw_flp_report(b->doc, "Vocodex: its modulator and carrier from two "
-                           "sidechains: a placeholder");
+
+  const int32_t *values = x.v;
+  const int side_mod = values[VX_MOD_IN] != 0;
+
+  if (side_mod && values[VX_CAR_IN] > 0 &&
+      values[VX_CAR_IN] != values[VX_MOD_IN]) {
+    daw_flp_report(build->doc, "Vocodex: its modulator and carrier from two "
+                               "sidechains: a placeholder");
     return NULL;
   }
-  if (v[VX_CAR_IN] < 0) {
-    daw_flp_report(b->doc, "Vocodex: its own synth as the carrier: a "
-                           "placeholder");
+
+  if (values[VX_CAR_IN] < 0) {
+    daw_flp_report(build->doc, "Vocodex: its own synth as the carrier: a "
+                               "placeholder");
     return NULL;
   }
-  DAW_DEVICE *d = daw_chain_add(ch, "daw.vocoder");
-  if (!d) {
-    daw_flp_failed(b);
+
+  DAW_DEVICE *vocoder = daw_chain_add(chain, "daw.vocoder");
+  if (!vocoder) {
+    daw_flp_failed(build);
     return NULL;
   }
+
   if (side_mod) {
     /* the sidechain modulates: the input carrying (external, swapped),
      * or the sidechain itself */
-    set(d, "modulator", DAW_VOCODER_FROM_SIDECHAIN);
-    set(d, "carrier",
-        v[VX_CAR_IN] == 0 ? DAW_VOCODER_EXTERNAL : DAW_VOCODER_MODULATOR);
-    daw_flp_report(b->doc, "Vocodex: its modulator from a sidechain (heard "
-                           "where it's the insert's first effect)");
-  } else if (v[VX_CAR_IN] > 0) {
-    set(d, "carrier", DAW_VOCODER_EXTERNAL);
-    daw_flp_report(b->doc, "Vocodex: its carrier from a sidechain (heard "
-                           "where it's the insert's first effect)");
-  } else {
-    set(d, "carrier", DAW_VOCODER_MODULATOR);
+    set(vocoder, "modulator", DAW_VOCODER_FROM_SIDECHAIN);
+    set(vocoder, "carrier",
+        values[VX_CAR_IN] == 0 ? DAW_VOCODER_EXTERNAL : DAW_VOCODER_MODULATOR);
+    daw_flp_report(build->doc, "Vocodex: its modulator from a sidechain (heard "
+                               "where it's the insert's first effect)");
   }
-  set(d, "channels", DAW_VOCODER_LR);
-  set(d, "bands", v[VX_BANDS]);
-  set(d, "order", v[VX_ORDER]);
-  set(d, "low", 30);
-  set(d, "high", 18000);
-  set(d, "bw", v[VX_BW] / 3.49);
-  set(d, "formant", v[VX_PITCH] / 100.0);
-  set(d, "hold", v[VX_HOLD] / 100.0);
-  set(d, "attack", fmax(v[VX_ATT] / 100.0, 0.1));
-  set(d, "release", fmax(v[VX_REL] / 100.0, 1));
-  set(d, "freeze", v[VX_FREEZE] != 0);
-  set(d, "voices", v[VX_UORDER] + 1);
-  set(d, "unison shift", v[VX_USHIFT] / 1000.0);
-  set(d, "unison pan", v[VX_UPAN] / 2.56);
-  set(d, "level", level_db(v[VX_WET], 1000));
+
+  else if (values[VX_CAR_IN] > 0) {
+    set(vocoder, "carrier", DAW_VOCODER_EXTERNAL);
+    daw_flp_report(build->doc, "Vocodex: its carrier from a sidechain (heard "
+                               "where it's the insert's first effect)");
+  }
+
+  else {
+    set(vocoder, "carrier", DAW_VOCODER_MODULATOR);
+  }
+
+  set(vocoder, "channels", DAW_VOCODER_LR);
+  set(vocoder, "bands", values[VX_BANDS]);
+  set(vocoder, "order", values[VX_ORDER]);
+  set(vocoder, "low", 30);
+  set(vocoder, "high", 18000);
+  set(vocoder, "bw", values[VX_BW] / 3.49);
+  set(vocoder, "formant", values[VX_PITCH] / 100.0);
+  set(vocoder, "hold", values[VX_HOLD] / 100.0);
+  set(vocoder, "attack", fmax(values[VX_ATT] / 100.0, 0.1));
+  set(vocoder, "release", fmax(values[VX_REL] / 100.0, 1));
+  set(vocoder, "freeze", values[VX_FREEZE] != 0);
+  set(vocoder, "voices", values[VX_UORDER] + 1);
+  set(vocoder, "unison shift", values[VX_USHIFT] / 1000.0);
+  set(vocoder, "unison pan", values[VX_UPAN] / 2.56);
+  set(vocoder, "level", level_db(values[VX_WET], 1000));
   const MAP *pass = &x.map[4];
-  set(d, "mod pass",
-      level_db(v[VX_MOD_LVL] *
+
+  set(vocoder, "mod pass",
+      level_db(values[VX_MOD_LVL] *
                    (pass->flat ? pass->y0 : 0.5 * (pass->y0 + pass->y1)),
                12800));
-  set(d, "mod high pass", freq(v[VX_MOD_HP]));
-  set(d, "car pass", level_db(v[VX_CAR_LVL], 12800));
-  set(d, "car low pass", freq(v[VX_CAR_LP]));
-  set(d, "noise", level_db(v[VX_NOISE], 12800));
-  set(d, "noise high pass", freq(v[VX_NOISE_HP]));
-  for (int m = 0; m < MAPS; m++) {
-    if (!map_default(m, &x.map[m])) {
-      daw_flp_report(b->doc, "Vocodex: its per-band maps off their defaults: "
-                             "left out");
+  set(vocoder, "mod high pass", freq(values[VX_MOD_HP]));
+  set(vocoder, "car pass", level_db(values[VX_CAR_LVL], 12800));
+  set(vocoder, "car low pass", freq(values[VX_CAR_LP]));
+  set(vocoder, "noise", level_db(values[VX_NOISE], 12800));
+  set(vocoder, "noise high pass", freq(values[VX_NOISE_HP]));
+
+  for (int count = 0; count < MAPS; count++) {
+    if (!map_default(count, &x.map[count])) {
+      daw_flp_report(build->doc,
+                     "Vocodex: its per-band maps off their defaults: "
+                     "left out");
       break;
     }
   }
-  if (v[VX_ATT_CURVE] || v[VX_REL_CURVE]) {
-    daw_flp_report(b->doc, "Vocodex: its envelope curves: left out");
+
+  if (values[VX_ATT_CURVE] || values[VX_REL_CURVE]) {
+    daw_flp_report(build->doc, "Vocodex: its envelope curves: left out");
   }
-  if (v[VX_FLAT] != 100 || v[VX_MOD_BW] != 2000) {
-    daw_flp_report(b->doc, "Vocodex: its flatness and modulator band width: "
-                           "left out");
+
+  if (values[VX_FLAT] != 100 || values[VX_MOD_BW] != 2000) {
+    daw_flp_report(build->doc,
+                   "Vocodex: its flatness and modulator band width: "
+                   "left out");
   }
+
   if (x.lr) {
-    daw_flp_report(b->doc, "Vocodex: L-R encoding: left out");
+    daw_flp_report(build->doc, "Vocodex: L-R encoding: left out");
   }
-  if (v[VX_SG] > 0) {
-    DAW_DEVICE *lim = daw_chain_add(ch, "daw.limiter");
-    if (!lim) {
-      daw_flp_failed(b);
-      return d;
+
+  if (values[VX_SG] > 0) {
+    DAW_DEVICE *limiter = daw_chain_add(chain, "daw.limiter");
+    if (!limiter) {
+      daw_flp_failed(build);
+      return vocoder;
     }
-    set(lim, "gain", 6.0 * fmin(v[VX_SG], 1000) / 1000.0);
-    daw_flp_report(b->doc, "Vocodex: its Soundgoodizer a limiter");
+
+    set(limiter, "gain", 6.0 * fmin(values[VX_SG], 1000) / 1000.0);
+    daw_flp_report(build->doc, "Vocodex: its Soundgoodizer a limiter");
   }
-  return d;
+
+  return vocoder;
 }

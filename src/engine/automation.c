@@ -30,39 +30,46 @@ float daw_mixer_gain_db(float gain) {
   return gain <= 0.001f ? -60.0f : 20.0f * log10f(gain);
 }
 
-DAW_ENVELOPE *daw_env_find(const DAW_TRACK *t, DAW_AUTO_KIND kind,
+DAW_ENVELOPE *daw_env_find(const DAW_TRACK *track, DAW_AUTO_KIND kind,
                            uint32_t device, uint32_t param) {
-  for (size_t i = 0; i < t->n_envs; i++) {
-    DAW_ENVELOPE *e = t->envs[i];
-    if (e->kind == kind && e->param == param &&
-        (kind == DAW_AUTO_MIXER || e->device == device)) {
-      return e;
+  for (size_t i = 0; i < track->n_envs; i++) {
+    DAW_ENVELOPE *env = track->envs[i];
+    if (env->kind == kind && env->param == param &&
+        (kind == DAW_AUTO_MIXER || env->device == device)) {
+      return env;
     }
   }
+
   return NULL;
 }
 
-DAW_ENVELOPE *daw_env_get(DAW_TRACK *t, DAW_AUTO_KIND kind, uint32_t device,
+DAW_ENVELOPE *daw_env_get(DAW_TRACK *track, DAW_AUTO_KIND kind, uint32_t device,
                           uint32_t param) {
-  DAW_ENVELOPE *e = daw_env_find(t, kind, device, param);
-  if (e) {
-    return e;
+  DAW_ENVELOPE *env = daw_env_find(track, kind, device, param);
+  if (env) {
+    return env;
   }
-  DAW_ENVELOPE **a = realloc(t->envs, (t->n_envs + 1) * sizeof(*a));
-  e = calloc(1, sizeof(*e));
-  if (!a || !e) {
-    if (a) {
-      t->envs = a;
+
+  DAW_ENVELOPE **grown =
+      realloc(track->envs, (track->n_envs + 1) * sizeof(*grown));
+  env = calloc(1, sizeof(*env));
+
+  if (!grown || !env) {
+    if (grown) {
+      track->envs = grown;
     }
-    free(e);
+
+    free(env);
     return NULL;
   }
-  t->envs = a;
-  e->kind = (uint8_t)kind;
-  e->device = kind == DAW_AUTO_MIXER ? 0 : device;
-  e->param = param;
-  t->envs[t->n_envs++] = e;
-  return e;
+
+  track->envs = grown;
+  env->kind = (uint8_t)kind;
+  env->device = kind == DAW_AUTO_MIXER ? 0 : device;
+  env->param = param;
+  track->envs[track->n_envs++] = env;
+
+  return env;
 }
 
 double daw_env_shape(double t, float curve) {
@@ -70,17 +77,19 @@ double daw_env_shape(double t, float curve) {
   if (curve == 0.0f) {
     return t;
   }
+
   /* a power bend, its exponent up to 4 (or 1/4) at the ends */
-  const double k = 1.0 + 3.0 * fabs((double)curve);
-  return curve > 0.0f ? pow(t, k) : 1.0 - pow(1.0 - t, k);
+  const double bend_factor = 1.0 + 3.0 * fabs((double)curve);
+  return curve > 0.0f ? pow(t, bend_factor) : 1.0 - pow(1.0 - t, bend_factor);
 }
 
 int daw_env_count(float curve) {
   /* -1 one, 0 nine, 1 thirty-two: finer at the low end, where a count
    * tells most */
   const double u = ((double)curve + 1.0) / 2.0;
-  const long n = 1 + lround(31.0 * (u < 0.0 ? 0.0 : (u > 1.0 ? 1.0 : u * u)));
-  return (int)n;
+  const long count =
+      1 + lround(31.0 * (u < 0.0 ? 0.0 : (u > 1.0 ? 1.0 : u * u)));
+  return (int)count;
 }
 
 double daw_env_seg(double t, float curve, uint8_t shape) {
@@ -91,40 +100,49 @@ double daw_env_seg(double t, float curve, uint8_t shape) {
     if (fabs(a) < 1e-6) {
       return t;
     }
+
     return expm1(a * t) / expm1(a);
   }
+
   case DAW_AUTO_SCURVE:
     return t < 0.5 ? daw_env_shape(2.0 * t, curve) / 2.0
                    : 0.5 + daw_env_shape(2.0 * t - 1.0, -curve) / 2.0;
   case DAW_AUTO_HOLD:
     return 0.0;
   case DAW_AUTO_STAIRS: {
-    /* n levels from the first value to the second, each as long */
-    const int n = daw_env_count(curve) + 1;
-    const double k = floor(t * n);
-    return (k >= n ? n - 1 : k) / (double)(n - 1);
+    /* `count` levels from the first value to the second, each as long */
+    const int count = daw_env_count(curve) + 1;
+    const double step = floor(t * count);
+    return (step >= count ? count - 1 : step) / (double)(count - 1);
   }
+
   case DAW_AUTO_SMOOTH_STAIRS: {
-    const int n = daw_env_count(curve);
+    const int count = daw_env_count(curve);
     /* each step flat for its first half, eased up over its second */
-    const double x = t * n, k = floor(x);
-    if (k >= n) {
+    const double x = t * count;
+    const double step = floor(x);
+
+    if (step >= count) {
       return 1.0;
     }
-    const double f = 2.0 * (x - k) - 1.0;
-    return (k + (f <= 0.0 ? 0.0 : (1.0 - cos(PI * f)) / 2.0)) / n;
+
+    const double f = 2.0 * (x - step) - 1.0;
+    return (step + (f <= 0.0 ? 0.0 : (1.0 - cos(PI * f)) / 2.0)) / count;
   }
+
   case DAW_AUTO_PULSE: {
-    /* low then high, n times: it ends high, where the next point is */
-    const int n = 2 * daw_env_count(curve);
-    const long k = (long)floor(t * n);
-    return k >= n ? 1.0 : (double)(k & 1);
+    /* low then high, `count` times: it ends high, where the next point is */
+    const int count = 2 * daw_env_count(curve);
+    const long idx = (long)floor(t * count);
+    return idx >= count ? 1.0 : (double)(idx & 1);
   }
+
   case DAW_AUTO_WAVE: {
     /* an odd count of half cycles: it ends at the second value */
-    const int n = 2 * daw_env_count(curve) - 1;
-    return (1.0 - cos(PI * n * t)) / 2.0;
+    const int count = 2 * daw_env_count(curve) - 1;
+    return (1.0 - cos(PI * count * t)) / 2.0;
   }
+
   default:
     return daw_env_shape(t, curve);
   }
@@ -151,153 +169,189 @@ int daw_env_shape_of(const char *id) {
       return k;
     }
   }
+
   return -1;
 }
 
-double daw_env_at(const DAW_ENVELOPE *e, int64_t tick) {
-  const size_t n = e->n_points;
-  if (!n) {
+double daw_env_at(const DAW_ENVELOPE *env, int64_t tick) {
+  const size_t count = env->n_points;
+  if (!count) {
     return -1.0;
   }
-  const DAW_AUTO_POINT *p = e->points;
-  if (tick < p[0].tick) {
-    return p[0].value;
+
+  const DAW_AUTO_POINT *point = env->points;
+  if (tick < point[0].tick) {
+    return point[0].value;
   }
+
   /* the last point at or before tick */
-  size_t lo = 0, hi = n;
+  size_t lo = 0;
+  size_t hi = count;
+
   while (hi - lo > 1) {
     const size_t mid = (lo + hi) / 2;
-    if (p[mid].tick <= tick) {
+    if (point[mid].tick <= tick) {
       lo = mid;
-    } else {
+    }
+
+    else {
       hi = mid;
     }
   }
-  if (lo + 1 >= n) {
-    return p[lo].value;
+
+  if (lo + 1 >= count) {
+    return point[lo].value;
   }
-  const double len = (double)(p[lo + 1].tick - p[lo].tick);
-  const double s =
-      daw_env_seg((double)(tick - p[lo].tick) / len, p[lo].curve, p[lo].shape);
-  return p[lo].value + (p[lo + 1].value - p[lo].value) * s;
+
+  const double len = (double)(point[lo + 1].tick - point[lo].tick);
+  const double s = daw_env_seg((double)(tick - point[lo].tick) / len,
+                               point[lo].curve, point[lo].shape);
+  return point[lo].value + (point[lo + 1].value - point[lo].value) * s;
 }
 
 double daw_env_at_frames(const int64_t *frame, const float *value,
-                         const float *curve, const uint8_t *shape, size_t n,
+                         const float *curve, const uint8_t *shape, size_t count,
                          int64_t at) {
-  if (!n) {
+  if (!count) {
     return -1.0;
   }
+
   if (at < frame[0]) {
     return value[0];
   }
-  size_t lo = 0, hi = n;
+
+  size_t lo = 0;
+  size_t hi = count;
+
   while (hi - lo > 1) {
     const size_t mid = (lo + hi) / 2;
     if (frame[mid] <= at) {
       lo = mid;
-    } else {
+    }
+
+    else {
       hi = mid;
     }
   }
-  if (lo + 1 >= n) {
+
+  if (lo + 1 >= count) {
     return value[lo];
   }
+
   const double len = (double)(frame[lo + 1] - frame[lo]);
   const double s =
       daw_env_seg((double)(at - frame[lo]) / len, curve[lo], shape[lo]);
   return value[lo] + (value[lo + 1] - value[lo]) * s;
 }
 
-int daw_env_insert(DAW_ENVELOPE *e, int64_t tick, float value) {
-  if (e->n_points == e->cap_points) {
-    const size_t cap = e->cap_points ? e->cap_points * 2 : 16;
-    DAW_AUTO_POINT *a = realloc(e->points, cap * sizeof(*a));
-    if (!a) {
+int daw_env_insert(DAW_ENVELOPE *env, int64_t tick, float value) {
+  if (env->n_points == env->cap_points) {
+    const size_t cap = env->cap_points ? env->cap_points * 2 : 16;
+    DAW_AUTO_POINT *grown = realloc(env->points, cap * sizeof(*grown));
+
+    if (!grown) {
       return -1;
     }
-    e->points = a;
-    e->cap_points = cap;
+
+    env->points = grown;
+    env->cap_points = cap;
   }
-  size_t at = e->n_points;
-  while (at > 0 && e->points[at - 1].tick > tick) {
+
+  size_t at = env->n_points;
+  while (at > 0 && env->points[at - 1].tick > tick) {
     at--;
   }
-  memmove(&e->points[at + 1], &e->points[at],
-          (e->n_points - at) * sizeof(*e->points));
-  e->points[at] = (DAW_AUTO_POINT){.tick = tick,
-                                   .value = value < 0.0f   ? 0.0f
-                                            : value > 1.0f ? 1.0f
-                                                           : value};
-  e->n_points++;
+
+  memmove(&env->points[at + 1], &env->points[at],
+          (env->n_points - at) * sizeof(*env->points));
+  env->points[at] = (DAW_AUTO_POINT){.tick = tick,
+                                     .value = value < 0.0f   ? 0.0f
+                                              : value > 1.0f ? 1.0f
+                                                             : value};
+  env->n_points++;
+
   return (int)at;
 }
 
-void daw_env_remove(DAW_ENVELOPE *e, size_t at) {
-  if (at >= e->n_points) {
+void daw_env_remove(DAW_ENVELOPE *env, size_t at) {
+  if (at >= env->n_points) {
     return;
   }
-  memmove(&e->points[at], &e->points[at + 1],
-          (e->n_points - at - 1) * sizeof(*e->points));
-  e->n_points--;
+
+  memmove(&env->points[at], &env->points[at + 1],
+          (env->n_points - at - 1) * sizeof(*env->points));
+  env->n_points--;
 }
 
-void daw_env_clear(DAW_ENVELOPE *e, int64_t from, int64_t to) {
-  size_t n = 0;
-  for (size_t i = 0; i < e->n_points; i++) {
-    if (e->points[i].tick < from || e->points[i].tick >= to) {
-      e->points[n++] = e->points[i];
+void daw_env_clear(DAW_ENVELOPE *env, int64_t from, int64_t to) {
+  size_t count = 0;
+  for (size_t i = 0; i < env->n_points; i++) {
+    if (env->points[i].tick < from || env->points[i].tick >= to) {
+      env->points[count++] = env->points[i];
     }
   }
-  e->n_points = n;
+
+  env->n_points = count;
 }
 
-size_t daw_env_thin(DAW_ENVELOPE *e, float tolerance) {
-  return daw_env_thin_range(e, INT64_MIN, INT64_MAX, tolerance);
+size_t daw_env_thin(DAW_ENVELOPE *env, float tolerance) {
+  return daw_env_thin_range(env, INT64_MIN, INT64_MAX, tolerance);
 }
 
-size_t daw_env_thin_range(DAW_ENVELOPE *e, int64_t from, int64_t to,
+size_t daw_env_thin_range(DAW_ENVELOPE *env, int64_t from, int64_t to,
                           float tolerance) {
   size_t gone = 0;
   /* a point between two kept ones, on their straight line: dropped (the
    * next one then measured from the last kept) */
   size_t i = 1;
-  while (e->n_points > 2 && i + 1 < e->n_points) {
-    const DAW_AUTO_POINT *a = &e->points[i - 1], *b = &e->points[i],
-                         *c = &e->points[i + 1];
-    const double len = (double)(c->tick - a->tick);
+
+  while (env->n_points > 2 && i + 1 < env->n_points) {
+    const DAW_AUTO_POINT *a = &env->points[i - 1];
+    const DAW_AUTO_POINT *b = &env->points[i];
+    const DAW_AUTO_POINT *point = &env->points[i + 1];
+    const double len = (double)(point->tick - a->tick);
     const double line = len > 0.0
-                            ? a->value + (c->value - a->value) *
+                            ? a->value + (point->value - a->value) *
                                              ((double)(b->tick - a->tick) / len)
                             : a->value;
+
     if (b->tick >= from && b->tick < to && a->curve == 0.0f &&
         b->curve == 0.0f && a->shape == DAW_AUTO_CURVE &&
         b->shape == DAW_AUTO_CURVE && b->tick != a->tick &&
-        b->tick != c->tick && fabs(line - b->value) <= tolerance) {
-      daw_env_remove(e, i);
+        b->tick != point->tick && fabs(line - b->value) <= tolerance) {
+      daw_env_remove(env, i);
       gone++;
-    } else {
+    }
+
+    else {
       i++;
     }
   }
+
   return gone;
 }
 
-const DAW_PARAM_INFO *daw_env_info(const DAW_PROJECT *p, const DAW_TRACK *t,
-                                   const DAW_ENVELOPE *e, DAW_DEVICE **dev) {
-  (void)t;
-  if (dev) {
-    *dev = NULL;
+const DAW_PARAM_INFO *daw_env_info(const DAW_PROJECT *project,
+                                   const DAW_TRACK *track,
+                                   const DAW_ENVELOPE *env,
+                                   DAW_DEVICE **device) {
+  (void)track;
+  if (device) {
+    *device = NULL;
   }
-  if (e->kind == DAW_AUTO_MIXER) {
-    return daw_mixer_param(e->param);
+
+  if (env->kind == DAW_AUTO_MIXER) {
+    return daw_mixer_param(env->param);
   }
-  DAW_DEVICE *d = daw_project_device((DAW_PROJECT *)p, e->device);
-  if (!d || e->param >= d->type->n_params) {
+
+  DAW_DEVICE *dev = daw_project_device((DAW_PROJECT *)project, env->device);
+  if (!dev || env->param >= dev->type->n_params) {
     return NULL;
   }
-  if (dev) {
-    *dev = d;
+
+  if (device) {
+    *device = dev;
   }
-  return &d->type->params[e->param];
+
+  return &dev->type->params[env->param];
 }

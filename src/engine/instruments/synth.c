@@ -19,32 +19,41 @@ static float bend(float u, float c) {
   if (c == 0.0f || u <= 0.0f || u >= 1.0f) {
     return u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u);
   }
-  const float k = 1.0f + 3.0f * (c < 0.0f ? -c : c);
-  return c > 0.0f ? udsp_exp2f(k * udsp_log2f(u))
-                  : 1.0f - udsp_exp2f(k * udsp_log2f(1.0f - u));
+
+  const float factor = 1.0f + 3.0f * (c < 0.0f ? -c : c);
+  return c > 0.0f ? udsp_exp2f(factor * udsp_log2f(u))
+                  : 1.0f - udsp_exp2f(factor * udsp_log2f(1.0f - u));
 }
 
 float daw_synth_points_at(const float *params, uint32_t points, double t) {
-  int n = (int)params[points];
-  n = n > SYN_LFO_POINTS ? SYN_LFO_POINTS : n;
-  if (n <= 0) {
+  int n_points = (int)params[points];
+  n_points = n_points > SYN_LFO_POINTS ? SYN_LFO_POINTS : n_points;
+
+  if (n_points <= 0) {
     return 0.0f;
   }
+
   const float *p = params + points + 1; /* x, y, curve each */
   /* the last point at or before t; before the first, the last a cycle
    * back -- the segment from it to the next (past the last: the first a
    * cycle on) */
   int i = -1;
-  for (int k = 0; k < n && p[3 * k] <= t; k++) {
+
+  for (int k = 0; k < n_points && p[3 * k] <= t; k++) {
     i = k;
   }
-  const int a = i < 0 ? n - 1 : i, b = i + 1 < n ? i + 1 : 0;
+
+  const int a = i < 0 ? n_points - 1 : i;
+  const int b = i + 1 < n_points ? i + 1 : 0;
   const double x0 = i < 0 ? p[3 * a] - 1.0 : p[3 * a];
-  const double x1 = i + 1 < n ? p[3 * b] : p[0] + 1.0;
-  const float y0 = p[3 * a + 1], y1 = p[3 * b + 1];
+  const double x1 = i + 1 < n_points ? p[3 * b] : p[0] + 1.0;
+  const float y0 = p[3 * a + 1];
+  const float y1 = p[3 * b + 1];
+
   if (x1 <= x0) {
     return y1; /* a jump */
   }
+
   const float u = (float)((t - x0) / (x1 - x0));
   return y0 + (y1 - y0) * bend(u, p[3 * a + 2]);
 }
@@ -58,17 +67,19 @@ float daw_synth_points_at(const float *params, uint32_t points, double t) {
 
 typedef DAW_CR_RAMP RAMP;
 
-static void ramp_next(RAMP *r) { daw_cr_next(r, SYNTH_CR); }
+static void ramp_next(RAMP *ramp) { daw_cr_next(ramp, SYNTH_CR); }
 
-static void ramp_to(RAMP *r, float target, uint32_t pos) {
-  daw_cr_to(r, target, pos, SYNTH_CR);
+static void ramp_to(RAMP *ramp, float target, uint32_t pos) {
+  daw_cr_to(ramp, target, pos, SYNTH_CR);
 }
 
-static void ramp_set(RAMP *r, float value, uint32_t pos) {
-  daw_cr_set(r, value, pos);
+static void ramp_set(RAMP *ramp, float value, uint32_t pos) {
+  daw_cr_set(ramp, value, pos);
 }
 
-static float ramp_at(const RAMP *r, uint32_t j) { return daw_cr_at(r, j); }
+static float ramp_at(const RAMP *ramp, uint32_t j) {
+  return daw_cr_at(ramp, j);
+}
 
 typedef struct {
   int note;     /* sounding (held or releasing); -1 free */
@@ -131,7 +142,7 @@ typedef struct {
   float b2[SYNTH_CR], bm[SYNTH_CR], be[SYNTH_CR];
 } SYNTH;
 
-static float val(const SYNTH *s, uint32_t i) { return s->sm[i].value; }
+static float val(const SYNTH *synth, uint32_t i) { return synth->sm[i].value; }
 
 static float clampf(float x, float lo, float hi) {
   return x < lo ? lo : (x > hi ? hi : x);
@@ -142,22 +153,24 @@ static float db_gain(float db) {
   return (float)udsp_exp2(db * (3.321928094887362 / 20.0));
 }
 
-static void voice_envelopes(SYNTH *s, SYN_VOICE *v) {
-  udsp_adsr_set(&v->amp, s->p[SYN_AMP_A], s->p[SYN_AMP_D], val(s, SYN_AMP_S),
-                s->p[SYN_AMP_R], s->rate);
-  udsp_adsr_set(&v->env2, s->p[SYN_ENV2_A], s->p[SYN_ENV2_D],
-                val(s, SYN_ENV2_S), s->p[SYN_ENV2_R], s->rate);
+static void voice_envelopes(SYNTH *synth, SYN_VOICE *voice) {
+  udsp_adsr_set(&voice->amp, synth->p[SYN_AMP_A], synth->p[SYN_AMP_D],
+                val(synth, SYN_AMP_S), synth->p[SYN_AMP_R], synth->rate);
+  udsp_adsr_set(&voice->env2, synth->p[SYN_ENV2_A], synth->p[SYN_ENV2_D],
+                val(synth, SYN_ENV2_S), synth->p[SYN_ENV2_R], synth->rate);
 }
 
 /* an LFO's increment: its rate, or its division at the tempo */
-static void lfo_rate(SYNTH *s, int k) {
-  const uint32_t base = k ? SYN_LFO2_SHAPE : SYN_LFO1_SHAPE;
-  double hz = s->p[base + 1];
-  if (s->p[base + 2] >= 0.5f) {
-    double bpm = s->tr && s->tr->bpm > 0.0 ? s->tr->bpm : 120.0;
-    hz = bpm / 60.0 / daw_synth_div_beats[(int)s->p[base + 3]];
+static void lfo_rate(SYNTH *synth, int idx) {
+  const uint32_t base = idx ? SYN_LFO2_SHAPE : SYN_LFO1_SHAPE;
+  double hz = synth->p[base + 1];
+
+  if (synth->p[base + 2] >= 0.5f) {
+    double bpm = synth->tr && synth->tr->bpm > 0.0 ? synth->tr->bpm : 120.0;
+    hz = bpm / 60.0 / daw_synth_div_beats[(int)synth->p[base + 3]];
   }
-  s->lfo_inc[k] = s->lfo[k].inc = udsp_osc_inc_hz(hz, s->rate);
+
+  synth->lfo_inc[idx] = synth->lfo[idx].inc = udsp_osc_inc_hz(hz, synth->rate);
 }
 
 #define BIT(d) ((uint64_t)1 << (d))
@@ -176,95 +189,102 @@ static int source_on(int src) {
 }
 
 /* which destinations the rows with a source move; the rows with one */
-static uint64_t mask_of(SYNTH *s) {
-  uint64_t m = 0;
-  s->n_rows = 0;
+static uint64_t mask_of(SYNTH *synth) {
+  uint64_t count = 0;
+  synth->n_rows = 0;
+
   for (int r = 0; r < SYN_MOD_ROWS; r++) {
     const uint32_t b = daw_synth_mod_src(r);
-    const int d = (int)s->p[b + 1];
-    if ((int)s->p[b] != SYN_SRC_OFF && d >= 0 && d < SYN_DSTS) {
-      m |= BIT(d);
+    const int d = (int)synth->p[b + 1];
+
+    if ((int)synth->p[b] != SYN_SRC_OFF && d >= 0 && d < SYN_DSTS) {
+      count |= BIT(d);
     }
-    if (source_on((int)s->p[b])) {
-      s->rows[s->n_rows++] = (uint8_t)r;
+
+    if (source_on((int)synth->p[b])) {
+      synth->rows[synth->n_rows++] = (uint8_t)r;
     }
   }
-  return m;
+
+  return count;
 }
 
-/* knob i's value v moved x of its travel (linear knobs), or x times its
+/* knob i's `value` moved x of its travel (linear knobs), or x times its
  * travel in octaves (geometric ones), kept in its range */
-static float mod_lin(uint32_t i, float v, float x) {
-  return clampf(v + x * (daw_synth_params[i].max - daw_synth_params[i].min),
+static float mod_lin(uint32_t i, float value, float x) {
+  return clampf(value + x * (daw_synth_params[i].max - daw_synth_params[i].min),
                 daw_synth_params[i].min, daw_synth_params[i].max);
 }
 
-static float mod_geo(uint32_t i, float v, float x, double oct) {
-  return clampf((float)(v * udsp_exp2(x * oct)), daw_synth_params[i].min,
+static float mod_geo(uint32_t i, float value, float x, double octave) {
+  return clampf((float)(value * udsp_exp2(x * octave)), daw_synth_params[i].min,
                 daw_synth_params[i].max);
 }
 
-static size_t synth_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t synth_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(SYNTH);
 }
 
-static void synth_init(void *st, const DAW_SETUP *setup, const void *data) {
+static void synth_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  SYNTH *s = st;
-  s->rate = setup->rate;
-  const uint32_t frames = s->rate * SMOOTH_MS / 1000;
+  SYNTH *synth = state;
+  synth->rate = setup->rate;
+  const uint32_t frames = synth->rate * SMOOTH_MS / 1000;
+
   for (uint32_t i = 0; i < SYN_PARAMS; i++) {
-    s->p[i] = daw_synth_params[i].def;
-    udsp_smooth_init(&s->sm[i], daw_synth_params[i].def, frames);
+    synth->p[i] = daw_synth_params[i].def;
+    udsp_smooth_init(&synth->sm[i], daw_synth_params[i].def, frames);
   }
+
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    SYN_VOICE *v = &s->v[i];
-    v->note = -1;
-    udsp_osc_init(&v->o1, UDSP_OSC_SAW, 0x9e3779b9u + (uint32_t)i);
-    udsp_osc_init(&v->o2, UDSP_OSC_SQUARE, 0x7f4a7c15u + (uint32_t)i);
-    udsp_osc_init(&v->mod, UDSP_OSC_SINE, 1);
-    udsp_zdf_reset(&v->filter);
-    voice_envelopes(s, v);
-    daw_memo_clear(&v->inc[0]);
-    daw_memo_clear(&v->inc[1]);
-    v->cutoff_was = v->res_was = NAN;
+    SYN_VOICE *voice = &synth->v[i];
+    voice->note = -1;
+    udsp_osc_init(&voice->o1, UDSP_OSC_SAW, 0x9e3779b9u + (uint32_t)i);
+    udsp_osc_init(&voice->o2, UDSP_OSC_SQUARE, 0x7f4a7c15u + (uint32_t)i);
+    udsp_osc_init(&voice->mod, UDSP_OSC_SINE, 1);
+    udsp_zdf_reset(&voice->filter);
+    voice_envelopes(synth, voice);
+    daw_memo_clear(&voice->inc[0]);
+    daw_memo_clear(&voice->inc[1]);
+    voice->cutoff_was = voice->res_was = NAN;
   }
-  udsp_lfo_init(&s->lfo[0], UDSP_LFO_SINE, 0x1234567u);
-  udsp_lfo_init(&s->lfo[1], UDSP_LFO_TRIANGLE, 0x89abcdeu);
-  lfo_rate(s, 0);
-  lfo_rate(s, 1);
-  s->none.note = -1;
-  s->none.pitch = 60.0;
-  s->mask = mask_of(s);
-  s->pos = SYNTH_CR;
+
+  udsp_lfo_init(&synth->lfo[0], UDSP_LFO_SINE, 0x1234567u);
+  udsp_lfo_init(&synth->lfo[1], UDSP_LFO_TRIANGLE, 0x89abcdeu);
+  lfo_rate(synth, 0);
+  lfo_rate(synth, 1);
+  synth->none.note = -1;
+  synth->none.pitch = 60.0;
+  synth->mask = mask_of(synth);
+  synth->pos = SYNTH_CR;
 }
 
 /* --- control: every SYNTH_CR frames ------------------------------------ */
 
 /* a source's value for a voice; 0 (and *on 0) for none */
-static float source(const SYNTH *s, const SYN_VOICE *v, float env2, int src,
-                    int *on) {
+static float source(const SYNTH *synth, const SYN_VOICE *voice, float env2,
+                    int src, int *on) {
   *on = 1;
   switch (src) {
   case SYN_SRC_LFO1:
-    return s->g.lfo[0];
+    return synth->g.lfo[0];
   case SYN_SRC_LFO2:
-    return s->g.lfo[1];
+    return synth->g.lfo[1];
   case SYN_SRC_ENV2:
     return env2;
   case SYN_SRC_VELOCITY:
-    return v->velocity;
+    return voice->velocity;
   case SYN_SRC_KEY:
-    return clampf((float)(v->pitch - 60.0) / 60.0f, -1.0f, 1.0f);
+    return clampf((float)(voice->pitch - 60.0) / 60.0f, -1.0f, 1.0f);
   case SYN_SRC_WHEEL:
-    return s->g.wheel;
+    return synth->g.wheel;
   case SYN_SRC_PRESSURE:
-    return s->g.pressure;
+    return synth->g.pressure;
   case SYN_SRC_NOTE_PRESSURE:
-    return daw_vex(&v->ex, DAW_EXPR_PRESSURE);
+    return daw_vex(&voice->ex, DAW_EXPR_PRESSURE);
   case SYN_SRC_TIMBRE:
-    return daw_vex(&v->ex, DAW_EXPR_TIMBRE);
+    return daw_vex(&voice->ex, DAW_EXPR_TIMBRE);
   default:
     *on = 0;
     return 0.0f;
@@ -273,284 +293,331 @@ static float source(const SYNTH *s, const SYN_VOICE *v, float env2, int src,
 
 /* the matrix's sum for each target, for a voice: the rows onto other
  * rows' amounts first (by the amounts as set), then the rest in order */
-static void matrix(const SYNTH *s, const SYN_VOICE *v, float env2,
+static void matrix(const SYNTH *synth, const SYN_VOICE *voice, float env2,
                    float dst[SYN_DSTS]) {
   for (int d = 0; d < SYN_DSTS; d++) {
     dst[d] = 0.0f;
   }
+
   dst[SYN_DST_AMP] = 1.0f;
   float amt[SYN_MOD_ROWS];
-  for (int j = 0; j < s->n_rows; j++) {
-    const int r = s->rows[j];
-    amt[r] = val(s, daw_synth_mod_src(r) + 2);
+
+  for (int j = 0; j < synth->n_rows; j++) {
+    const int row = synth->rows[j];
+    amt[row] = val(synth, daw_synth_mod_src(row) + 2);
   }
-  if (s->mask & AMT_BITS) {
-    for (int j = 0; j < s->n_rows; j++) {
-      const uint32_t base = daw_synth_mod_src(s->rows[j]);
-      const int d = (int)s->p[base + 1];
+
+  if (synth->mask & AMT_BITS) {
+    for (int j = 0; j < synth->n_rows; j++) {
+      const uint32_t base = daw_synth_mod_src(synth->rows[j]);
+      const int d = (int)synth->p[base + 1];
       int on;
-      const float x = source(s, v, env2, (int)s->p[base], &on);
+      const float x = source(synth, voice, env2, (int)synth->p[base], &on);
+
       if (on && d >= SYN_DST_AMT1) {
-        dst[d] += val(s, base + 2) * x;
+        dst[d] += val(synth, base + 2) * x;
       }
     }
-    for (int j = 0; j < s->n_rows; j++) {
-      const int k = s->rows[j];
-      if (s->mask & BIT(SYN_DST_AMT1 + k)) {
-        amt[k] = clampf(amt[k] + 2.0f * dst[SYN_DST_AMT1 + k], -1.0f, 1.0f);
+
+    for (int j = 0; j < synth->n_rows; j++) {
+      const int row = synth->rows[j];
+      if (synth->mask & BIT(SYN_DST_AMT1 + row)) {
+        amt[row] =
+            clampf(amt[row] + 2.0f * dst[SYN_DST_AMT1 + row], -1.0f, 1.0f);
       }
     }
   }
-  for (int j = 0; j < s->n_rows; j++) {
-    const int r = s->rows[j];
-    const uint32_t base = daw_synth_mod_src(r);
+
+  for (int j = 0; j < synth->n_rows; j++) {
+    const int row = synth->rows[j];
+    const uint32_t base = daw_synth_mod_src(row);
     int on;
-    const float x = source(s, v, env2, (int)s->p[base], &on);
-    const int d = (int)s->p[base + 1];
+    const float x = source(synth, voice, env2, (int)synth->p[base], &on);
+    const int d = (int)synth->p[base + 1];
+
     if (!on || d >= SYN_DST_AMT1) {
       continue;
     }
+
     if (d == SYN_DST_AMP) {
-      dst[d] *= clampf(1.0f + amt[r] * x, 0.0f, 2.0f);
-    } else {
-      dst[d] += amt[r] * x;
+      dst[d] *= clampf(1.0f + amt[row] * x, 0.0f, 2.0f);
+    }
+
+    else {
+      dst[d] += amt[row] * x;
     }
   }
 }
 
 /* a voice's envelopes as the matrix moves their knobs */
-static void voice_envelopes_mod(SYNTH *s, SYN_VOICE *v, const float *dst) {
-  const uint64_t m = s->mask;
-  if (m & AMP_ENV_BITS) {
+static void voice_envelopes_mod(SYNTH *synth, SYN_VOICE *voice,
+                                const float *dst) {
+  const uint64_t mask = synth->mask;
+  if (mask & AMP_ENV_BITS) {
     udsp_adsr_set(
-        &v->amp,
-        m & BIT(SYN_DST_AMP_A) ? mod_geo(SYN_AMP_A, s->p[SYN_AMP_A],
-                                         dst[SYN_DST_AMP_A], OCT_ATTACK)
-                               : s->p[SYN_AMP_A],
-        m & BIT(SYN_DST_AMP_D)
-            ? mod_geo(SYN_AMP_D, s->p[SYN_AMP_D], dst[SYN_DST_AMP_D], OCT_TIME)
-            : s->p[SYN_AMP_D],
-        m & BIT(SYN_DST_AMP_S)
-            ? mod_lin(SYN_AMP_S, val(s, SYN_AMP_S), dst[SYN_DST_AMP_S])
-            : val(s, SYN_AMP_S),
-        m & BIT(SYN_DST_AMP_R)
-            ? mod_geo(SYN_AMP_R, s->p[SYN_AMP_R], dst[SYN_DST_AMP_R], OCT_TIME)
-            : s->p[SYN_AMP_R],
-        s->rate);
+        &voice->amp,
+        mask & BIT(SYN_DST_AMP_A) ? mod_geo(SYN_AMP_A, synth->p[SYN_AMP_A],
+                                            dst[SYN_DST_AMP_A], OCT_ATTACK)
+                                  : synth->p[SYN_AMP_A],
+        mask & BIT(SYN_DST_AMP_D) ? mod_geo(SYN_AMP_D, synth->p[SYN_AMP_D],
+                                            dst[SYN_DST_AMP_D], OCT_TIME)
+                                  : synth->p[SYN_AMP_D],
+        mask & BIT(SYN_DST_AMP_S)
+            ? mod_lin(SYN_AMP_S, val(synth, SYN_AMP_S), dst[SYN_DST_AMP_S])
+            : val(synth, SYN_AMP_S),
+        mask & BIT(SYN_DST_AMP_R) ? mod_geo(SYN_AMP_R, synth->p[SYN_AMP_R],
+                                            dst[SYN_DST_AMP_R], OCT_TIME)
+                                  : synth->p[SYN_AMP_R],
+        synth->rate);
   }
-  if (m & ENV2_BITS) {
+
+  if (mask & ENV2_BITS) {
     udsp_adsr_set(
-        &v->env2,
-        m & BIT(SYN_DST_ENV2_A) ? mod_geo(SYN_ENV2_A, s->p[SYN_ENV2_A],
-                                          dst[SYN_DST_ENV2_A], OCT_ATTACK)
-                                : s->p[SYN_ENV2_A],
-        m & BIT(SYN_DST_ENV2_D) ? mod_geo(SYN_ENV2_D, s->p[SYN_ENV2_D],
-                                          dst[SYN_DST_ENV2_D], OCT_TIME)
-                                : s->p[SYN_ENV2_D],
-        m & BIT(SYN_DST_ENV2_S)
-            ? mod_lin(SYN_ENV2_S, val(s, SYN_ENV2_S), dst[SYN_DST_ENV2_S])
-            : val(s, SYN_ENV2_S),
-        m & BIT(SYN_DST_ENV2_R) ? mod_geo(SYN_ENV2_R, s->p[SYN_ENV2_R],
-                                          dst[SYN_DST_ENV2_R], OCT_TIME)
-                                : s->p[SYN_ENV2_R],
-        s->rate);
+        &voice->env2,
+        mask & BIT(SYN_DST_ENV2_A) ? mod_geo(SYN_ENV2_A, synth->p[SYN_ENV2_A],
+                                             dst[SYN_DST_ENV2_A], OCT_ATTACK)
+                                   : synth->p[SYN_ENV2_A],
+        mask & BIT(SYN_DST_ENV2_D) ? mod_geo(SYN_ENV2_D, synth->p[SYN_ENV2_D],
+                                             dst[SYN_DST_ENV2_D], OCT_TIME)
+                                   : synth->p[SYN_ENV2_D],
+        mask & BIT(SYN_DST_ENV2_S)
+            ? mod_lin(SYN_ENV2_S, val(synth, SYN_ENV2_S), dst[SYN_DST_ENV2_S])
+            : val(synth, SYN_ENV2_S),
+        mask & BIT(SYN_DST_ENV2_R) ? mod_geo(SYN_ENV2_R, synth->p[SYN_ENV2_R],
+                                             dst[SYN_DST_ENV2_R], OCT_TIME)
+                                   : synth->p[SYN_ENV2_R],
+        synth->rate);
   }
 }
 
-static int ramp_live(const RAMP *r) {
-  return r->base != 0.0f || r->step != 0.0f;
+static int ramp_live(const RAMP *ramp) {
+  return ramp->base != 0.0f || ramp->step != 0.0f;
 }
 
 /* a voice's pitch, filter and gains for the rest of the period, from
  * frame pos of it: at the period's start, or as a note starts */
-static void voice_control(SYNTH *s, SYN_VOICE *v, uint32_t pos) {
-  double pitch = v->pitch;
-  if (v->glide_left) {
-    pitch +=
-        (v->glide_from - v->pitch) * ((double)v->glide_left / v->glide_len);
-    const uint32_t k = SYNTH_CR - pos;
-    v->glide_left = v->glide_left > k ? v->glide_left - k : 0;
-  }
-  v->cur = pitch;
-  const float env2 = v->env2.value;
-  float dst[SYN_DSTS];
-  matrix(s, v, env2, dst);
+static void voice_control(SYNTH *synth, SYN_VOICE *voice, uint32_t pos) {
+  double pitch = voice->pitch;
+  if (voice->glide_left) {
+    pitch += (voice->glide_from - voice->pitch) *
+             ((double)voice->glide_left / voice->glide_len);
+    const uint32_t part = SYNTH_CR - pos;
 
-  const uint64_t m = s->mask;
-  const double bend = (double)val(s, SYN_BEND) * s->p[SYN_BEND_RANGE];
-  const double p1 = pitch + bend + daw_vex(&v->ex, DAW_EXPR_PITCH) +
+    voice->glide_left = voice->glide_left > part ? voice->glide_left - part : 0;
+  }
+
+  voice->cur = pitch;
+  const float env2 = voice->env2.value;
+  float dst[SYN_DSTS];
+  matrix(synth, voice, env2, dst);
+
+  const uint64_t mask = synth->mask;
+  const double bend = (double)val(synth, SYN_BEND) * synth->p[SYN_BEND_RANGE];
+  const double p1 = pitch + bend + daw_vex(&voice->ex, DAW_EXPR_PITCH) +
                     24.0 * dst[SYN_DST_PITCH];
-  const float fine =
-      m & BIT(SYN_DST_FINE2)
-          ? mod_lin(SYN_OSC2_FINE, val(s, SYN_OSC2_FINE), dst[SYN_DST_FINE2])
-          : val(s, SYN_OSC2_FINE);
-  const double p2 =
-      p1 + s->p[SYN_OSC2_COARSE] + fine / 100.0 + 24.0 * dst[SYN_DST_PITCH2];
-  if (!daw_memo_hit(&v->inc[0], p1)) {
-    v->o1.inc = udsp_note_inc(p1, s->rate);
+  const float fine = mask & BIT(SYN_DST_FINE2)
+                         ? mod_lin(SYN_OSC2_FINE, val(synth, SYN_OSC2_FINE),
+                                   dst[SYN_DST_FINE2])
+                         : val(synth, SYN_OSC2_FINE);
+  const double p2 = p1 + synth->p[SYN_OSC2_COARSE] + fine / 100.0 +
+                    24.0 * dst[SYN_DST_PITCH2];
+
+  if (!daw_memo_hit(&voice->inc[0], p1)) {
+    voice->o1.inc = udsp_note_inc(p1, synth->rate);
   }
-  if (!daw_memo_hit(&v->inc[1], p2)) {
-    v->o2.inc = udsp_note_inc(p2, s->rate);
+
+  if (!daw_memo_hit(&voice->inc[1], p2)) {
+    voice->o2.inc = udsp_note_inc(p2, synth->rate);
   }
+
   const double minc =
-      (double)v->o1.inc * daw_synth_ratio[(int)s->p[SYN_FM_RATIO]];
-  v->mod.inc = minc < 2147483647.0 ? (uint32_t)minc : 2147483647u;
-  ramp_to(&v->fm,
-          clampf(val(s, SYN_FM_AMOUNT) + dst[SYN_DST_FM], 0.0f, 1.0f) *
+      (double)voice->o1.inc * daw_synth_ratio[(int)synth->p[SYN_FM_RATIO]];
+  voice->mod.inc = minc < 2147483647.0 ? (uint32_t)minc : 2147483647u;
+  ramp_to(&voice->fm,
+          clampf(val(synth, SYN_FM_AMOUNT) + dst[SYN_DST_FM], 0.0f, 1.0f) *
               FM_TURNS,
           pos);
 
   /* the filter: its envelope, key tracking and the matrix in semitones */
-  const float fenv = m & BIT(SYN_DST_FILTER_ENV)
-                         ? mod_lin(SYN_FILTER_ENV, val(s, SYN_FILTER_ENV),
+  const float fenv = mask & BIT(SYN_DST_FILTER_ENV)
+                         ? mod_lin(SYN_FILTER_ENV, val(synth, SYN_FILTER_ENV),
                                    dst[SYN_DST_FILTER_ENV])
-                         : val(s, SYN_FILTER_ENV);
-  const float fkey = m & BIT(SYN_DST_FILTER_KEY)
-                         ? mod_lin(SYN_FILTER_KEY, val(s, SYN_FILTER_KEY),
+                         : val(synth, SYN_FILTER_ENV);
+  const float fkey = mask & BIT(SYN_DST_FILTER_KEY)
+                         ? mod_lin(SYN_FILTER_KEY, val(synth, SYN_FILTER_KEY),
                                    dst[SYN_DST_FILTER_KEY])
-                         : val(s, SYN_FILTER_KEY);
+                         : val(synth, SYN_FILTER_KEY);
   const double semis =
       60.0 * fenv * env2 + fkey * (pitch - 60.0) + 60.0 * dst[SYN_DST_CUTOFF];
-  const float cutoff = (float)(val(s, SYN_CUTOFF) * udsp_exp2(semis / 12.0));
-  const float res = val(s, SYN_RES) + dst[SYN_DST_RES];
-  const int mode = (int)s->p[SYN_FILTER_MODE];
-  if (cutoff != v->cutoff_was || res != v->res_was || mode != v->mode_was) {
-    udsp_zdf_set(&v->filter, cutoff, res, (UDSP_ZDF_MODE)mode, s->rate);
-    v->cutoff_was = cutoff;
-    v->res_was = res;
-    v->mode_was = mode;
+  const float cutoff =
+      (float)(val(synth, SYN_CUTOFF) * udsp_exp2(semis / 12.0));
+  const float res = val(synth, SYN_RES) + dst[SYN_DST_RES];
+  const int mode = (int)synth->p[SYN_FILTER_MODE];
+
+  if (cutoff != voice->cutoff_was || res != voice->res_was ||
+      mode != voice->mode_was) {
+    udsp_zdf_set(&voice->filter, cutoff, res, (UDSP_ZDF_MODE)mode, synth->rate);
+    voice->cutoff_was = cutoff;
+    voice->res_was = res;
+    voice->mode_was = mode;
   }
 
   /* velocity and the matrix's amp (and volume: the dB it moves) */
-  const float vs =
-      m & BIT(SYN_DST_VELOCITY)
-          ? mod_lin(SYN_VELOCITY, val(s, SYN_VELOCITY), dst[SYN_DST_VELOCITY])
-          : val(s, SYN_VELOCITY);
+  const float vs = mask & BIT(SYN_DST_VELOCITY)
+                       ? mod_lin(SYN_VELOCITY, val(synth, SYN_VELOCITY),
+                                 dst[SYN_DST_VELOCITY])
+                       : val(synth, SYN_VELOCITY);
   float amp = dst[SYN_DST_AMP];
-  if (m & BIT(SYN_DST_VOLUME)) {
-    const float vol = val(s, SYN_VOLUME);
+
+  if (mask & BIT(SYN_DST_VOLUME)) {
+    const float vol = val(synth, SYN_VOLUME);
     amp *= db_gain(mod_lin(SYN_VOLUME, vol, dst[SYN_DST_VOLUME]) - vol);
   }
-  ramp_to(&v->gain, (1.0f - vs + vs * v->velocity) * amp, pos);
+
+  ramp_to(&voice->gain, (1.0f - vs + vs * voice->velocity) * amp, pos);
 
   /* the levels' offsets, back to none once no row moves them */
   for (int k = 0; k < 2; k++) {
     const uint32_t lp = k ? SYN_OSC2_LEVEL : SYN_OSC1_LEVEL;
     const int d = k ? SYN_DST_LEVEL2 : SYN_DST_LEVEL1;
-    if (m & BIT(d)) {
-      ramp_to(&v->lv[k], mod_lin(lp, val(s, lp), dst[d]) - val(s, lp), pos);
-    } else if (ramp_live(&v->lv[k])) {
-      ramp_to(&v->lv[k], 0.0f, pos);
+
+    if (mask & BIT(d)) {
+      ramp_to(&voice->lv[k],
+              mod_lin(lp, val(synth, lp), dst[d]) - val(synth, lp), pos);
+    }
+
+    else if (ramp_live(&voice->lv[k])) {
+      ramp_to(&voice->lv[k], 0.0f, pos);
     }
   }
-  voice_envelopes_mod(s, v, dst);
+
+  voice_envelopes_mod(synth, voice, dst);
 }
 
 /* the LFOs' rates for the next period: as set, or moved by the matrix
  * (the newest voice's sources, none's without a note) */
-static void lfo_mod(SYNTH *s) {
-  if (!(s->mask & RATE_BITS)) {
-    s->lfo[0].inc = s->lfo_inc[0];
-    s->lfo[1].inc = s->lfo_inc[1];
+static void lfo_mod(SYNTH *synth) {
+  if (!(synth->mask & RATE_BITS)) {
+    synth->lfo[0].inc = synth->lfo_inc[0];
+    synth->lfo[1].inc = synth->lfo_inc[1];
     return;
   }
-  const SYN_VOICE *nv = &s->none;
+
+  const SYN_VOICE *none = &synth->none;
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    const SYN_VOICE *v = &s->v[i];
-    if (v->note >= 0 && (nv == &s->none || v->age > nv->age)) {
-      nv = v;
+    const SYN_VOICE *voice = &synth->v[i];
+    if (voice->note >= 0 && (none == &synth->none || voice->age > none->age)) {
+      none = voice;
     }
   }
+
   float dst[SYN_DSTS];
-  matrix(s, nv, nv->env2.value, dst);
-  const double lo = udsp_osc_inc_hz(daw_synth_params[SYN_LFO1_RATE].min,
-                                    s->rate),
-               hi = udsp_osc_inc_hz(daw_synth_params[SYN_LFO1_RATE].max,
-                                    s->rate);
+  matrix(synth, none, none->env2.value, dst);
+  const double lo =
+      udsp_osc_inc_hz(daw_synth_params[SYN_LFO1_RATE].min, synth->rate);
+  const double hi =
+      udsp_osc_inc_hz(daw_synth_params[SYN_LFO1_RATE].max, synth->rate);
+
   for (int k = 0; k < 2; k++) {
     const int d = k ? SYN_DST_LFO2_RATE : SYN_DST_LFO1_RATE;
-    double inc = s->lfo_inc[k];
-    if (s->mask & BIT(d)) {
+    double inc = synth->lfo_inc[k];
+
+    if (synth->mask & BIT(d)) {
       inc *= udsp_exp2(dst[d] * OCT_RATE);
       inc = inc < lo ? lo : (inc > hi ? hi : inc);
     }
-    s->lfo[k].inc = (uint32_t)inc;
+
+    synth->lfo[k].inc = (uint32_t)inc;
   }
 }
 
 /* a period's start: the values the last one ended on, then the new ones */
-static void control(SYNTH *s) {
-  if (s->started) {
-    udsp_lfo_advance(&s->lfo[0], SYNTH_CR);
-    udsp_lfo_advance(&s->lfo[1], SYNTH_CR);
-    for (uint32_t w = 0; w < N(s->gliding); w++) {
-      for (uint64_t bits = s->gliding[w]; bits; bits &= bits - 1) {
+static void control(SYNTH *synth) {
+  if (synth->started) {
+    udsp_lfo_advance(&synth->lfo[0], SYNTH_CR);
+    udsp_lfo_advance(&synth->lfo[1], SYNTH_CR);
+
+    for (uint32_t w = 0; w < N(synth->gliding); w++) {
+      for (uint64_t bits = synth->gliding[w]; bits; bits &= bits - 1) {
         const uint32_t p = 64 * w + (uint32_t)__builtin_ctzll(bits);
-        udsp_smooth_skip(&s->sm[p], SYNTH_CR);
-        if (udsp_smooth_settled(&s->sm[p])) {
-          s->gliding[w] &= ~((uint64_t)1 << (p % 64));
+        udsp_smooth_skip(&synth->sm[p], SYNTH_CR);
+
+        if (udsp_smooth_settled(&synth->sm[p])) {
+          synth->gliding[w] &= ~((uint64_t)1 << (p % 64));
         }
+
         if (p == SYN_AMP_S || p == SYN_ENV2_S) {
           for (int i = 0; i < SYNTH_VOICES; i++) {
-            UDSP_ADSR *e = p == SYN_AMP_S ? &s->v[i].amp : &s->v[i].env2;
-            e->sustain = s->sm[p].value;
+            UDSP_ADSR *adsr =
+                p == SYN_AMP_S ? &synth->v[i].amp : &synth->v[i].env2;
+            adsr->sustain = synth->sm[p].value;
           }
         }
       }
     }
-    ramp_next(&s->level[0]);
-    ramp_next(&s->level[1]);
-    ramp_next(&s->volume);
-  } else {
+
+    ramp_next(&synth->level[0]);
+    ramp_next(&synth->level[1]);
+    ramp_next(&synth->volume);
+  }
+
+  else {
     /* the first: levels where they're set, not ramped from 0 */
-    ramp_set(&s->level[0], val(s, SYN_OSC1_LEVEL), 0);
-    ramp_set(&s->level[1], val(s, SYN_OSC2_LEVEL), 0);
-    ramp_set(&s->volume, db_gain(val(s, SYN_VOLUME)), 0);
-    s->started = 1;
+    ramp_set(&synth->level[0], val(synth, SYN_OSC1_LEVEL), 0);
+    ramp_set(&synth->level[1], val(synth, SYN_OSC2_LEVEL), 0);
+    ramp_set(&synth->volume, db_gain(val(synth, SYN_VOLUME)), 0);
+    synth->started = 1;
   }
-  s->pos = 0;
-  s->g = (GLOBAL_MOD){{udsp_lfo_value(&s->lfo[0]), udsp_lfo_value(&s->lfo[1])},
-                      val(s, SYN_WHEEL),
-                      val(s, SYN_PRESSURE)};
+
+  synth->pos = 0;
+  synth->g = (GLOBAL_MOD){
+      {udsp_lfo_value(&synth->lfo[0]), udsp_lfo_value(&synth->lfo[1])},
+      val(synth, SYN_WHEEL),
+      val(synth, SYN_PRESSURE)};
+
   for (int k = 0; k < 2; k++) {
-    if ((int)s->p[k ? SYN_LFO2_SHAPE : SYN_LFO1_SHAPE] == SYN_LFO_CUSTOM) {
-      s->g.lfo[k] =
-          daw_synth_points_at(s->p, k ? SYN_LFO2_POINTS : SYN_LFO1_POINTS,
-                              s->lfo[k].phase * (1.0 / 4294967296.0));
+    if ((int)synth->p[k ? SYN_LFO2_SHAPE : SYN_LFO1_SHAPE] == SYN_LFO_CUSTOM) {
+      synth->g.lfo[k] =
+          daw_synth_points_at(synth->p, k ? SYN_LFO2_POINTS : SYN_LFO1_POINTS,
+                              synth->lfo[k].phase * (1.0 / 4294967296.0));
     }
   }
-  ramp_to(&s->level[0], val(s, SYN_OSC1_LEVEL), 0);
-  ramp_to(&s->level[1], val(s, SYN_OSC2_LEVEL), 0);
-  ramp_to(&s->volume, db_gain(val(s, SYN_VOLUME)), 0);
+
+  ramp_to(&synth->level[0], val(synth, SYN_OSC1_LEVEL), 0);
+  ramp_to(&synth->level[1], val(synth, SYN_OSC2_LEVEL), 0);
+  ramp_to(&synth->volume, db_gain(val(synth, SYN_VOLUME)), 0);
+
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    SYN_VOICE *v = &s->v[i];
-    if (v->note >= 0) {
-      ramp_next(&v->fm);
-      ramp_next(&v->gain);
-      ramp_next(&v->lv[0]);
-      ramp_next(&v->lv[1]);
-      daw_vex_step(&v->ex); /* a period a step */
-      voice_control(s, v, 0);
+    SYN_VOICE *voice = &synth->v[i];
+    if (voice->note >= 0) {
+      ramp_next(&voice->fm);
+      ramp_next(&voice->gain);
+      ramp_next(&voice->lv[0]);
+      ramp_next(&voice->lv[1]);
+      daw_vex_step(&voice->ex); /* a period a step */
+      voice_control(synth, voice, 0);
     }
   }
-  lfo_mod(s);
+
+  lfo_mod(synth);
 }
 
 /* --- voices ------------------------------------------------------------ */
 
-static void voice_off(SYN_VOICE *v) {
-  v->held = 0;
-  udsp_adsr_gate(&v->amp, 0);
-  udsp_adsr_gate(&v->env2, 0);
+static void voice_off(SYN_VOICE *voice) {
+  voice->held = 0;
+  udsp_adsr_gate(&voice->amp, 0);
+  udsp_adsr_gate(&voice->env2, 0);
 }
 
-static void all_off(SYNTH *s) {
+static void all_off(SYNTH *synth) {
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    if (s->v[i].held) {
-      voice_off(&s->v[i]);
+    if (synth->v[i].held) {
+      voice_off(&synth->v[i]);
     }
   }
-  s->n_stack = 0;
+
+  synth->n_stack = 0;
 }
 
 /* the voice to the note: from silence its oscillators and filter start
@@ -558,178 +625,219 @@ static void all_off(SYNTH *s) {
  * goes on from where it is, so a steal or a retrigger doesn't click.
  * gate: the envelopes start again (not for a legato step); glide: from
  * the note before */
-static void voice_go(SYNTH *s, SYN_VOICE *v, int note, float velocity, int gate,
-                     int glide) {
-  if (s->pos == SYNTH_CR) {
-    control(s);
+static void voice_go(SYNTH *synth, SYN_VOICE *voice, int note, float velocity,
+                     int gate, int glide) {
+  if (synth->pos == SYNTH_CR) {
+    control(synth);
   }
-  const int fresh = v->note < 0;
+
+  const int fresh = voice->note < 0;
   if (fresh) {
-    v->o1.phase = v->o2.phase = v->mod.phase = 0;
-    udsp_zdf_reset(&v->filter);
-    v->amp.value = v->env2.value = 0.0f;
-    ramp_set(&v->fm, 0.0f, s->pos);
-    ramp_set(&v->gain, 0.0f, s->pos);
-    ramp_set(&v->lv[0], 0.0f, s->pos);
-    ramp_set(&v->lv[1], 0.0f, s->pos);
+    voice->o1.phase = voice->o2.phase = voice->mod.phase = 0;
+    udsp_zdf_reset(&voice->filter);
+    voice->amp.value = voice->env2.value = 0.0f;
+    ramp_set(&voice->fm, 0.0f, synth->pos);
+    ramp_set(&voice->gain, 0.0f, synth->pos);
+    ramp_set(&voice->lv[0], 0.0f, synth->pos);
+    ramp_set(&voice->lv[1], 0.0f, synth->pos);
   }
-  float glide_ms = s->p[SYN_GLIDE];
-  if (s->mask & BIT(SYN_DST_GLIDE)) {
+
+  float glide_ms = synth->p[SYN_GLIDE];
+  if (synth->mask & BIT(SYN_DST_GLIDE)) {
     /* the note's own sources: its velocity and key, its envelope from 0 */
-    SYN_VOICE probe = *v;
+    SYN_VOICE probe = *voice;
     probe.pitch = note;
-    probe.velocity = gate ? velocity : v->velocity;
+    probe.velocity = gate ? velocity : voice->velocity;
     float dst[SYN_DSTS];
-    matrix(s, &probe, gate ? 0.0f : v->env2.value, dst);
+
+    matrix(synth, &probe, gate ? 0.0f : voice->env2.value, dst);
     glide_ms = mod_lin(SYN_GLIDE, glide_ms, dst[SYN_DST_GLIDE]);
   }
-  const uint32_t frames = (uint32_t)(glide_ms * (float)s->rate / 1000.0f);
-  if (glide && frames && s->have_last) {
-    v->glide_from = fresh ? s->last_pitch : v->cur;
-    v->glide_left = v->glide_len = frames;
-  } else {
-    v->glide_left = 0;
+
+  const uint32_t frames = (uint32_t)(glide_ms * (float)synth->rate / 1000.0f);
+  if (glide && frames && synth->have_last) {
+    voice->glide_from = fresh ? synth->last_pitch : voice->cur;
+    voice->glide_left = voice->glide_len = frames;
   }
-  v->note = note;
-  v->pitch = note;
-  v->held = 1;
-  v->age = ++s->clock;
+
+  else {
+    voice->glide_left = 0;
+  }
+
+  voice->note = note;
+  voice->pitch = note;
+  voice->held = 1;
+  voice->age = ++synth->clock;
+
   if (gate) {
-    v->velocity = velocity;
-    udsp_adsr_gate(&v->amp, 1);
-    udsp_adsr_gate(&v->env2, 1);
+    voice->velocity = velocity;
+    udsp_adsr_gate(&voice->amp, 1);
+    udsp_adsr_gate(&voice->env2, 1);
   }
-  s->last_pitch = note;
-  s->have_last = 1;
-  voice_control(s, v, s->pos);
+
+  synth->last_pitch = note;
+  synth->have_last = 1;
+  voice_control(synth, voice, synth->pos);
 }
 
 /* a voice for a new note: the one already on that key, a free one, the
  * quietest released one, else the oldest held */
-static SYN_VOICE *voice_for(SYNTH *s, int note) {
-  const int n = (int)s->p[SYN_VOICES];
-  SYN_VOICE *free_v = NULL, *released = NULL, *oldest = NULL;
+static SYN_VOICE *voice_for(SYNTH *synth, int note) {
+  const int count = (int)synth->p[SYN_VOICES];
+  SYN_VOICE *free_v = NULL;
+  SYN_VOICE *released = NULL;
+  SYN_VOICE *oldest = NULL;
+
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    SYN_VOICE *v = &s->v[i];
-    if (v->note == note) {
-      return v;
+    SYN_VOICE *voice = &synth->v[i];
+    if (voice->note == note) {
+      return voice;
     }
-    if (i >= n) {
+
+    if (i >= count) {
       continue; /* past the count: left to finish */
     }
-    if (v->note < 0) {
-      free_v = free_v ? free_v : v;
-    } else if (!v->held) {
-      released = !released || v->amp.value < released->amp.value ? v : released;
-    } else if (!oldest || v->age < oldest->age) {
-      oldest = v;
+
+    if (voice->note < 0) {
+      free_v = free_v ? free_v : voice;
+    }
+
+    else if (!voice->held) {
+      released = !released || voice->amp.value < released->amp.value ? voice
+                                                                     : released;
+    }
+
+    else if (!oldest || voice->age < oldest->age) {
+      oldest = voice;
     }
   }
+
   return free_v ? free_v : (released ? released : oldest);
 }
 
-static void stack_remove(SYNTH *s, int note) {
-  for (int i = 0; i < s->n_stack; i++) {
-    if (s->stack[i] == note) {
-      memmove(&s->stack[i], &s->stack[i + 1], (size_t)(s->n_stack - i - 1));
-      s->n_stack--;
+static void stack_remove(SYNTH *synth, int note) {
+  for (int i = 0; i < synth->n_stack; i++) {
+    if (synth->stack[i] == note) {
+      memmove(&synth->stack[i], &synth->stack[i + 1],
+              (size_t)(synth->n_stack - i - 1));
+      synth->n_stack--;
       return;
     }
   }
 }
 
-/* v's note now id's: its expressions at rest */
-static void ex_start(const SYNTH *s, SYN_VOICE *v, uint32_t id) {
-  daw_vex_start(&v->ex, id, daw_vex_steps(s->rate, SYNTH_CR));
+/* `voice`'s note now id's: its expressions at rest */
+static void ex_start(const SYNTH *synth, SYN_VOICE *voice, uint32_t id) {
+  daw_vex_start(&voice->ex, id, daw_vex_steps(synth->rate, SYNTH_CR));
 }
 
 /* a note's expression (m7) to the voices playing it */
-static void synth_ctl(void *st, const DAW_CTL_EVENT *ev) {
-  SYNTH *s = st;
+static void synth_ctl(void *state, const DAW_CTL_EVENT *event) {
+  SYNTH *synth = state;
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    SYN_VOICE *v = &s->v[i];
-    if (v->note >= 0 && daw_vex_take(&v->ex, ev) == 2) {
-      voice_control(s, v, s->pos); /* there from now */
+    SYN_VOICE *voice = &synth->v[i];
+    if (voice->note >= 0 && daw_vex_take(&voice->ex, event) == 2) {
+      voice_control(synth, voice, synth->pos); /* there from now */
     }
   }
 }
 
-static void synth_note(void *st, const DAW_NOTE_EVENT *ev) {
-  SYNTH *s = st;
-  if (ev->on == DAW_NOTE_CHOKE) {
-    all_off(s); /* released: the synth's own release */
+static void synth_note(void *state, const DAW_NOTE_EVENT *event) {
+  SYNTH *synth = state;
+  if (event->on == DAW_NOTE_CHOKE) {
+    all_off(synth); /* released: the synth's own release */
     return;
   }
-  const int mode = (int)s->p[SYN_MODE];
+
+  const int mode = (int)synth->p[SYN_MODE];
   if (mode == SYN_MODE_POLY) {
-    if (ev->on) {
-      SYN_VOICE *v = voice_for(s, ev->pitch);
-      ex_start(s, v, ev->id);
-      voice_go(s, v, ev->pitch, ev->velocity, 1, 1);
-    } else {
+    if (event->on) {
+      SYN_VOICE *voice = voice_for(synth, event->pitch);
+      ex_start(synth, voice, event->id);
+      voice_go(synth, voice, event->pitch, event->velocity, 1, 1);
+    }
+
+    else {
       for (int i = 0; i < SYNTH_VOICES; i++) {
-        if (s->v[i].note == ev->pitch && s->v[i].held) {
-          voice_off(&s->v[i]);
+        if (synth->v[i].note == event->pitch && synth->v[i].held) {
+          voice_off(&synth->v[i]);
         }
       }
     }
-  } else {
+  }
+
+  else {
     /* one voice, the latest key down; legato doesn't start the
      * envelopes again (nor glide) unless the keys don't overlap */
-    SYN_VOICE *v = &s->v[0];
-    if (ev->on) {
-      const int overlap = s->n_stack > 0;
-      stack_remove(s, ev->pitch);
-      s->stack[s->n_stack++] = ev->pitch;
+    SYN_VOICE *voice = &synth->v[0];
+    if (event->on) {
+      const int overlap = synth->n_stack > 0;
+      stack_remove(synth, event->pitch);
+      synth->stack[synth->n_stack++] = event->pitch;
       const int legato = mode == SYN_MODE_LEGATO && overlap;
-      ex_start(s, v, ev->id);
-      voice_go(s, v, ev->pitch, ev->velocity, !legato,
+
+      ex_start(synth, voice, event->id);
+      voice_go(synth, voice, event->pitch, event->velocity, !legato,
                mode == SYN_MODE_MONO || legato);
-    } else {
-      const int top = s->n_stack ? s->stack[s->n_stack - 1] : -1;
-      stack_remove(s, ev->pitch);
-      if (ev->pitch != top || !v->held) {
+    }
+
+    else {
+      const int top = synth->n_stack ? synth->stack[synth->n_stack - 1] : -1;
+      stack_remove(synth, event->pitch);
+
+      if (event->pitch != top || !voice->held) {
         return;
       }
-      if (s->n_stack) {
+
+      if (synth->n_stack) {
         /* back to the key still down */
-        voice_go(s, v, s->stack[s->n_stack - 1], v->velocity,
-                 mode == SYN_MODE_MONO, 1);
-      } else {
-        voice_off(v);
+        voice_go(synth, voice, synth->stack[synth->n_stack - 1],
+                 voice->velocity, mode == SYN_MODE_MONO, 1);
+      }
+
+      else {
+        voice_off(voice);
       }
     }
   }
-  for (int k = 0; k < 2 && ev->on; k++) {
-    if (s->p[k ? SYN_LFO2_RETRIG : SYN_LFO1_RETRIG] >= 0.5f) {
-      udsp_lfo_reset(&s->lfo[k], 0);
+
+  for (int k = 0; k < 2 && event->on; k++) {
+    if (synth->p[k ? SYN_LFO2_RETRIG : SYN_LFO1_RETRIG] >= 0.5f) {
+      udsp_lfo_reset(&synth->lfo[k], 0);
     }
   }
 }
 
 /* --- parameters -------------------------------------------------------- */
 
-static void synth_set(void *st, uint32_t i, float x) {
-  SYNTH *s = st;
-  const int was = (int)s->p[SYN_MODE];
-  s->p[i] = x;
-  if (daw_synth_smoothed(i) && s->live) {
-    udsp_smooth_to(&s->sm[i], x);
-    if (!udsp_smooth_settled(&s->sm[i])) {
-      s->gliding[i / 64] |= (uint64_t)1 << (i % 64);
+static void synth_set(void *state, uint32_t i, float x) {
+  SYNTH *synth = state;
+  const int was = (int)synth->p[SYN_MODE];
+
+  synth->p[i] = x;
+  if (daw_synth_smoothed(i) && synth->live) {
+    udsp_smooth_to(&synth->sm[i], x);
+    if (!udsp_smooth_settled(&synth->sm[i])) {
+      synth->gliding[i / 64] |= (uint64_t)1 << (i % 64);
     }
-  } else {
-    udsp_smooth_init(&s->sm[i], x, s->sm[i].frames);
   }
+
+  else {
+    udsp_smooth_init(&synth->sm[i], x, synth->sm[i].frames);
+  }
+
   if (daw_synth_params[i].group == G_MATRIX) {
-    const uint64_t was_mask = s->mask;
-    s->mask = mask_of(s);
-    if ((was_mask ^ s->mask) & (AMP_ENV_BITS | ENV2_BITS)) {
+    const uint64_t was_mask = synth->mask;
+    synth->mask = mask_of(synth);
+
+    if ((was_mask ^ synth->mask) & (AMP_ENV_BITS | ENV2_BITS)) {
       for (int k = 0; k < SYNTH_VOICES; k++) {
-        voice_envelopes(s, &s->v[k]); /* a row gone: the knobs' own again */
+        voice_envelopes(synth,
+                        &synth->v[k]); /* a row gone: the knobs' own again */
       }
     }
   }
+
   switch (i) {
   case SYN_AMP_A:
   case SYN_AMP_D:
@@ -740,35 +848,38 @@ static void synth_set(void *st, uint32_t i, float x) {
   case SYN_ENV2_S:
   case SYN_ENV2_R:
     for (int k = 0; k < SYNTH_VOICES; k++) {
-      voice_envelopes(s, &s->v[k]);
+      voice_envelopes(synth, &synth->v[k]);
     }
+
     break;
   case SYN_OSC1_WAVE:
   case SYN_OSC2_WAVE:
     for (int k = 0; k < SYNTH_VOICES; k++) {
-      UDSP_OSC *o = i == SYN_OSC1_WAVE ? &s->v[k].o1 : &s->v[k].o2;
-      o->wave = (UDSP_OSC_WAVE)(int)x;
+      UDSP_OSC *osc = i == SYN_OSC1_WAVE ? &synth->v[k].o1 : &synth->v[k].o2;
+      osc->wave = (UDSP_OSC_WAVE)(int)x;
     }
+
     break;
   case SYN_LFO1_SHAPE:
   case SYN_LFO2_SHAPE: /* drawn: its points read in control() instead */
-    s->lfo[i == SYN_LFO2_SHAPE].shape =
+    synth->lfo[i == SYN_LFO2_SHAPE].shape =
         (int)x < UDSP_LFO_SHAPES ? (UDSP_LFO_SHAPE)(int)x : UDSP_LFO_SINE;
     break;
   case SYN_LFO1_RATE:
   case SYN_LFO1_SYNC:
   case SYN_LFO1_DIV:
-    lfo_rate(s, 0);
+    lfo_rate(synth, 0);
     break;
   case SYN_LFO2_RATE:
   case SYN_LFO2_SYNC:
   case SYN_LFO2_DIV:
-    lfo_rate(s, 1);
+    lfo_rate(synth, 1);
     break;
   case SYN_MODE:
     if ((int)x != was) {
-      all_off(s);
+      all_off(synth);
     }
+
     break;
   default:
     break;
@@ -779,134 +890,162 @@ static void synth_set(void *st, uint32_t i, float x) {
 
 /* k frames of voice v, from frame pos of the period, added to out */
 /* a voice's period up to its filter, into b1 */
-static void voice_source(SYNTH *s, SYN_VOICE *v, float *b1, uint32_t pos,
-                         uint32_t k) {
-  udsp_adsr_skip(&v->env2, k); /* only read at the periods' starts */
+static void voice_source(SYNTH *synth, SYN_VOICE *voice, float *b1,
+                         uint32_t pos, uint32_t count) {
+  udsp_adsr_skip(&voice->env2, count); /* only read at the periods' starts */
 
   /* osc 1, phase-modulated while FM is (or is ramping) on */
-  if (v->fm.base != 0.0f || v->fm.step != 0.0f) {
-    udsp_osc_render(&v->mod, s->bm, k);
-    for (uint32_t i = 0; i < k; i++) {
-      s->bm[i] *= ramp_at(&v->fm, pos + i);
+  if (voice->fm.base != 0.0f || voice->fm.step != 0.0f) {
+    udsp_osc_render(&voice->mod, synth->bm, count);
+    for (uint32_t i = 0; i < count; i++) {
+      synth->bm[i] *= ramp_at(&voice->fm, pos + i);
     }
-    udsp_osc_render_pm(&v->o1, s->bm, b1, k);
-  } else {
-    udsp_osc_render(&v->o1, b1, k);
+
+    udsp_osc_render_pm(&voice->o1, synth->bm, b1, count);
+  }
+
+  else {
+    udsp_osc_render(&voice->o1, b1, count);
   }
 
   /* the mix, the levels ramped */
-  const RAMP *l1 = &s->level[0], *l2 = &s->level[1];
-  if (ramp_live(&v->lv[0]) || ramp_live(&v->lv[1])) {
+  const RAMP *level = &synth->level[0];
+  const RAMP *the_ramp = &synth->level[1];
+
+  if (ramp_live(&voice->lv[0]) || ramp_live(&voice->lv[1])) {
     /* the matrix moves them: each voice's own */
-    const RAMP *o1 = &v->lv[0], *o2 = &v->lv[1];
-    if (ramp_live(l2) || ramp_live(o2)) {
-      udsp_osc_render(&v->o2, s->b2, k);
-      for (uint32_t i = 0; i < k; i++) {
-        b1[i] = b1[i] * (ramp_at(l1, pos + i) + ramp_at(o1, pos + i)) +
-                s->b2[i] * (ramp_at(l2, pos + i) + ramp_at(o2, pos + i));
-      }
-    } else {
-      for (uint32_t i = 0; i < k; i++) {
-        b1[i] *= ramp_at(l1, pos + i) + ramp_at(o1, pos + i);
+    const RAMP *o1 = &voice->lv[0];
+    const RAMP *o2 = &voice->lv[1];
+
+    if (ramp_live(the_ramp) || ramp_live(o2)) {
+      udsp_osc_render(&voice->o2, synth->b2, count);
+      for (uint32_t i = 0; i < count; i++) {
+        b1[i] =
+            b1[i] * (ramp_at(level, pos + i) + ramp_at(o1, pos + i)) +
+            synth->b2[i] * (ramp_at(the_ramp, pos + i) + ramp_at(o2, pos + i));
       }
     }
-  } else if (l2->base != 0.0f || l2->step != 0.0f) {
-    udsp_osc_render(&v->o2, s->b2, k);
-    for (uint32_t i = 0; i < k; i++) {
-      b1[i] = b1[i] * ramp_at(l1, pos + i) + s->b2[i] * ramp_at(l2, pos + i);
+
+    else {
+      for (uint32_t i = 0; i < count; i++) {
+        b1[i] *= ramp_at(level, pos + i) + ramp_at(o1, pos + i);
+      }
     }
-  } else {
-    for (uint32_t i = 0; i < k; i++) {
-      b1[i] *= ramp_at(l1, pos + i);
+  }
+
+  else if (the_ramp->base != 0.0f || the_ramp->step != 0.0f) {
+    udsp_osc_render(&voice->o2, synth->b2, count);
+    for (uint32_t i = 0; i < count; i++) {
+      b1[i] = b1[i] * ramp_at(level, pos + i) +
+              synth->b2[i] * ramp_at(the_ramp, pos + i);
+    }
+  }
+
+  else {
+    for (uint32_t i = 0; i < count; i++) {
+      b1[i] *= ramp_at(level, pos + i);
     }
   }
 }
 
 /* and after it, the amp, into out */
-static void voice_amp(SYNTH *s, SYN_VOICE *v, const float *b1, float *out,
-                      uint32_t pos, uint32_t k) {
-  udsp_adsr_render(&v->amp, s->be, k);
-  for (uint32_t i = 0; i < k; i++) {
-    out[i] += b1[i] * s->be[i] * ramp_at(&v->gain, pos + i);
+static void voice_amp(SYNTH *synth, SYN_VOICE *voice, const float *b1,
+                      float *out, uint32_t pos, uint32_t count) {
+  udsp_adsr_render(&voice->amp, synth->be, count);
+  for (uint32_t i = 0; i < count; i++) {
+    out[i] += b1[i] * synth->be[i] * ramp_at(&voice->gain, pos + i);
   }
-  if (udsp_adsr_idle(&v->amp)) {
-    v->note = -1;
-    v->held = 0;
+
+  if (udsp_adsr_idle(&voice->amp)) {
+    voice->note = -1;
+    voice->held = 0;
   }
 }
 
-static void synth_render(void *st, float *io, uint32_t frames) {
-  SYNTH *s = st;
+static void synth_render(void *state, float *io, uint32_t frames) {
+  SYNTH *synth = state;
   for (uint32_t at = 0; at < frames;) {
-    if (s->pos == SYNTH_CR) {
-      control(s);
+    if (synth->pos == SYNTH_CR) {
+      control(synth);
     }
-    const uint32_t left = SYNTH_CR - s->pos;
-    const uint32_t k = frames - at < left ? frames - at : left;
-    float *mono = s->mono + at;
-    memset(mono, 0, k * sizeof(float));
-    UDSP_ZDF *f[SYNTH_VOICES];
+
+    const uint32_t left = SYNTH_CR - synth->pos;
+    const uint32_t part = frames - at < left ? frames - at : left;
+    float *mono = synth->mono + at;
+    memset(mono, 0, part * sizeof(float));
+    UDSP_ZDF *zdfs[SYNTH_VOICES];
     float *x[SYNTH_VOICES];
     int on[SYNTH_VOICES];
-    size_t n = 0;
+    size_t count = 0;
+
     for (int i = 0; i < SYNTH_VOICES; i++) {
-      if (s->v[i].note >= 0) {
-        voice_source(s, &s->v[i], s->vb[i], s->pos, k);
-        f[n] = &s->v[i].filter;
-        x[n] = s->vb[i];
-        on[n++] = i;
+      if (synth->v[i].note >= 0) {
+        voice_source(synth, &synth->v[i], synth->vb[i], synth->pos, part);
+        zdfs[count] = &synth->v[i].filter;
+        x[count] = synth->vb[i];
+        on[count++] = i;
       }
     }
+
     /* the voices' filters side by side: their chains overlap */
-    udsp_zdf_monos(f, x, n, k);
-    for (size_t j = 0; j < n; j++) {
-      voice_amp(s, &s->v[on[j]], s->vb[on[j]], mono, s->pos, k);
+    udsp_zdf_monos(zdfs, x, count, part);
+    for (size_t j = 0; j < count; j++) {
+      voice_amp(synth, &synth->v[on[j]], synth->vb[on[j]], mono, synth->pos,
+                part);
     }
-    for (uint32_t i = 0; i < k; i++) {
-      const float y = mono[i] * ramp_at(&s->volume, s->pos + i);
+
+    for (uint32_t i = 0; i < part; i++) {
+      const float y = mono[i] * ramp_at(&synth->volume, synth->pos + i);
       io[2 * (at + i)] = y;
       io[2 * (at + i) + 1] = y;
     }
-    s->pos += k;
-    at += k;
+
+    synth->pos += part;
+    at += part;
   }
 }
 
 static const DAW_SPLIT SPLIT = {synth_set, synth_note, synth_render, synth_ctl};
 
-static void synth_process(void *st, const DAW_PROCESS *p) {
-  SYNTH *s = st;
-  s->live = 1;
-  s->tr = p->transport;
-  const int playing = s->tr && s->tr->playing;
+static void synth_process(void *state, const DAW_PROCESS *proc) {
+  SYNTH *synth = state;
+  synth->live = 1;
+  synth->tr = proc->transport;
+  const int playing = synth->tr && synth->tr->playing;
+
   /* a synced LFO follows the tempo, and starts on the grid where the
    * transport starts or jumps (in between it runs on: the same bits at
    * any block size) */
   for (int k = 0; k < 2; k++) {
     const uint32_t sync = k ? SYN_LFO2_SYNC : SYN_LFO1_SYNC;
-    if (s->p[sync] < 0.5f) {
+    if (synth->p[sync] < 0.5f) {
       continue;
     }
-    lfo_rate(s, k);
-    if (playing && (!s->was_playing || s->tr->frame != s->next_frame)) {
-      double cycles = s->tr->beat / daw_synth_div_beats[(int)s->p[sync + 1]];
+
+    lfo_rate(synth, k);
+    if (playing &&
+        (!synth->was_playing || synth->tr->frame != synth->next_frame)) {
+      double cycles =
+          synth->tr->beat / daw_synth_div_beats[(int)synth->p[sync + 1]];
       double frac = cycles - (double)(int64_t)cycles;
-      s->lfo[k].phase = (uint32_t)(frac * 4294967296.0);
+
+      synth->lfo[k].phase = (uint32_t)(frac * 4294967296.0);
     }
   }
-  s->was_playing = playing;
-  s->next_frame = s->tr ? s->tr->frame + p->frames : 0;
-  daw_process_split(st, p, &SPLIT);
+
+  synth->was_playing = playing;
+  synth->next_frame = synth->tr ? synth->tr->frame + proc->frames : 0;
+  daw_process_split(state, proc, &SPLIT);
 }
 
 /* the release, from full scale: the longest a note sounds on */
-static uint32_t synth_tail(const void *st) {
-  const SYNTH *s = st;
-  return (uint32_t)(s->p[SYN_AMP_R] * (float)s->rate / 1000.0f) + 1;
+static uint32_t synth_tail(const void *state) {
+  const SYNTH *synth = state;
+  return (uint32_t)(synth->p[SYN_AMP_R] * (float)synth->rate / 1000.0f) + 1;
 }
 
-static int synth_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
-  (void)t;
+static int synth_midi_param(const DAW_DEVICE_TYPE *type, uint32_t controller) {
+  (void)type;
   switch (controller) {
   case 1:
     return SYN_WHEEL;
@@ -919,21 +1058,24 @@ static int synth_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
   }
 }
 
-uint32_t daw_synth_voices(const void *st, int *notes) {
-  const SYNTH *s = st;
-  uint32_t n = 0;
+uint32_t daw_synth_voices(const void *state, int *notes) {
+  const SYNTH *synth = state;
+  uint32_t count = 0;
+
   for (int i = 0; i < SYNTH_VOICES; i++) {
-    if (s->v[i].note >= 0) {
+    if (synth->v[i].note >= 0) {
       if (notes) {
-        notes[n] = s->v[i].note;
+        notes[count] = synth->v[i].note;
       }
-      n++;
+
+      count++;
     }
   }
-  return n;
+
+  return count;
 }
 
-static uint32_t mod_row(int r) { return daw_synth_mod_src(r); }
+static uint32_t mod_row(int row) { return daw_synth_mod_src(row); }
 
 static const DAW_MOD_MATRIX MATRIX = {
     .group = G_MATRIX,

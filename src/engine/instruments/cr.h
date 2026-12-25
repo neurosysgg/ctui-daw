@@ -16,28 +16,29 @@ typedef struct {
 } DAW_CR_RAMP;
 
 /* the value at the period's end: where the next one starts */
-static inline void daw_cr_next(DAW_CR_RAMP *r, uint32_t period) {
-  r->base += r->step * (float)(period - r->at);
-  r->step = 0.0f;
-  r->at = 0;
+static inline void daw_cr_next(DAW_CR_RAMP *ramp, uint32_t period) {
+  ramp->base += ramp->step * (float)(period - ramp->at);
+  ramp->step = 0.0f;
+  ramp->at = 0;
 }
 
 /* to target by the period's end, from where it is at frame pos */
-static inline void daw_cr_to(DAW_CR_RAMP *r, float target, uint32_t pos,
+static inline void daw_cr_to(DAW_CR_RAMP *ramp, float target, uint32_t pos,
                              uint32_t period) {
-  if (pos > r->at) {
-    r->base += r->step * (float)(pos - r->at);
+  if (pos > ramp->at) {
+    ramp->base += ramp->step * (float)(pos - ramp->at);
   }
-  r->at = pos;
-  r->step = (target - r->base) / (float)(period - pos);
+
+  ramp->at = pos;
+  ramp->step = (target - ramp->base) / (float)(period - pos);
 }
 
-static inline void daw_cr_set(DAW_CR_RAMP *r, float value, uint32_t pos) {
-  *r = (DAW_CR_RAMP){value, 0.0f, pos};
+static inline void daw_cr_set(DAW_CR_RAMP *ramp, float value, uint32_t pos) {
+  *ramp = (DAW_CR_RAMP){value, 0.0f, pos};
 }
 
-static inline float daw_cr_at(const DAW_CR_RAMP *r, uint32_t j) {
-  return r->base + r->step * (float)(j - r->at + 1);
+static inline float daw_cr_at(const DAW_CR_RAMP *ramp, uint32_t j) {
+  return ramp->base + ramp->step * (float)(j - ramp->at + 1);
 }
 
 /* A function's last argument and its value: a control period's exp2s
@@ -49,16 +50,17 @@ typedef struct {
 } DAW_MEMO;
 
 /* nothing yet: NaN equals no argument */
-static inline void daw_memo_clear(DAW_MEMO *m) {
-  m->x = NAN;
-  m->y = 0.0;
+static inline void daw_memo_clear(DAW_MEMO *memo) {
+  memo->x = NAN;
+  memo->y = 0.0;
 }
 
-static inline int daw_memo_hit(DAW_MEMO *m, double x) {
-  if (x == m->x) {
+static inline int daw_memo_hit(DAW_MEMO *memo, double x) {
+  if (x == memo->x) {
     return 1;
   }
-  m->x = x;
+
+  memo->x = x;
   return 0;
 }
 

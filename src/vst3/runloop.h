@@ -23,16 +23,16 @@ struct Steinberg_Linux_IRunLoop *daw_vst3_loop(void);
 /* a loop handed out with an object of the host's (an editor's frame):
  * asked for anything but IRunLoop, it answers as outer does */
 DAW_VST3_LOOP *daw_vst3_loop_new(struct Steinberg_FUnknown *outer);
-struct Steinberg_Linux_IRunLoop *daw_vst3_loop_iface(DAW_VST3_LOOP *l);
-/* what was registered through l and is still there let go, l freed */
-void daw_vst3_loop_free(DAW_VST3_LOOP *l);
+struct Steinberg_Linux_IRunLoop *daw_vst3_loop_iface(DAW_VST3_LOOP *loop);
+/* what was registered through `loop` and is still there let go, `loop` freed */
+void daw_vst3_loop_free(DAW_VST3_LOOP *loop);
 
-/* what to wait on: the plugin's fds into p (at most max; their number),
+/* what to wait on: the plugin's fds into `poll_fd` (at most max; their number),
  * and *timeout (ms, -1 none) lowered to the next timer's */
-int daw_vst3_loop_poll(struct pollfd *p, int max, int *timeout);
-/* after the wait (p, n as poll gave them back): the fds that are ready
- * and the timers that are due, told */
-void daw_vst3_loop_dispatch(const struct pollfd *p, int n);
+int daw_vst3_loop_poll(struct pollfd *poll_fd, int max, int *timeout);
+/* after the wait (`poll_fd`, `count` as poll gave them back): the fds that
+ * are ready and the timers that are due, told */
+void daw_vst3_loop_dispatch(const struct pollfd *poll_fd, int count);
 /* every handler let go: before the module that made them is unloaded */
 void daw_vst3_loop_reset(void);
 

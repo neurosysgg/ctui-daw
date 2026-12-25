@@ -18,38 +18,44 @@
 #define DEPTH 6
 
 /* a gain as the rack's (dB; what's past it reported) */
-static double rack_db(DAW_KHS_BUILD *b, double g) {
-  const double d = db(g > 0 ? g : 0);
+static double rack_db(DAW_KHS_BUILD *build, double gain) {
+  const double d = db(gain > 0 ? gain : 0);
   if (d > 24) {
-    report(b, "a gain of %.1f dB: held to the rack's +24", d);
+    report(build, "a gain of %.1f dB: held to the rack's +24", d);
   }
+
   return clamp(d, -70, 24);
 }
 
-/* where devices mixed at mix with what came in, at gain and pan, go: ch
+/* where devices mixed at mix with what came in, at gain and pan, go: `chain`
  * itself at unity (unless forced), else a rack's one chain named name
  * (panned pan), the rack's own dry / wet and gain at mix and gain --
  * *wrap the rack; NULL out of memory */
-static DAW_CHAIN *mixed(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const char *name,
-                        double mix, double g, double pan, int force,
-                        DAW_DEVICE **wrap) {
+static DAW_CHAIN *mixed(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                        const char *name, double mix, double gain, double pan,
+                        int force, DAW_DEVICE **wrap) {
   *wrap = NULL;
   mix = clamp(mix, 0, 1);
   pan = clamp(pan, -1, 1);
-  if (!force && mix == 1 && g == 1 && pan == 0) {
-    return ch;
+
+  if (!force && mix == 1 && gain == 1 && pan == 0) {
+    return chain;
   }
-  DAW_DEVICE *r = add(b, ch, DAW_EFFECT_RACK);
-  DAW_CHAIN *w = r ? daw_rack_add_chain(r, name) : NULL;
-  if (!w) {
-    b->failed = 1;
+
+  DAW_DEVICE *rack = add(build, chain, DAW_EFFECT_RACK);
+  DAW_CHAIN *other_chain = rack ? daw_rack_add_chain(rack, name) : NULL;
+
+  if (!other_chain) {
+    build->failed = 1;
     return NULL;
   }
-  w->mixer.pan = (float)pan;
-  r->params[DAW_RACK_MIX] = (float)(mix * 100);
-  r->params[DAW_RACK_GAIN] = (float)rack_db(b, g);
-  *wrap = r;
-  return w;
+
+  other_chain->mixer.pan = (float)pan;
+  rack->params[DAW_RACK_MIX] = (float)(mix * 100);
+  rack->params[DAW_RACK_GAIN] = (float)rack_db(build, gain);
+  *wrap = rack;
+
+  return other_chain;
 }
 
 /* --- the containers' modulations (v4b) ------------------------------------
@@ -69,48 +75,56 @@ typedef struct {
   size_t n, cap;
 } MADES;
 
-static void made_add(DAW_KHS_BUILD *b, const char *id, const CTUI_JSON *m,
-                     const CTUI_JSON *proxy, DAW_DEVICE *d) {
-  MADES *l = b->made_list;
-  if (!l || !id) {
+static void made_add(DAW_KHS_BUILD *build, const char *id,
+                     const CTUI_JSON *module, const CTUI_JSON *proxy,
+                     DAW_DEVICE *device) {
+  MADES *mades = build->made_list;
+  if (!mades || !id) {
     return;
   }
-  if (l->n == l->cap) {
-    const size_t cap = l->cap ? 2 * l->cap : 16;
-    MADE *v = realloc(l->v, cap * sizeof *v);
-    if (!v) {
-      b->failed = 1;
+
+  if (mades->n == mades->cap) {
+    const size_t cap = mades->cap ? 2 * mades->cap : 16;
+    MADE *grown = realloc(mades->v, cap * sizeof *grown);
+
+    if (!grown) {
+      build->failed = 1;
       return;
     }
-    l->v = v;
-    l->cap = cap;
+
+    mades->v = grown;
+    mades->cap = cap;
   }
-  l->v[l->n++] = (MADE){id, m, proxy, d};
+
+  mades->v[mades->n++] = (MADE){id, module, proxy, device};
 }
 
-static const MADE *made_find(const MADES *l, const char *id) {
-  for (size_t i = 0; id && i < l->n; i++) {
-    if (!strcmp(l->v[i].id, id)) {
-      return &l->v[i];
+static const MADE *made_find(const MADES *mades, const char *id) {
+  for (size_t i = 0; id && i < mades->n; i++) {
+    if (!strcmp(mades->v[i].id, id)) {
+      return &mades->v[i];
     }
   }
+
   return NULL;
 }
 
-/* d, or the first of id inside its rack (a made module's devices round
+/* `device`, or the first of id inside its rack (a made module's devices round
  * it: a Utility before a saturator) */
-static DAW_DEVICE *device_in(DAW_DEVICE *d, const char *id) {
-  if (!d || !strcmp(d->type->id, id)) {
-    return d;
+static DAW_DEVICE *device_in(DAW_DEVICE *device, const char *id) {
+  if (!device || !strcmp(device->type->id, id)) {
+    return device;
   }
-  for (size_t k = 0; k < d->n_chains; k++) {
-    for (size_t i = 0; i < d->chains[k]->n_devices; i++) {
-      DAW_DEVICE *in = device_in(d->chains[k]->devices[i], id);
+
+  for (size_t k = 0; k < device->n_chains; k++) {
+    for (size_t i = 0; i < device->chains[k]->n_devices; i++) {
+      DAW_DEVICE *in = device_in(device->chains[k]->devices[i], id);
       if (in) {
         return in;
       }
     }
   }
+
   return NULL;
 }
 
@@ -187,39 +201,40 @@ static const KNOB KNOBS[] = {
     {"pitch_shift", "mix", "daw.pitchshift", "dry/wet", LIN, 0, 1, 100},
 };
 
-/* where Kilohearts' knob sits (0..1) at its stored value v */
-static double knob_pos(const KNOB *k, double v) {
-  switch (k->scale) {
+/* where Kilohearts' knob sits (0..1) at its stored `value` */
+static double knob_pos(const KNOB *knob, double value) {
+  switch (knob->scale) {
   case DB:
-    return (db(v) - k->lo) / (k->hi - k->lo);
+    return (db(value) - knob->lo) / (knob->hi - knob->lo);
   case LOG:
   case ATTACK:
   case RELEASE:
-    return log(clamp(v, k->lo, k->hi) / k->lo) / log(k->hi / k->lo);
+    return log(clamp(value, knob->lo, knob->hi) / knob->lo) /
+           log(knob->hi / knob->lo);
   case HI_RATIO:
-    return log(2 / clamp(v, 1.0 / 30, 2)) / log(60.0);
+    return log(2 / clamp(value, 1.0 / 30, 2)) / log(60.0);
   case LO_RATIO:
-    return 0.5 * (1 - log(clamp(v, 1.0 / 30, 30)) / log(30.0));
+    return 0.5 * (1 - log(clamp(value, 1.0 / 30, 30)) / log(30.0));
   default:
-    return (v - k->lo) / (k->hi - k->lo);
+    return (value - knob->lo) / (knob->hi - knob->lo);
   }
 }
 
 /* ours at the knob's n */
-static double knob_ours(const KNOB *k, double n) {
-  switch (k->scale) {
+static double knob_ours(const KNOB *knob, double n) {
+  switch (knob->scale) {
   case LOG:
-    return k->lo * pow(k->hi / k->lo, n) * k->times;
+    return knob->lo * pow(knob->hi / knob->lo, n) * knob->times;
   case ATTACK:
-    return daw_khs_att_ms(k->lo * pow(k->hi / k->lo, n));
+    return daw_khs_att_ms(knob->lo * pow(knob->hi / knob->lo, n));
   case RELEASE:
-    return daw_khs_rel_ms(k->lo * pow(k->hi / k->lo, n));
+    return daw_khs_rel_ms(knob->lo * pow(knob->hi / knob->lo, n));
   case HI_RATIO:
     return daw_khs_high_ratio(2 * pow(60.0, -n));
   case LO_RATIO:
     return daw_khs_low_ratio(pow(30.0, 1 - 2 * n));
   default: /* LIN, DB */
-    return (k->lo + n * (k->hi - k->lo)) * k->times;
+    return (knob->lo + n * (knob->hi - knob->lo)) * knob->times;
   }
 }
 
@@ -234,65 +249,83 @@ typedef struct {
 
 /* the number at a modulation's path ("current_state/mix": a member's
  * member); 0 if there's none */
-static double num_at(const CTUI_JSON *o, const char *path) {
+static double num_at(const CTUI_JSON *object, const char *path) {
   const char *slash;
-  while (o && (slash = strchr(path, '/')) != NULL) {
+  while (object && (slash = strchr(path, '/')) != NULL) {
     char key[64];
-    const size_t n = (size_t)(slash - path);
-    if (n >= sizeof key) {
+    const size_t len = (size_t)(slash - path);
+
+    if (len >= sizeof key) {
       return 0;
     }
-    memcpy(key, path, n);
-    key[n] = 0;
-    o = ctui_json_get(o, key);
+
+    memcpy(key, path, len);
+    key[len] = 0;
+    object = ctui_json_get(object, key);
     path = slash + 1;
   }
-  return daw_khs_num(o, path, 0);
+
+  return daw_khs_num(object, path, 0);
 }
 
-static int resolve(const MADE *t, const char *path, TARGET *out) {
-  const char *type = daw_khs_str(t->model, "$type", "");
-  const DAW_KHS_MODULE *mod = daw_khs_module(type);
-  if (mod && mod->kind == DAW_KHS_CONTAINER && t->proxy) {
-    int k;
+static int resolve(const MADE *made, const char *path, TARGET *out) {
+  const char *type = daw_khs_str(made->model, "$type", "");
+  const DAW_KHS_MODULE *module = daw_khs_module(type);
+
+  if (module && module->kind == DAW_KHS_CONTAINER && made->proxy) {
+    int idx;
     char rest[32];
+
     if (!strcmp(path, "mix")) {
-      *out = (TARGET){t->d,
+      *out = (TARGET){made->d,
                       DAW_RACK_MIX,
                       {.scale = LIN, .hi = 1, .times = 100},
-                      daw_khs_num(t->proxy, "mix", 1)};
+                      daw_khs_num(made->proxy, "mix", 1)};
       return 1;
     }
-    if (sscanf(path, "macro_modulation_sources/%d/%31s", &k, rest) == 2 &&
-        k >= 0 && k < DAW_MACROS && !strcmp(rest, "macro_value")) {
-      const CTUI_JSON *src =
-          ctui_json_get(t->proxy, "macro_modulation_sources");
-      const double v = src && src->type == CTUI_JSON_ARRAY && k < src->count
-                           ? daw_khs_num(&src->items[k], "macro_value", 0)
-                           : 0;
-      *out = (TARGET){
-          t->d, DAW_RACK_MACRO(k), {.scale = LIN, .hi = 1, .times = 127}, v};
+
+    if (sscanf(path, "macro_modulation_sources/%d/%31s", &idx, rest) == 2 &&
+        idx >= 0 && idx < DAW_MACROS && !strcmp(rest, "macro_value")) {
+      const CTUI_JSON *macro_modulation_sources =
+          ctui_json_get(made->proxy, "macro_modulation_sources");
+      const double value =
+          macro_modulation_sources &&
+                  macro_modulation_sources->type == CTUI_JSON_ARRAY &&
+                  idx < macro_modulation_sources->count
+              ? daw_khs_num(&macro_modulation_sources->items[idx],
+                            "macro_value", 0)
+              : 0;
+
+      *out = (TARGET){made->d,
+                      DAW_RACK_MACRO(idx),
+                      {.scale = LIN, .hi = 1, .times = 127},
+                      value};
       return 1;
     }
+
     return 0;
   }
+
   for (size_t i = 0; i < sizeof KNOBS / sizeof *KNOBS; i++) {
-    const KNOB *k = &KNOBS[i];
-    DAW_DEVICE *d = !strcmp(type, k->type) && !strcmp(path, k->param)
-                        ? device_in(t->d, k->dev)
-                        : NULL;
-    const int at = d ? daw_param_index(d->type, k->ours) : -1;
+    const KNOB *knob = &KNOBS[i];
+    DAW_DEVICE *device = !strcmp(type, knob->type) && !strcmp(path, knob->param)
+                             ? device_in(made->d, knob->dev)
+                             : NULL;
+    const int at = device ? daw_param_index(device->type, knob->ours) : -1;
+
     if (at >= 0) {
-      *out = (TARGET){d, (uint32_t)at, *k, num_at(t->model, path)};
+      *out = (TARGET){device, (uint32_t)at, *knob, num_at(made->model, path)};
       return 1;
     }
   }
+
   return 0;
 }
 
 /* where the knob is, its travel moved by delta (0..1, clamped), as ours */
-static float ours_at(const TARGET *t, double delta) {
-  return (float)knob_ours(&t->k, clamp(knob_pos(&t->k, t->base) + delta, 0, 1));
+static float ours_at(const TARGET *target, double delta) {
+  return (float)knob_ours(
+      &target->k, clamp(knob_pos(&target->k, target->base) + delta, 0, 1));
 }
 
 /* a macro's source at its 0 and its 1 (Kilohearts' range modes:
@@ -305,120 +338,157 @@ static void source_ends(const CTUI_JSON *macro, double *at0, double *at1) {
 
 /* the i-th entry of an item_path's entries, "" none */
 static const char *entry(const CTUI_JSON *path, int i) {
-  const CTUI_JSON *e = ctui_json_get(path, "entries");
-  return e && e->type == CTUI_JSON_ARRAY && i < e->count
-             ? ctui_json_str(&e->items[i], "")
+  const CTUI_JSON *entries = ctui_json_get(path, "entries");
+  return entries && entries->type == CTUI_JSON_ARRAY && i < entries->count
+             ? ctui_json_str(&entries->items[i], "")
              : "";
 }
 
 /* an item_path's entries joined by '/' into out */
 static void joined(const CTUI_JSON *path, char *out, size_t cap) {
-  const CTUI_JSON *e = ctui_json_get(path, "entries");
+  const CTUI_JSON *entries = ctui_json_get(path, "entries");
   size_t at = 0;
+
   out[0] = '\0';
-  for (int i = 0; e && e->type == CTUI_JSON_ARRAY && i < e->count; i++) {
+  for (int i = 0;
+       entries && entries->type == CTUI_JSON_ARRAY && i < entries->count; i++) {
     at += (size_t)snprintf(out + at, at < cap ? cap - at : 0, "%s%s",
-                           i ? "/" : "", ctui_json_str(&e->items[i], ""));
+                           i ? "/" : "", ctui_json_str(&entries->items[i], ""));
   }
 }
 
 /* one modulation of the container onto rack (its outer rack) */
-static void modulation(DAW_KHS_BUILD *b, DAW_DEVICE *rack, const CTUI_JSON *m,
-                       const MADES *made, const CTUI_JSON *md) {
-  const CTUI_JSON *tg = ctui_json_get(md, "target");
+static void modulation(DAW_KHS_BUILD *build, DAW_DEVICE *rack,
+                       const CTUI_JSON *module, const MADES *made,
+                       const CTUI_JSON *md) {
+  const CTUI_JSON *target = ctui_json_get(md, "target");
   const CTUI_JSON *src = ctui_json_get(ctui_json_get(md, "source"), "path");
   const char *from = entry(src, 0);
+
   if (!strcmp(from, "modulators")) {
-    const CTUI_JSON *mods = ctui_json_get(m, "modulators");
-    const int k = atoi(entry(src, 1));
-    const CTUI_JSON *mod =
-        mods && mods->type == CTUI_JSON_ARRAY && k >= 0 && k < mods->count
-            ? &mods->items[k]
-            : NULL;
-    report(b, "a modulator's (%s) route: left out",
+    const CTUI_JSON *mods = ctui_json_get(module, "modulators");
+    const int value = atoi(entry(src, 1));
+    const CTUI_JSON *mod = mods && mods->type == CTUI_JSON_ARRAY &&
+                                   value >= 0 && value < mods->count
+                               ? &mods->items[value]
+                               : NULL;
+
+    report(build, "a modulator's (%s) route: left out",
            daw_khs_str(mod, "type", "unknown"));
     return;
   }
-  const CTUI_JSON *macros = ctui_json_get(m, "macros");
-  const int k = atoi(entry(src, 1));
+
+  const CTUI_JSON *macros = ctui_json_get(module, "macros");
+  const int value = atoi(entry(src, 1));
+
   if (strcmp(from, "macros") || !macros || macros->type != CTUI_JSON_ARRAY ||
-      k < 0 || k >= macros->count || k >= DAW_MACROS) {
-    report(b, "a modulation from %s: left out", from[0] ? from : "nowhere");
+      value < 0 || value >= macros->count || value >= DAW_MACROS) {
+    report(build, "a modulation from %s: left out", from[0] ? from : "nowhere");
     return;
   }
-  if (!ctui_json_get(tg, "path")) {
-    report(b, "a macro on another modulation's depth: left out");
+
+  if (!ctui_json_get(target, "path")) {
+    report(build, "a macro on another modulation's depth: left out");
     return;
   }
+
   char path[128];
-  joined(ctui_json_get(tg, "path"), path, sizeof path);
-  const MADE *t = made_find(made, daw_khs_str(tg, "module", NULL));
+  joined(ctui_json_get(target, "path"), path, sizeof path);
+  const MADE *other_made = made_find(made, daw_khs_str(target, "module", NULL));
   TARGET to;
-  if (!t || !resolve(t, path, &to)) {
-    const DAW_KHS_MODULE *mod =
-        t ? daw_khs_module(daw_khs_str(t->model, "$type", "")) : NULL;
-    const char *name = mod ? mod->name : "snap-in";
+
+  if (!other_made || !resolve(other_made, path, &to)) {
+    const DAW_KHS_MODULE *other_module =
+        other_made ? daw_khs_module(daw_khs_str(other_made->model, "$type", ""))
+                   : NULL;
+    const char *name = other_module ? other_module->name : "snap-in";
     const size_t len = strlen(name);
-    if (!t) {
-      report(b, "a macro on the container's %s: left out",
+
+    if (!other_made) {
+      report(build, "a macro on the container's %s: left out",
              path[0] ? path : "?");
-    } else {
-      report(b, "a macro on a %s%s %s: left out", name,
+    }
+
+    else {
+      report(build, "a macro on a %s%s %s: left out", name,
              len && name[len - 1] == 's' ? "'" : "'s", path);
     }
+
     return;
   }
-  if (!b->p) {
+
+  if (!build->p) {
     return;
   }
+
   DAW_DEVICE *already = NULL;
-  if (daw_macro_of(b->p, to.d->id, to.param, &already)) {
-    report(b, "a second macro on a %s: the first kept",
+  if (daw_macro_of(build->p, to.d->id, to.param, &already)) {
+    report(build, "a second macro on a %s: the first kept",
            to.d->type->params[to.param].name);
     return;
   }
-  double at0, at1;
-  source_ends(&macros->items[k], &at0, &at1);
+
+  double at0;
+  double at1;
+  source_ends(&macros->items[value], &at0, &at1);
+
   const double amount = daw_khs_num(md, "amount", 0);
-  DAW_MACRO_MAP *mp = daw_macro_map(b->p, rack, (uint32_t)k, to.d, to.param);
-  if (!mp) {
-    report(b, "a macro on a %s: ours can't be moved so",
+  DAW_MACRO_MAP *mapped =
+      daw_macro_map(build->p, rack, (uint32_t)value, to.d, to.param);
+
+  if (!mapped) {
+    report(build, "a macro on a %s: ours can't be moved so",
            to.d->type->params[to.param].name);
     return;
   }
-  mp->min = ours_at(&to, amount * at0);
-  mp->max = ours_at(&to, amount * at1);
+
+  mapped->min = ours_at(&to, amount * at0);
+  mapped->max = ours_at(&to, amount * at1);
 }
 
-/* the container's (m, built as rack) macros onto ours: its modulations
+/* the container's (`module`, built as rack) macros onto ours: its modulations
  * as their mappings, then their values -- a nested one's its proxy's --
  * moving what they map */
-static void macros_of(DAW_KHS_BUILD *b, DAW_DEVICE *rack, const CTUI_JSON *m,
-                      const CTUI_JSON *proxy, const MADES *made) {
-  const CTUI_JSON *g = ctui_json_get(m, "globals");
-  const CTUI_JSON *mods = ctui_json_get(g, "modulations");
+static void macros_of(DAW_KHS_BUILD *build, DAW_DEVICE *rack,
+                      const CTUI_JSON *module, const CTUI_JSON *proxy,
+                      const MADES *made) {
+  const CTUI_JSON *globals = ctui_json_get(module, "globals");
+  const CTUI_JSON *mods = ctui_json_get(globals, "modulations");
+
   if (mods && mods->type == CTUI_JSON_ARRAY) {
-    const double n = daw_khs_num(g, "numModulations", mods->count);
-    for (int i = 0; i < mods->count && i < n && !b->failed; i++) {
-      const CTUI_JSON *md = &mods->items[i];
-      if (daw_khs_bool(md, "enabled", 1)) {
-        modulation(b, rack, m, made, md);
+    const double n = daw_khs_num(globals, "numModulations", mods->count);
+    for (int i = 0; i < mods->count && i < n && !build->failed; i++) {
+      const CTUI_JSON *mod = &mods->items[i];
+      if (daw_khs_bool(mod, "enabled", 1)) {
+        modulation(build, rack, module, made, mod);
       }
     }
   }
-  const CTUI_JSON *macros = ctui_json_get(m, "macros");
-  const CTUI_JSON *src = ctui_json_get(proxy, "macro_modulation_sources");
+
+  const CTUI_JSON *macros = ctui_json_get(module, "macros");
+  const CTUI_JSON *macro_modulation_sources =
+      ctui_json_get(proxy, "macro_modulation_sources");
+
   for (int k = 0; k < DAW_MACROS; k++) {
-    const CTUI_JSON *v =
-        src && src->type == CTUI_JSON_ARRAY && k < src->count ? &src->items[k]
+    const CTUI_JSON *item =
+        macro_modulation_sources &&
+                macro_modulation_sources->type == CTUI_JSON_ARRAY &&
+                k < macro_modulation_sources->count
+            ? &macro_modulation_sources->items[k]
         : macros && macros->type == CTUI_JSON_ARRAY && k < macros->count
             ? &macros->items[k]
             : NULL;
     const double x =
-        clamp(daw_khs_num(v, src ? "macro_value" : "value", 0), 0, 1) * 127;
-    if (b->p) {
-      daw_control_move(b->p, rack, DAW_RACK_MACRO(k), (float)x, NULL, NULL);
-    } else {
+        clamp(daw_khs_num(
+                  item, macro_modulation_sources ? "macro_value" : "value", 0),
+              0, 1) *
+        127;
+
+    if (build->p) {
+      daw_control_move(build->p, rack, DAW_RACK_MACRO(k), (float)x, NULL, NULL);
+    }
+
+    else {
       rack->params[DAW_RACK_MACRO(k)] = (float)x;
     }
   }
@@ -426,270 +496,337 @@ static void macros_of(DAW_KHS_BUILD *b, DAW_DEVICE *rack, const CTUI_JSON *m,
 
 /* a snap-in we've no device for (or whose couldn't be made): a
  * placeholder, its model kept as a file */
-static DAW_DEVICE *placeholder(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
-                               const CTUI_JSON *m, const char *type_id) {
-  const char *type = daw_khs_str(m, "$type", "");
-  const DAW_KHS_MODULE *mod = daw_khs_module(type);
-  const char *name = mod ? mod->name : type[0] ? type : "an unknown snap-in";
-  const char *a = strchr("AEIOU", name[0]) && name[0] ? "an" : "a";
+static DAW_DEVICE *placeholder(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                               const CTUI_JSON *module, const char *type_id) {
+  const char *type = daw_khs_str(module, "$type", "");
+  const DAW_KHS_MODULE *other_module = daw_khs_module(type);
+  const char *name = other_module ? other_module->name
+                     : type[0]    ? type
+                                  : "an unknown snap-in";
+  const char *arg = strchr("AEIOU", name[0]) && name[0] ? "an" : "a";
+
   if (daw_khs_buildable(type)) {
-    report(b, "%s %s inside: a placeholder", a, name);
-  } else {
-    report(b, "%s %s inside: none of our devices for it yet, a placeholder", a,
-           name);
+    report(build, "%s %s inside: a placeholder", arg, name);
   }
-  DAW_PLUGIN *pl = b->p ? daw_plugin_add(b->p, "kilohearts", name, "Kilohearts",
-                                         type_id ? type_id : type)
-                        : NULL;
-  DAW_DEVICE *d = pl ? add(b, ch, "daw.missing") : NULL;
-  if (!d) {
-    b->failed = 1;
+
+  else {
+    report(build, "%s %s inside: none of our devices for it yet, a placeholder",
+           arg, name);
+  }
+
+  DAW_PLUGIN *plugin =
+      build->p ? daw_plugin_add(build->p, "kilohearts", name, "Kilohearts",
+                                type_id ? type_id : type)
+               : NULL;
+  DAW_DEVICE *missing = plugin ? add(build, chain, "daw.missing") : NULL;
+
+  if (!missing) {
+    build->failed = 1;
     return NULL;
   }
-  d->data = pl;
-  if (b->keep && m) {
+
+  missing->data = plugin;
+  if (build->keep && module) {
     CTUI_BUF buf = {0};
-    ctui_json_write(&buf, m);
+    ctui_json_write(&buf, module);
     char file[200];
+
     snprintf(file, sizeof file, "Kilohearts %s.json", name);
-    pl->state = buf.s ? b->keep(b->files, file, buf.s, buf.len) : NULL;
+    plugin->state =
+        buf.s ? build->keep(build->files, file, buf.s, buf.len) : NULL;
     free(buf.s);
   }
-  b->placeholders++;
-  return d;
+
+  build->placeholders++;
+  return missing;
 }
 
-/* lane's snap-in i at the end of ch -- a container nested at its
+/* lane's snap-in i at the end of `chain` -- a container nested at its
  * proxy's mix and gain --, bypassed with bypass, recorded for the
  * container's modulations; NULL none */
-static DAW_DEVICE *snapin(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+static DAW_DEVICE *snapin(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
                           const CTUI_JSON *lane, size_t i, int bypass) {
-  const CTUI_JSON *proxy, *m = daw_khs_snapin(lane, i, &proxy);
-  const CTUI_JSON *e = daw_khs_snapin_entry(lane, i);
-  const char *type_id = daw_khs_str(e, "type_id", NULL);
-  if (!m) {
-    report(b, "a snap-in unreadable: left out");
+  const CTUI_JSON *proxy;
+  const CTUI_JSON *module = daw_khs_snapin(lane, i, &proxy);
+  const CTUI_JSON *value = daw_khs_snapin_entry(lane, i);
+  const char *type_id = daw_khs_str(value, "type_id", NULL);
+
+  if (!module) {
+    report(build, "a snap-in unreadable: left out");
     return NULL;
   }
-  const DAW_KHS_MODULE *mod = daw_khs_module(daw_khs_str(m, "$type", ""));
-  const int box = mod && mod->kind == DAW_KHS_CONTAINER;
-  DAW_DEVICE *d = NULL;
-  if (mod && mod->kind != DAW_KHS_INSTRUMENT && (!box || b->depth < DEPTH)) {
-    b->depth++;
-    b->proxy = box ? proxy : NULL;
-    d = daw_khs_build(b, ch, m);
-    b->proxy = NULL;
-    b->depth--;
-  } else if (box) {
-    report(b, "containers nested past %d deep: the rest placeholders", DEPTH);
+
+  const DAW_KHS_MODULE *other_module =
+      daw_khs_module(daw_khs_str(module, "$type", ""));
+  const int box = other_module && other_module->kind == DAW_KHS_CONTAINER;
+  DAW_DEVICE *device = NULL;
+
+  if (other_module && other_module->kind != DAW_KHS_INSTRUMENT &&
+      (!box || build->depth < DEPTH)) {
+    build->depth++;
+    build->proxy = box ? proxy : NULL;
+    device = daw_khs_build(build, chain, module);
+    build->proxy = NULL;
+    build->depth--;
   }
-  if (d) {
-    b->ours += !box;
-  } else if (!b->failed) {
-    d = placeholder(b, ch, m, type_id);
+
+  else if (box) {
+    report(build, "containers nested past %d deep: the rest placeholders",
+           DEPTH);
   }
-  if (d && bypass) {
-    d->bypass = 1;
+
+  if (device) {
+    build->ours += !box;
   }
-  if (d) {
-    made_add(b, daw_khs_str(e, "instance_id", NULL), m, box ? proxy : NULL, d);
+
+  else if (!build->failed) {
+    device = placeholder(build, chain, module, type_id);
   }
-  return d;
+
+  if (device && bypass) {
+    device->bypass = 1;
+  }
+
+  if (device) {
+    made_add(build, daw_khs_str(value, "instance_id", NULL), module,
+             box ? proxy : NULL, device);
+  }
+
+  return device;
 }
 
-static void snapins(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *lane,
-                    int bypass) {
-  for (size_t i = 0; i < daw_khs_snapins(lane) && !b->failed; i++) {
-    snapin(b, ch, lane, i, bypass);
+static void snapins(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                    const CTUI_JSON *lane, int bypass) {
+  for (size_t i = 0; i < daw_khs_snapins(lane) && !build->failed; i++) {
+    snapin(build, chain, lane, i, bypass);
   }
 }
 
-/* lane into c, a rack's chain: its gain and pan c's, its mix through a
- * Dry / Wet rack in it; off muting c, solo soloing it; muted, its
- * snap-ins bypassed and its mixing too */
-static void lane_chain(DAW_KHS_BUILD *b, DAW_CHAIN *c, const CTUI_JSON *lane) {
+/* lane into `chain`, a rack's chain: its gain and pan `chain`'s, its mix
+ * through a Dry / Wet rack in it; off muting `chain`, solo soloing it; muted,
+ * its snap-ins bypassed and its mixing too */
+static void lane_chain(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                       const CTUI_JSON *lane) {
   const int mute = daw_khs_bool(lane, "mute", 0);
-  c->mixer.mute = !daw_khs_bool(lane, "enabled", 1);
-  c->mixer.solo = daw_khs_bool(lane, "solo", 0);
-  DAW_CHAIN *in = c;
+  chain->mixer.mute = !daw_khs_bool(lane, "enabled", 1);
+  chain->mixer.solo = daw_khs_bool(lane, "solo", 0);
+  DAW_CHAIN *in = chain;
+
   if (!mute) {
-    const double g = daw_khs_num(lane, "gain", 1);
-    c->mixer.volume = (float)(g > 0 ? g : 0);
-    c->mixer.pan = (float)clamp(daw_khs_num(lane, "pan", 0), -1, 1);
+    const double gain = daw_khs_num(lane, "gain", 1);
+    chain->mixer.volume = (float)(gain > 0 ? gain : 0);
+    chain->mixer.pan = (float)clamp(daw_khs_num(lane, "pan", 0), -1, 1);
     DAW_DEVICE *wrap;
-    in = mixed(b, c, "Wet", daw_khs_num(lane, "mix", 1), 1, 0, 0, &wrap);
+    in =
+        mixed(build, chain, "Wet", daw_khs_num(lane, "mix", 1), 1, 0, 0, &wrap);
   }
+
   if (in) {
-    snapins(b, in, lane, mute);
+    snapins(build, in, lane, mute);
   }
 }
 
-/* lane in series at the end of ch: round a rack where it isn't at unity */
-static void lane_serial(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
+/* lane in series at the end of `chain`: round a rack where it isn't at unity */
+static void lane_serial(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
                         const CTUI_JSON *lane) {
   const int off = !daw_khs_bool(lane, "enabled", 1);
   if (off && daw_khs_snapins(lane)) {
-    report(b, "a lane off in series: passed through");
+    report(build, "a lane off in series: passed through");
   }
+
   if (daw_khs_bool(lane, "solo", 0)) {
-    report(b, "a lane soloed in series: heard as the rest");
+    report(build, "a lane soloed in series: heard as the rest");
   }
+
   if (off || daw_khs_bool(lane, "mute", 0)) {
-    snapins(b, ch, lane, 1);
+    snapins(build, chain, lane, 1);
     return;
   }
+
   DAW_DEVICE *wrap;
-  DAW_CHAIN *in = mixed(b, ch, "Lane", daw_khs_num(lane, "mix", 1),
-                        daw_khs_num(lane, "gain", 1),
-                        daw_khs_num(lane, "pan", 0), 0, &wrap);
-  if (in) {
-    snapins(b, in, lane, 0);
+  DAW_CHAIN *lane_chain = mixed(
+      build, chain, "Lane", daw_khs_num(lane, "mix", 1),
+      daw_khs_num(lane, "gain", 1), daw_khs_num(lane, "pan", 0), 0, &wrap);
+
+  if (lane_chain) {
+    snapins(build, lane_chain, lane, 0);
   }
 }
 
-/* a container's outer rack (*rack) at the end of ch: the chain its lanes
+/* a container's outer rack (*rack) at the end of `chain`: the chain its lanes
  * go into, at its master's gain and mix -- a nested one's its proxy's
- * (b->proxy, taken: the two are one knob, mirrored); NULL out of memory */
-static DAW_CHAIN *outer(DAW_KHS_BUILD *b, DAW_CHAIN *ch, const CTUI_JSON *m,
-                        const char *name, DAW_DEVICE **rack,
-                        const CTUI_JSON **proxy) {
-  *proxy = b->proxy;
-  b->proxy = NULL;
-  const CTUI_JSON *mix = *proxy ? *proxy : ctui_json_get(m, "master");
-  size_t n = daw_khs_lanes(m);
-  if (n > LANES) {
-    report(b, "%zu lanes: those past %d left out", n, LANES);
+ * (build->proxy, taken: the two are one knob, mirrored); NULL out of memory */
+static DAW_CHAIN *outer(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                        const CTUI_JSON *module, const char *name,
+                        DAW_DEVICE **rack, const CTUI_JSON **proxy) {
+  *proxy = build->proxy;
+  build->proxy = NULL;
+  const CTUI_JSON *master = *proxy ? *proxy : ctui_json_get(module, "master");
+  size_t len = daw_khs_lanes(module);
+
+  if (len > LANES) {
+    report(build, "%zu lanes: those past %d left out", len, LANES);
   }
-  return mixed(b, ch, name, daw_khs_num(mix, "mix", 1),
-               daw_khs_num(mix, "gain", 1), 0, 1, rack);
+
+  return mixed(build, chain, name, daw_khs_num(master, "mix", 1),
+               daw_khs_num(master, "gain", 1), 0, 1, rack);
 }
 
 /* a container's snap-ins recorded while its lanes are built (*was: the
  * outer one's), then its macros; the list let go */
-static void begin(DAW_KHS_BUILD *b, MADES *l, void **was) {
-  memset(l, 0, sizeof *l);
-  *was = b->made_list;
-  b->made_list = l;
+static void begin(DAW_KHS_BUILD *build, MADES *mades, void **was) {
+  memset(mades, 0, sizeof *mades);
+  *was = build->made_list;
+  build->made_list = mades;
 }
 
-static void end(DAW_KHS_BUILD *b, MADES *l, void *was, DAW_DEVICE *rack,
-                const CTUI_JSON *m, const CTUI_JSON *proxy) {
-  b->made_list = was;
-  if (rack && !b->failed) {
-    macros_of(b, rack, m, proxy, l);
+static void end(DAW_KHS_BUILD *build, MADES *mades, void *was, DAW_DEVICE *rack,
+                const CTUI_JSON *module, const CTUI_JSON *proxy) {
+  build->made_list = was;
+  if (rack && !build->failed) {
+    macros_of(build, rack, module, proxy, mades);
   }
-  free(l->v);
+
+  free(mades->v);
 }
 
-static void said(DAW_KHS_BUILD *b, const char *what, int ours0, int held0) {
-  const int ours = b->ours - ours0, held = b->placeholders - held0;
-  snprintf(b->said, sizeof b->said, "our rack, %s: %d snap-in%s ours%s", what,
-           ours, ours == 1 ? "" : "s",
+static void said(DAW_KHS_BUILD *build, const char *what, int ours0, int held0) {
+  const int ours = build->ours - ours0;
+  const int held = build->placeholders - held0;
+
+  snprintf(build->said, sizeof build->said, "our rack, %s: %d snap-in%s ours%s",
+           what, ours, ours == 1 ? "" : "s",
            held ? held == 1 ? ", 1 placeholder" : ", placeholders" : "");
   if (held > 1) {
-    snprintf(b->said + strlen(b->said), sizeof b->said - strlen(b->said),
-             " (%d)", held);
+    snprintf(build->said + strlen(build->said),
+             sizeof build->said - strlen(build->said), " (%d)", held);
   }
-  b->made = b->said;
+
+  build->made = build->said;
 }
 
-DAW_DEVICE *daw_khs_multipass(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
-                              const CTUI_JSON *m) {
-  const int ours0 = b->ours, held0 = b->placeholders;
+DAW_DEVICE *daw_khs_multipass(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                              const CTUI_JSON *module) {
+  const int ours0 = build->ours;
+  const int held0 = build->placeholders;
   DAW_DEVICE *rack;
   const CTUI_JSON *proxy;
-  DAW_CHAIN *c = outer(b, ch, m, "Multipass", &rack, &proxy);
-  const size_t n = daw_khs_lanes(m);
-  if (!c) {
+  DAW_CHAIN *multipass_chain =
+      outer(build, chain, module, "Multipass", &rack, &proxy);
+  const size_t count = daw_khs_lanes(module);
+
+  if (!multipass_chain) {
     return NULL;
   }
+
   /* its dry its split's bands summed, not what came in: at mix 0 the
    * input through its crossovers, whatever its lanes hold (measured) */
   rack->dry_bands = 1;
   MADES made;
   void *was;
-  begin(b, &made, &was);
-  if (n > BANDS) {
-    lane_serial(b, c, daw_khs_lane(m, BANDS));
+  begin(build, &made, &was);
+
+  if (count > BANDS) {
+    lane_serial(build, multipass_chain, daw_khs_lane(module, BANDS));
   }
-  DAW_DEVICE *bands = add(b, c, DAW_EFFECT_RACK);
+
+  DAW_DEVICE *bands = add(build, multipass_chain, DAW_EFFECT_RACK);
   if (!bands) {
-    end(b, &made, was, NULL, m, proxy);
+    end(build, &made, was, NULL, module, proxy);
     return NULL;
   }
+
   /* its crossovers ours exactly (bilinear Linkwitz-Riley, 24 dB, the
    * lower bands through the allpasses above: its impulse within -127
    * dB), 784 frames late as a pure delay -- its latency, compensated
    * (measured through vst3host: notes/render-tests.md) */
   bands->split = DAW_RACK_BANDS;
   double lo = 20;
+
   for (int k = 0; k < BANDS - 1; k++) {
     char key[32];
     snprintf(key, sizeof key, "split_%d_frequency", k + 1);
     /* each above the one before: ours split in order */
-    lo = clamp(daw_khs_num(m, key, lo), lo, 20000);
+    lo = clamp(daw_khs_num(module, key, lo), lo, 20000);
     bands->params[DAW_RACK_SPLIT(k)] = (float)lo;
   }
-  for (size_t k = 0; k < n && k < BANDS && !b->failed; k++) {
+
+  for (size_t k = 0; k < count && k < BANDS && !build->failed; k++) {
     char name[16];
     snprintf(name, sizeof name, "Band %zu", k + 1);
     DAW_CHAIN *band = daw_rack_add_chain(bands, name);
+
     if (!band) {
-      b->failed = 1;
+      build->failed = 1;
       break;
     }
-    lane_chain(b, band, daw_khs_lane(m, k));
+
+    lane_chain(build, band, daw_khs_lane(module, k));
     /* a band muted is silent (measured), not passed as it came */
-    band->mixer.mute |= daw_khs_bool(daw_khs_lane(m, k), "mute", 0);
+    band->mixer.mute |= daw_khs_bool(daw_khs_lane(module, k), "mute", 0);
   }
-  if (n > BANDS + 1 && !b->failed) {
-    lane_serial(b, c, daw_khs_lane(m, BANDS + 1));
+
+  if (count > BANDS + 1 && !build->failed) {
+    lane_serial(build, multipass_chain, daw_khs_lane(module, BANDS + 1));
   }
-  end(b, &made, was, rack, m, proxy);
-  said(b, "its bands", ours0, held0);
-  return b->failed ? NULL : rack;
+
+  end(build, &made, was, rack, module, proxy);
+  said(build, "its bands", ours0, held0);
+  return build->failed ? NULL : rack;
 }
 
-DAW_DEVICE *daw_khs_snap_heap(DAW_KHS_BUILD *b, DAW_CHAIN *ch,
-                              const CTUI_JSON *m) {
-  const int ours0 = b->ours, held0 = b->placeholders;
+DAW_DEVICE *daw_khs_snap_heap(DAW_KHS_BUILD *build, DAW_CHAIN *chain,
+                              const CTUI_JSON *module) {
+  const int ours0 = build->ours;
+  const int held0 = build->placeholders;
   DAW_DEVICE *rack;
   const CTUI_JSON *proxy;
-  DAW_CHAIN *c = outer(b, ch, m, "Snap Heap", &rack, &proxy);
-  size_t n = daw_khs_lanes(m);
+  DAW_CHAIN *snap_heap_chain =
+      outer(build, chain, module, "Snap Heap", &rack, &proxy);
+  size_t count = daw_khs_lanes(module);
   MADES made;
   void *was;
-  begin(b, &made, &was);
-  n = n < LANES ? n : LANES;
-  for (size_t l = 0; c && l < n && !b->failed;) {
+  begin(build, &made, &was);
+  count = count < LANES ? count : LANES;
+
+  for (size_t len = 0; snap_heap_chain && len < count && !build->failed;) {
     /* routing_k links lane k (1-based) with lane k + 1 */
-    size_t g = l;
+    size_t g = len;
     for (;;) {
       char key[16];
       snprintf(key, sizeof key, "routing_%zu", g + 1);
-      if (g + 1 >= n || !daw_khs_bool(m, key, 0)) {
+
+      if (g + 1 >= count || !daw_khs_bool(module, key, 0)) {
         break;
       }
+
       g++;
     }
-    if (g == l) {
-      lane_serial(b, c, daw_khs_lane(m, l));
-    } else {
-      DAW_DEVICE *par = add(b, c, DAW_EFFECT_RACK);
-      for (size_t k = l; par && k <= g && !b->failed; k++) {
+
+    if (g == len) {
+      lane_serial(build, snap_heap_chain, daw_khs_lane(module, len));
+    }
+
+    else {
+      DAW_DEVICE *par = add(build, snap_heap_chain, DAW_EFFECT_RACK);
+      for (size_t k = len; par && k <= g && !build->failed; k++) {
         char name[16];
         snprintf(name, sizeof name, "Lane %zu", k + 1);
         DAW_CHAIN *lane = daw_rack_add_chain(par, name);
+
         if (!lane) {
-          b->failed = 1;
+          build->failed = 1;
           break;
         }
-        lane_chain(b, lane, daw_khs_lane(m, k));
+
+        lane_chain(build, lane, daw_khs_lane(module, k));
       }
     }
-    l = g + 1;
+
+    len = g + 1;
   }
-  end(b, &made, was, c ? rack : NULL, m, proxy);
-  said(b, "its lanes", ours0, held0);
-  return c && !b->failed ? rack : NULL;
+
+  end(build, &made, was, snap_heap_chain ? rack : NULL, module, proxy);
+  said(build, "its lanes", ours0, held0);
+  return snap_heap_chain && !build->failed ? rack : NULL;
 }

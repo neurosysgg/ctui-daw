@@ -37,20 +37,20 @@ int daw_pack_work_dir(const char *path, char *buf, size_t cap) {
                            buf, cap);
 }
 
-static void put_le16(unsigned char *p, unsigned v) {
-  p[0] = (unsigned char)(v & 0xff);
-  p[1] = (unsigned char)((v >> 8) & 0xff);
+static void put_le16(unsigned char *bytes, unsigned value) {
+  bytes[0] = (unsigned char)(value & 0xff);
+  bytes[1] = (unsigned char)((value >> 8) & 0xff);
 }
 
-static void put_le32(unsigned char *p, uint32_t v) {
+static void put_le32(unsigned char *bytes, uint32_t value) {
   for (int i = 0; i < 4; i++) {
-    p[i] = (unsigned char)((v >> (8 * i)) & 0xff);
+    bytes[i] = (unsigned char)((value >> (8 * i)) & 0xff);
   }
 }
 
-static uint32_t le32(const unsigned char *p) {
-  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-         (uint32_t)p[3] << 24;
+static uint32_t le32(const unsigned char *bytes) {
+  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
 /* --- writing: the gzip's members ------------------------------------------ */
@@ -64,86 +64,102 @@ typedef struct {
 } GZ;
 
 /* stored deflate blocks of at most 65535 bytes, the last one final */
-static size_t stored(const unsigned char *src, size_t n, unsigned char *dst) {
-  size_t at = 0, o = 0;
+static size_t stored(const unsigned char *src, size_t len, unsigned char *dst) {
+  size_t at = 0;
+  size_t off = 0;
+
   do {
-    const size_t k = n - at > 65535 ? 65535 : n - at;
-    dst[o] = at + k == n ? 1 : 0;
-    put_le16(dst + o + 1, (unsigned)k);
-    put_le16(dst + o + 3, (unsigned)(~k & 0xffff));
-    memcpy(dst + o + 5, src + at, k);
-    o += 5 + k;
-    at += k;
-  } while (at < n);
-  return o;
+    const size_t part = len - at > 65535 ? 65535 : len - at;
+    dst[off] = at + part == len ? 1 : 0;
+    put_le16(dst + off + 1, (unsigned)part);
+    put_le16(dst + off + 3, (unsigned)(~part & 0xffff));
+    memcpy(dst + off + 5, src + at, part);
+    off += 5 + part;
+    at += part;
+  } while (at < len);
+
+  return off;
 }
 
-static void gz_flush(GZ *g) {
-  if (!g->n || g->failed) {
-    g->n = 0;
+static void gz_flush(GZ *gz) {
+  if (!gz->n || gz->failed) {
+    gz->n = 0;
     return;
   }
+
   /* ctui's deflate where it's smaller than storing it */
   size_t zlen = 0;
-  unsigned char *z = ctui_deflate_compress(g->blk, g->n, &zlen);
-  const size_t store_len = g->n + 5 * ((g->n + 65534) / 65535);
+  unsigned char *packed = ctui_deflate_compress(gz->blk, gz->n, &zlen);
+  const size_t store_len = gz->n + 5 * ((gz->n + 65534) / 65535);
   unsigned char *raw = NULL;
   size_t rlen;
-  if (z && zlen > 6 && zlen - 6 < store_len) {
-    raw = z + 2; /* the zlib framing off: a raw deflate stream */
+
+  if (packed && zlen > 6 && zlen - 6 < store_len) {
+    raw = packed + 2; /* the zlib framing off: a raw deflate stream */
     rlen = zlen - 6;
-  } else {
-    free(z);
-    z = malloc(store_len);
-    if (!z) {
-      g->failed = 1;
+  }
+
+  else {
+    free(packed);
+    packed = malloc(store_len);
+
+    if (!packed) {
+      gz->failed = 1;
       return;
     }
-    raw = z;
-    rlen = stored(g->blk, g->n, z);
+
+    raw = packed;
+    rlen = stored(gz->blk, gz->n, packed);
   }
+
   /* ID1 ID2 CM FLG(FEXTRA) MTIME XFL OS(unix), XLEN 8: "CD", 4 bytes */
   const unsigned char head[16] = {0x1f, 0x8b, 8, 4, 0,   0,   0, 0,
                                   0,    3,    8, 0, 'C', 'D', 4, 0};
-  unsigned char tail[8], ext[4];
+  unsigned char tail[8];
+  unsigned char ext[4];
+
   put_le32(ext, (uint32_t)rlen);
-  put_le32(tail, daw_crc32(0, g->blk, g->n));
-  put_le32(tail + 4, (uint32_t)g->n);
-  if (fwrite(head, 1, 16, g->out) != 16 || fwrite(ext, 1, 4, g->out) != 4 ||
-      fwrite(raw, 1, rlen, g->out) != rlen || fwrite(tail, 1, 8, g->out) != 8) {
-    g->failed = 1;
+  put_le32(tail, daw_crc32(0, gz->blk, gz->n));
+  put_le32(tail + 4, (uint32_t)gz->n);
+
+  if (fwrite(head, 1, 16, gz->out) != 16 || fwrite(ext, 1, 4, gz->out) != 4 ||
+      fwrite(raw, 1, rlen, gz->out) != rlen ||
+      fwrite(tail, 1, 8, gz->out) != 8) {
+    gz->failed = 1;
   }
-  g->packed += 28 + rlen;
-  free(z);
-  g->n = 0;
+
+  gz->packed += 28 + rlen;
+  free(packed);
+  gz->n = 0;
 }
 
-static void gz_put(GZ *g, const void *data, size_t len) {
-  const unsigned char *p = data;
-  while (len && !g->failed) {
-    const size_t k = BLOCK - g->n < len ? BLOCK - g->n : len;
-    memcpy(g->blk + g->n, p, k);
-    g->n += k;
-    p += k;
-    len -= k;
-    if (g->n == BLOCK) {
-      gz_flush(g);
+static void gz_put(GZ *gz, const void *data, size_t len) {
+  const unsigned char *bytes = data;
+  while (len && !gz->failed) {
+    const size_t part = BLOCK - gz->n < len ? BLOCK - gz->n : len;
+    memcpy(gz->blk + gz->n, bytes, part);
+    gz->n += part;
+    bytes += part;
+    len -= part;
+
+    if (gz->n == BLOCK) {
+      gz_flush(gz);
     }
   }
 }
 
 /* --- writing: the tar -------------------------------------------------- */
 
-static void octal(char *field, size_t width, uint64_t v) {
+static void octal(char *field, size_t width, uint64_t value) {
   /* width - 1 digits, then a NUL */
   field[width - 1] = '\0';
   for (size_t i = width - 1; i-- > 0;) {
-    field[i] = (char)('0' + (v & 7));
-    v >>= 3;
+    field[i] = (char)('0' + (value & 7));
+    value >>= 3;
   }
 }
 
-static void header(GZ *g, const char *name, const char *prefix, char type,
+static void header(GZ *gz, const char *name, const char *prefix, char type,
                    uint64_t size, uint64_t mtime, unsigned mode) {
   char h[512];
   memset(h, 0, sizeof h);
@@ -157,22 +173,25 @@ static void header(GZ *g, const char *name, const char *prefix, char type,
   h[156] = type;
   memcpy(h + 257, "ustar", 6);
   memcpy(h + 263, "00", 2);
+
   if (prefix) {
     memcpy(h + 345, prefix, strlen(prefix) < 155 ? strlen(prefix) : 155);
   }
+
   unsigned sum = 0;
   for (size_t i = 0; i < sizeof h; i++) {
     sum += (unsigned char)h[i];
   }
+
   octal(h + 148, 7, sum);
   h[155] = ' ';
-  gz_put(g, h, sizeof h);
+  gz_put(gz, h, sizeof h);
 }
 
-static void pad(GZ *g, uint64_t size) {
+static void pad(GZ *gz, uint64_t size) {
   static const char zero[512];
   if (size % 512) {
-    gz_put(g, zero, 512 - (size_t)(size % 512));
+    gz_put(gz, zero, 512 - (size_t)(size % 512));
   }
 }
 
@@ -181,49 +200,61 @@ static size_t pax_record(char *out, size_t cap, const char *key,
                          const char *value) {
   const size_t body = 1 + strlen(key) + 1 + strlen(value) + 1;
   size_t len = body + 1;
+
   while (len != body + (size_t)snprintf(NULL, 0, "%zu", len)) {
     len = body + (size_t)snprintf(NULL, 0, "%zu", len);
   }
-  const int n = snprintf(out, cap, "%zu %s=%s\n", len, key, value);
-  return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+
+  const int written = snprintf(out, cap, "%zu %s=%s\n", len, key, value);
+  return written > 0 && (size_t)written < cap ? (size_t)written : 0;
 }
 
 /* an entry's header: ustar's name and prefix where the path fits, a pax
  * header before it where it doesn't (or the size is past ustar's) */
-static void entry(GZ *g, const char *path, char type, uint64_t size,
+static void entry(GZ *gz, const char *path, char type, uint64_t size,
                   uint64_t mtime, unsigned mode) {
-  const size_t n = strlen(path);
+  const size_t text_len = strlen(path);
   char prefix[156] = "";
   const char *name = path;
-  int fits = n <= 100;
-  for (size_t i = n; !fits && i-- > 0;) {
-    if (path[i] == '/' && i <= 155 && n - i - 1 <= 100 && n - i - 1 > 0) {
+  int fits = text_len <= 100;
+
+  for (size_t i = text_len; !fits && i-- > 0;) {
+    if (path[i] == '/' && i <= 155 && text_len - i - 1 <= 100 &&
+        text_len - i - 1 > 0) {
       memcpy(prefix, path, i);
       prefix[i] = '\0';
       name = path + i + 1;
       fits = 1;
     }
   }
+
   const int big = size > 077777777777ull;
   if (!fits || big) {
-    char rec[4400], num[32];
+    char rec[4400];
+    char num[32];
     size_t len = 0;
+
     if (!fits) {
       len += pax_record(rec, sizeof rec, "path", path);
     }
+
     if (big) {
       snprintf(num, sizeof num, "%llu", (unsigned long long)size);
       len += pax_record(rec + len, sizeof rec - len, "size", num);
     }
-    header(g, "PaxHeader", NULL, 'x', len, mtime, 0644);
-    gz_put(g, rec, len);
-    pad(g, len);
+
+    header(gz, "PaxHeader", NULL, 'x', len, mtime, 0644);
+    gz_put(gz, rec, len);
+    pad(gz, len);
+
     if (!fits) {
       prefix[0] = '\0';
       name = path; /* cut at 100: the pax path is the one read */
     }
   }
-  header(g, name, prefix[0] ? prefix : NULL, type, big ? 0 : size, mtime, mode);
+
+  header(gz, name, prefix[0] ? prefix : NULL, type, big ? 0 : size, mtime,
+         mode);
 }
 
 static int by_name(const void *a, const void *b) {
@@ -232,156 +263,198 @@ static int by_name(const void *a, const void *b) {
 
 /* dir/rel's entries into the tar under top/rel, names sorted (the same
  * folder packs to the same bytes) */
-static int add_dir(GZ *g, const char *dir, const char *rel, const char *top,
-                   DAW_PACK_STATS *st, char *err, size_t errlen) {
+static int add_dir(GZ *gz, const char *dir, const char *rel, const char *top,
+                   DAW_PACK_STATS *stats, char *err, size_t errlen) {
   char here[4096];
   snprintf(here, sizeof here, "%s%s%s", dir, rel[0] ? "/" : "", rel);
-  DAW_OS_DIR *d = daw_os_opendir(here);
-  if (!d) {
+  DAW_OS_DIR *folder = daw_os_opendir(here);
+
+  if (!folder) {
     snprintf(err, errlen, "%s: %s", here, strerror(errno));
     return 0;
   }
+
   char **names = NULL;
-  size_t n = 0;
-  const DAW_OS_DIRENT *de;
+  size_t len = 0;
+  const DAW_OS_DIRENT *the_entry;
   int ok = 1;
-  while (ok && (de = daw_os_readdir(d)) != NULL) {
+
+  while (ok && (the_entry = daw_os_readdir(folder)) != NULL) {
     /* dot files (the live hint's, an editor's) and half-written files
      * aren't the project's */
-    if (de->d_name[0] == '.' || daw_file_has_ext(de->d_name, ".tmp") ||
-        daw_file_has_ext(de->d_name, ".bak") ||
-        !strcmp(de->d_name, "ctui.log")) {
+    if (the_entry->d_name[0] == '.' ||
+        daw_file_has_ext(the_entry->d_name, ".tmp") ||
+        daw_file_has_ext(the_entry->d_name, ".bak") ||
+        !strcmp(the_entry->d_name, "ctui.log")) {
       continue;
     }
-    char **m = realloc(names, (n + 1) * sizeof *names);
-    ok = m && (m[n] = strdup(de->d_name)) != NULL;
+
+    char **m = realloc(names, (len + 1) * sizeof *names);
+    ok = m && (m[len] = strdup(the_entry->d_name)) != NULL;
+
     if (m) {
       names = m;
-      n += ok;
+      len += ok;
     }
   }
-  daw_os_closedir(d);
+
+  daw_os_closedir(folder);
   if (!ok) {
     snprintf(err, errlen, "out of memory");
   }
-  if (n) {
-    qsort(names, n, sizeof *names, by_name);
+
+  if (len) {
+    qsort(names, len, sizeof *names, by_name);
   }
-  for (size_t i = 0; ok && i < n; i++) {
-    char sub[4096], full[8200], in_tar[4400];
+
+  for (size_t i = 0; ok && i < len; i++) {
+    char sub[4096];
+    char full[8200];
+    char in_tar[4400];
+
     snprintf(sub, sizeof sub, "%s%s%s", rel, rel[0] ? "/" : "", names[i]);
     snprintf(full, sizeof full, "%s/%s", dir, sub);
     snprintf(in_tar, sizeof in_tar, "%s/%s", top, sub);
-    struct stat s, l;
-    if (stat(full, &s) != 0) {
+    struct stat file_info;
+    struct stat other_file_info;
+
+    if (stat(full, &file_info) != 0) {
       continue; /* gone meanwhile, or a broken link */
     }
-    if (S_ISDIR(s.st_mode) && !daw_os_lstat(full, &l) && daw_os_is_link(&l)) {
+
+    if (S_ISDIR(file_info.st_mode) && !daw_os_lstat(full, &other_file_info) &&
+        daw_os_is_link(&other_file_info)) {
       /* a link to a file goes in as the file; to a folder it could take
        * anything, a library or the whole home, or never end */
       snprintf(err, errlen, "%s is a link to a folder: not packed", sub);
       ok = 0;
       break;
     }
-    if (S_ISDIR(s.st_mode)) {
+
+    if (S_ISDIR(file_info.st_mode)) {
       char slashed[4402];
       snprintf(slashed, sizeof slashed, "%s/", in_tar);
-      entry(g, slashed, '5', 0, (uint64_t)s.st_mtime, 0755);
-      ok = add_dir(g, dir, sub, top, st, err, errlen);
+      entry(gz, slashed, '5', 0, (uint64_t)file_info.st_mtime, 0755);
+      ok = add_dir(gz, dir, sub, top, stats, err, errlen);
       continue;
     }
-    if (!S_ISREG(s.st_mode)) {
+
+    if (!S_ISREG(file_info.st_mode)) {
       continue;
     }
-    FILE *f = fopen(full, "rb");
-    if (!f) {
+
+    FILE *file = fopen(full, "rb");
+    if (!file) {
       snprintf(err, errlen, "%s: %s", full, strerror(errno));
       ok = 0;
       break;
     }
-    entry(g, in_tar, '0', (uint64_t)s.st_size, (uint64_t)s.st_mtime,
-          s.st_mode & 0111 ? 0755 : 0644);
+
+    entry(gz, in_tar, '0', (uint64_t)file_info.st_size,
+          (uint64_t)file_info.st_mtime, file_info.st_mode & 0111 ? 0755 : 0644);
     unsigned char buf[65536];
-    uint64_t left = (uint64_t)s.st_size;
+    uint64_t left = (uint64_t)file_info.st_size;
+
     while (left) {
       const size_t want = left < sizeof buf ? (size_t)left : sizeof buf;
-      const size_t got = fread(buf, 1, want, f);
-      gz_put(g, buf, got);
+      const size_t got = fread(buf, 1, want, file);
+
+      gz_put(gz, buf, got);
       left -= got;
+
       if (got < want) {
         break; /* shorter than it was: said below */
       }
     }
-    fclose(f);
+
+    fclose(file);
     if (left) {
       snprintf(err, errlen, "%s: changed while packed", full);
       ok = 0;
       break;
     }
-    pad(g, (uint64_t)s.st_size);
-    st->files++;
-    st->bytes += (uint64_t)s.st_size;
+
+    pad(gz, (uint64_t)file_info.st_size);
+    stats->files++;
+    stats->bytes += (uint64_t)file_info.st_size;
   }
-  for (size_t i = 0; i < n; i++) {
+
+  for (size_t i = 0; i < len; i++) {
     free(names[i]);
   }
+
   free(names);
   return ok;
 }
 
-int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *st,
+int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *stats,
                    char *err, size_t errlen) {
   DAW_PACK_STATS mine = {0};
-  st = st ? st : &mine;
-  *st = (DAW_PACK_STATS){0};
+  stats = stats ? stats : &mine;
+  *stats = (DAW_PACK_STATS){0};
   /* the top folder named after the folder */
   char top[1024];
   snprintf(top, sizeof top, "%s", dir);
-  size_t tl = strlen(top);
-  while (tl > 1 && top[tl - 1] == '/') {
-    top[--tl] = '\0';
+  size_t len = strlen(top);
+
+  while (len > 1 && top[len - 1] == '/') {
+    top[--len] = '\0';
   }
+
   const char *slash = strrchr(top, '/');
   const char *name = slash ? slash + 1 : top;
+
   if (!name[0] || !strcmp(name, ".") || !strcmp(name, "..")) {
     snprintf(err, errlen, "%s: name the folder itself", dir);
     return 0;
   }
+
   char tmp[4200];
   snprintf(tmp, sizeof tmp, "%s.tmp", out);
-  GZ g = {.out = fopen(tmp, "wb"), .blk = malloc(BLOCK)};
-  if (!g.out || !g.blk) {
+  GZ gz = {.out = fopen(tmp, "wb"), .blk = malloc(BLOCK)};
+
+  if (!gz.out || !gz.blk) {
     snprintf(err, errlen, "%s: %s", tmp, strerror(errno));
-    if (g.out) {
-      fclose(g.out);
+    if (gz.out) {
+      fclose(gz.out);
       remove(tmp);
     }
-    free(g.blk);
+
+    free(gz.blk);
     return 0;
   }
+
   char topdir[1100];
   snprintf(topdir, sizeof topdir, "%s/", name);
-  struct stat s;
-  entry(&g, topdir, '5', 0, stat(dir, &s) ? 0 : (uint64_t)s.st_mtime, 0755);
-  int ok = add_dir(&g, top, "", name, st, err, errlen);
+  struct stat file_info;
+  entry(&gz, topdir, '5', 0,
+        stat(dir, &file_info) ? 0 : (uint64_t)file_info.st_mtime, 0755);
+
+  int ok = add_dir(&gz, top, "", name, stats, err, errlen);
   static const char end[1024];
-  gz_put(&g, end, sizeof end); /* the end of the archive: two zero blocks */
-  gz_flush(&g);
-  free(g.blk);
-  if (ok && g.failed) {
+
+  gz_put(&gz, end, sizeof end); /* the end of the archive: two zero blocks */
+  gz_flush(&gz);
+  free(gz.blk);
+
+  if (ok && gz.failed) {
     snprintf(err, errlen, "%s: %s", tmp, strerror(errno));
     ok = 0;
   }
+
   const int was = ok;
-  ok = !fclose(g.out) && ok;
+  ok = !fclose(gz.out) && ok;
+
   if (!ok || daw_os_rename(tmp, out)) {
     if (was) {
       snprintf(err, errlen, "%s: %s", out, strerror(errno));
     }
+
     remove(tmp);
     return 0;
   }
-  st->packed = g.packed;
+
+  stats->packed = gz.packed;
   return 1;
 }
 
@@ -410,251 +483,318 @@ typedef struct {
   int failed;
 } TAR;
 
-static uint64_t num_field(const unsigned char *p, size_t width) {
-  if (p[0] & 0x80) { /* base-256 (GNU, star) */
-    uint64_t v = 0;
+static uint64_t num_field(const unsigned char *bytes, size_t width) {
+  if (bytes[0] & 0x80) {
+    /* base-256 (GNU, star) */
+    uint64_t value = 0;
     for (size_t i = 1; i < width; i++) {
-      v = v << 8 | p[i];
+      value = value << 8 | bytes[i];
     }
-    return v;
+
+    return value;
   }
-  uint64_t v = 0;
+
+  uint64_t value = 0;
   size_t i = 0;
-  while (i < width && p[i] == ' ') {
+
+  while (i < width && bytes[i] == ' ') {
     i++;
   }
-  for (; i < width && p[i] >= '0' && p[i] <= '7'; i++) {
-    v = v << 3 | (uint64_t)(p[i] - '0');
+
+  for (; i < width && bytes[i] >= '0' && bytes[i] <= '7'; i++) {
+    value = value << 3 | (uint64_t)(bytes[i] - '0');
   }
-  return v;
+
+  return value;
 }
 
-static int fail(TAR *t, const char *why, const char *what) {
-  snprintf(t->err, t->errlen, "%s%s%s", why, what ? ": " : "",
+static int fail(TAR *tar, const char *why, const char *what) {
+  snprintf(tar->err, tar->errlen, "%s%s%s", why, what ? ": " : "",
            what ? what : "");
-  t->failed = 1;
+  tar->failed = 1;
   return 0;
 }
 
 /* an entry's path below the folder: the package's top folder dropped,
  * "./" too; NULL for the top folder itself, refused (err) when it would
  * leave the folder */
-static const char *below(TAR *t, char *path) {
+static const char *below(TAR *tar, char *path) {
   while (path[0] == '.' && path[1] == '/') {
     path += 2;
   }
+
   if (path[0] == '/') {
-    fail(t, "an absolute path in the package", path);
+    fail(tar, "an absolute path in the package", path);
     return NULL;
   }
+
   char *slash = strchr(path, '/');
   char *rel = slash ? slash + 1 : path;
-  size_t n = strlen(rel);
-  while (n && rel[n - 1] == '/') {
-    rel[--n] = '\0';
+  size_t len = strlen(rel);
+
+  while (len && rel[len - 1] == '/') {
+    rel[--len] = '\0';
   }
-  if (!n) {
+
+  if (!len) {
     return NULL;
   }
+
   for (const char *c = rel; *c;) {
-    const char *e = strchr(c, '/');
-    const size_t k = e ? (size_t)(e - c) : strlen(c);
-    if (k == 0 || (k == 2 && c[0] == '.' && c[1] == '.') ||
-        (k == 1 && c[0] == '.')) {
-      fail(t, "a path leaving the folder in the package", rel);
+    const char *found = strchr(c, '/');
+    const size_t text_len = found ? (size_t)(found - c) : strlen(c);
+
+    if (text_len == 0 || (text_len == 2 && c[0] == '.' && c[1] == '.') ||
+        (text_len == 1 && c[0] == '.')) {
+      fail(tar, "a path leaving the folder in the package", rel);
       return NULL;
     }
-    c += k + (e != NULL);
+
+    c += text_len + (found != NULL);
   }
+
   return rel;
 }
 
-static void pax_parse(TAR *t) {
+static void pax_parse(TAR *tar) {
   size_t at = 0;
-  while (at < t->meta_n) {
-    char *sp = memchr(t->meta + at, ' ', t->meta_n - at);
-    const size_t len = (size_t)strtoull(t->meta + at, NULL, 10);
-    if (!sp || len == 0 || len > t->meta_n - at ||
-        sp + 1 > t->meta + at + len) {
+  while (at < tar->meta_n) {
+    char *found = memchr(tar->meta + at, ' ', tar->meta_n - at);
+    const size_t len = (size_t)strtoull(tar->meta + at, NULL, 10);
+
+    if (!found || len == 0 || len > tar->meta_n - at ||
+        found + 1 > tar->meta + at + len) {
       return;
     }
-    char *kv = sp + 1, *eq = memchr(kv, '=', (size_t)(t->meta + at + len - kv));
-    const size_t vlen = eq ? (size_t)(t->meta + at + len - 1 - (eq + 1)) : 0;
+
+    char *kv = found + 1;
+    char *eq = memchr(kv, '=', (size_t)(tar->meta + at + len - kv));
+    const size_t vlen = eq ? (size_t)(tar->meta + at + len - 1 - (eq + 1)) : 0;
+
     if (eq && (size_t)(eq - kv) == 4 && !memcmp(kv, "path", 4) &&
-        vlen < sizeof t->next_path) {
-      memcpy(t->next_path, eq + 1, vlen);
-      t->next_path[vlen] = '\0';
-    } else if (eq && (size_t)(eq - kv) == 4 && !memcmp(kv, "size", 4)) {
-      t->next_size = strtoull(eq + 1, NULL, 10);
-      t->has_size = 1;
+        vlen < sizeof tar->next_path) {
+      memcpy(tar->next_path, eq + 1, vlen);
+      tar->next_path[vlen] = '\0';
     }
+
+    else if (eq && (size_t)(eq - kv) == 4 && !memcmp(kv, "size", 4)) {
+      tar->next_size = strtoull(eq + 1, NULL, 10);
+      tar->has_size = 1;
+    }
+
     at += len;
   }
 }
 
 /* the file written whole: closed, its time the package's (a project's
  * "saved" stays when it was, and its package isn't older than it) */
-static void close_file(TAR *t) {
-  if (!t->f) {
+static void close_file(TAR *tar) {
+  if (!tar->f) {
     return;
   }
-  if (fclose(t->f)) {
-    fail(t, strerror(errno), "a file of the package");
+
+  if (fclose(tar->f)) {
+    fail(tar, strerror(errno), "a file of the package");
   }
-  t->f = NULL;
-  daw_os_set_mtime(t->file, (int64_t)t->mtime);
+
+  tar->f = NULL;
+  daw_os_set_mtime(tar->file, (int64_t)tar->mtime);
 }
 
-static int tar_header(TAR *t) {
-  const unsigned char *h = t->head;
+static int tar_header(TAR *tar) {
+  const unsigned char *h = tar->head;
   int zero = 1;
+
   for (size_t i = 0; i < 512 && zero; i++) {
     zero = !h[i];
   }
+
   if (zero) {
-    if (++t->zeros == 2) {
-      t->state = T_END;
+    if (++tar->zeros == 2) {
+      tar->state = T_END;
     }
+
     return 1;
   }
-  t->zeros = 0;
+
+  tar->zeros = 0;
   unsigned sum = 0;
+
   for (size_t i = 0; i < 512; i++) {
     sum += i >= 148 && i < 156 ? ' ' : h[i];
   }
+
   if (num_field(h + 148, 8) != sum) {
-    return fail(t, "a broken tar header in the package", NULL);
+    return fail(tar, "a broken tar header in the package", NULL);
   }
+
   uint64_t size = num_field(h + 124, 12);
   char path[4096];
-  if (t->next_path[0]) {
-    snprintf(path, sizeof path, "%s", t->next_path);
-  } else if (h[345] && !memcmp(h + 257, "ustar", 5)) {
+
+  if (tar->next_path[0]) {
+    snprintf(path, sizeof path, "%s", tar->next_path);
+  }
+
+  else if (h[345] && !memcmp(h + 257, "ustar", 5)) {
     snprintf(path, sizeof path, "%.155s/%.100s", (const char *)h + 345,
              (const char *)h);
-  } else {
+  }
+
+  else {
     snprintf(path, sizeof path, "%.100s", (const char *)h);
   }
+
   const char type = (char)h[156];
   if (type != 'x' && type != 'g' && type != 'L') {
-    if (t->has_size) {
-      size = t->next_size;
+    if (tar->has_size) {
+      size = tar->next_size;
     }
-    t->next_path[0] = '\0';
-    t->has_size = 0;
+
+    tar->next_path[0] = '\0';
+    tar->has_size = 0;
   }
-  t->left = size;
-  t->pad = size % 512 ? 512 - size % 512 : 0;
-  t->data = D_SKIP;
-  t->meta_n = 0;
+
+  tar->left = size;
+  tar->pad = size % 512 ? 512 - size % 512 : 0;
+  tar->data = D_SKIP;
+  tar->meta_n = 0;
+
   if (type == 'x' || type == 'L') {
     if (size >= META_MAX) {
-      return fail(t, "a header too long in the package", NULL);
+      return fail(tar, "a header too long in the package", NULL);
     }
-    t->data = type == 'x' ? D_PAX : D_LONG;
-  } else if (type == '0' || type == '\0' || type == '7' || type == '5') {
-    const char *rel = below(t, path);
-    if (t->failed) {
+
+    tar->data = type == 'x' ? D_PAX : D_LONG;
+  }
+
+  else if (type == '0' || type == '\0' || type == '7' || type == '5') {
+    const char *rel = below(tar, path);
+    if (tar->failed) {
       return 0;
     }
+
     if (rel) {
       char full[8200];
-      snprintf(full, sizeof full, "%s/%s", t->dir, rel);
+      snprintf(full, sizeof full, "%s/%s", tar->dir, rel);
+
       if (type == '5') {
         if (!daw_file_mkdirs(full)) {
-          return fail(t, strerror(errno), full);
+          return fail(tar, strerror(errno), full);
         }
-      } else {
+      }
+
+      else {
         char *slash = strrchr(full, '/');
         *slash = '\0';
         const int made = daw_file_mkdirs(full);
+
         *slash = '/';
-        t->f = made ? fopen(full, "wb") : NULL;
-        if (!t->f) {
-          return fail(t, strerror(errno), full);
+        tar->f = made ? fopen(full, "wb") : NULL;
+
+        if (!tar->f) {
+          return fail(tar, strerror(errno), full);
         }
-        snprintf(t->file, sizeof t->file, "%s", full);
-        t->mtime = (int64_t)num_field(h + 136, 12);
-        t->data = D_FILE;
-        t->st->files++;
-        t->st->bytes += size;
+
+        snprintf(tar->file, sizeof tar->file, "%s", full);
+        tar->mtime = (int64_t)num_field(h + 136, 12);
+        tar->data = D_FILE;
+        tar->st->files++;
+        tar->st->bytes += size;
       }
     }
   }
+
   /* links, devices, global pax headers: their data skipped; the first two
    * counted, a package's reader says so */
   if (type == '1' || type == '2' || type == '3' || type == '4' || type == '6') {
-    t->st->skipped++;
+    tar->st->skipped++;
   }
-  t->state = t->left ? T_DATA : t->pad ? T_PAD : T_HEAD;
-  if (t->state == T_HEAD) {
-    close_file(t);
+
+  tar->state = tar->left ? T_DATA : tar->pad ? T_PAD : T_HEAD;
+  if (tar->state == T_HEAD) {
+    close_file(tar);
   }
-  return !t->failed;
+
+  return !tar->failed;
 }
 
-static void data_done(TAR *t) {
-  close_file(t);
-  if (t->data == D_PAX) {
-    pax_parse(t);
-  } else if (t->data == D_LONG) {
-    const size_t n = strnlen(t->meta, t->meta_n);
-    if (n < sizeof t->next_path) {
-      memcpy(t->next_path, t->meta, n);
-      t->next_path[n] = '\0';
+static void data_done(TAR *tar) {
+  close_file(tar);
+  if (tar->data == D_PAX) {
+    pax_parse(tar);
+  }
+
+  else if (tar->data == D_LONG) {
+    const size_t len = strnlen(tar->meta, tar->meta_n);
+    if (len < sizeof tar->next_path) {
+      memcpy(tar->next_path, tar->meta, len);
+      tar->next_path[len] = '\0';
     }
   }
-  t->state = t->pad ? T_PAD : T_HEAD;
+
+  tar->state = tar->pad ? T_PAD : T_HEAD;
 }
 
-/* n tar bytes on */
-static int tar_feed(TAR *t, const unsigned char *p, size_t n) {
-  while (n && !t->failed) {
-    switch (t->state) {
+/* `len` tar bytes on */
+static int tar_feed(TAR *tar, const unsigned char *bytes, size_t len) {
+  while (len && !tar->failed) {
+    switch (tar->state) {
     case T_HEAD: {
-      const size_t k = 512 - t->head_n < n ? 512 - t->head_n : n;
-      memcpy(t->head + t->head_n, p, k);
-      t->head_n += k;
-      p += k;
-      n -= k;
-      if (t->head_n == 512) {
-        t->head_n = 0;
-        tar_header(t);
+      const size_t part = 512 - tar->head_n < len ? 512 - tar->head_n : len;
+      memcpy(tar->head + tar->head_n, bytes, part);
+      tar->head_n += part;
+      bytes += part;
+      len -= part;
+
+      if (tar->head_n == 512) {
+        tar->head_n = 0;
+        tar_header(tar);
       }
+
       break;
     }
+
     case T_DATA: {
-      const size_t k = t->left < n ? (size_t)t->left : n;
-      if (t->data == D_FILE && fwrite(p, 1, k, t->f) != k) {
-        return fail(t, strerror(errno), "a file of the package");
+      const size_t left = tar->left < len ? (size_t)tar->left : len;
+      if (tar->data == D_FILE && fwrite(bytes, 1, left, tar->f) != left) {
+        return fail(tar, strerror(errno), "a file of the package");
       }
-      if (t->data == D_PAX || t->data == D_LONG) {
-        memcpy(t->meta + t->meta_n, p, k);
-        t->meta_n += k;
+
+      if (tar->data == D_PAX || tar->data == D_LONG) {
+        memcpy(tar->meta + tar->meta_n, bytes, left);
+        tar->meta_n += left;
       }
-      p += k;
-      n -= k;
-      t->left -= k;
-      if (!t->left) {
-        data_done(t);
+
+      bytes += left;
+      len -= left;
+      tar->left -= left;
+
+      if (!tar->left) {
+        data_done(tar);
       }
+
       break;
     }
+
     case T_PAD: {
-      const size_t k = t->pad < n ? (size_t)t->pad : n;
-      p += k;
-      n -= k;
-      t->pad -= k;
-      if (!t->pad) {
-        t->state = T_HEAD;
+      const size_t pad = tar->pad < len ? (size_t)tar->pad : len;
+      bytes += pad;
+      len -= pad;
+      tar->pad -= pad;
+
+      if (!tar->pad) {
+        tar->state = T_HEAD;
       }
+
       break;
     }
+
     default: /* past the end: whatever follows ignored */
       return 1;
     }
   }
-  return !t->failed;
+
+  return !tar->failed;
 }
 
 /* --- reading: the gzip's members ----------------------------------------- */
@@ -665,244 +805,303 @@ typedef struct {
   size_t n, at;
 } SRC;
 
-static size_t src_read(SRC *s, void *buf, size_t n) {
-  if (s->f) {
-    return fread(buf, 1, n, s->f);
+static size_t src_read(SRC *source, void *buf, size_t len) {
+  if (source->f) {
+    return fread(buf, 1, len, source->f);
   }
-  const size_t k = s->n - s->at < n ? s->n - s->at : n;
-  memcpy(buf, s->mem + s->at, k);
-  s->at += k;
-  return k;
+
+  const size_t part =
+      source->n - source->at < len ? source->n - source->at : len;
+  memcpy(buf, source->mem + source->at, part);
+  source->at += part;
+
+  return part;
 }
 
-/* the rest of s, malloc'd (*n bytes), at most max */
-static unsigned char *src_rest(SRC *s, size_t max, size_t *n) {
-  size_t cap = 1 << 20, len = 0;
-  unsigned char *b = malloc(cap);
+/* the rest of `source`, malloc'd (*count bytes), at most max */
+static unsigned char *src_rest(SRC *source, size_t max, size_t *count) {
+  size_t cap = 1 << 20;
+  size_t len = 0;
+  unsigned char *bytes = malloc(cap);
   size_t got;
-  while (b && (got = src_read(s, b + len, cap - len)) > 0) {
+
+  while (bytes && (got = src_read(source, bytes + len, cap - len)) > 0) {
     len += got;
     if (len == cap) {
       if (cap >= max) {
-        free(b);
+        free(bytes);
         return NULL;
       }
-      unsigned char *m = realloc(b, cap * 2);
-      if (!m) {
-        free(b);
+
+      unsigned char *mask = realloc(bytes, cap * 2);
+      if (!mask) {
+        free(bytes);
         return NULL;
       }
-      b = m;
+
+      bytes = mask;
       cap *= 2;
     }
   }
-  *n = len;
-  return b;
+
+  *count = len;
+  return bytes;
 }
 
 /* a NUL-terminated field of the gzip header skipped */
-static int skip_z(SRC *s) {
-  unsigned char c;
+static int skip_z(SRC *source) {
+  unsigned char letter;
   do {
-    if (src_read(s, &c, 1) != 1) {
+    if (src_read(source, &letter, 1) != 1) {
       return 0;
     }
-  } while (c);
+  } while (letter);
+
   return 1;
 }
 
-static int inflate_feed(TAR *t, const unsigned char *in, size_t in_len,
+static int inflate_feed(TAR *tar, const unsigned char *in, size_t in_len,
                         uint32_t crc, uint32_t isize) {
   /* deflate makes at most 258 bytes of 2 bits (1032 to 1): a trailer
    * claiming more is broken, not a reason to allocate it */
   if ((uint64_t)isize > (uint64_t)in_len * 1032 + 1024) {
-    return fail(t, "a broken gzip member in the package", NULL);
+    return fail(tar, "a broken gzip member in the package", NULL);
   }
+
   unsigned char *out = malloc(isize ? isize : 1);
   if (!out) {
-    return fail(t, "out of memory", NULL);
+    return fail(tar, "out of memory", NULL);
   }
+
   int ok = ctui_inflate_raw(in, in_len, out, isize) == 0;
   if (!ok) {
-    fail(t, "a broken gzip member in the package", NULL);
-  } else if (daw_crc32(0, out, isize) != crc) {
-    ok = fail(t, "a gzip member's CRC is wrong in the package", NULL);
-  } else {
-    ok = tar_feed(t, out, isize);
+    fail(tar, "a broken gzip member in the package", NULL);
   }
+
+  else if (daw_crc32(0, out, isize) != crc) {
+    ok = fail(tar, "a gzip member's CRC is wrong in the package", NULL);
+  }
+
+  else {
+    ok = tar_feed(tar, out, isize);
+  }
+
   free(out);
   return ok;
 }
 
-static int read_members(SRC *s, TAR *t) {
+static int read_members(SRC *source, TAR *tar) {
   for (int first = 1;; first = 0) {
     unsigned char h[10];
-    const size_t got = src_read(s, h, sizeof h);
+    const size_t got = src_read(source, h, sizeof h);
+
     if (got == 0 && !first) {
       return 1;
     }
+
     if (got != sizeof h || h[0] != 0x1f || h[1] != 0x8b || h[2] != 8) {
-      return fail(t, first ? "not a gzip file" : "broken data after a member",
+      return fail(tar, first ? "not a gzip file" : "broken data after a member",
                   NULL);
     }
+
     const unsigned flg = h[3];
     int64_t clen = -1;
-    if (flg & 4) { /* FEXTRA: our member's length */
-      unsigned char xl[2], x[65535];
-      if (src_read(s, xl, 2) != 2) {
-        return fail(t, "a broken gzip header", NULL);
+
+    if (flg & 4) {
+      /* FEXTRA: our member's length */
+      unsigned char xl[2];
+      unsigned char x[65535];
+
+      if (src_read(source, xl, 2) != 2) {
+        return fail(tar, "a broken gzip header", NULL);
       }
+
       const size_t xlen = (size_t)xl[0] | (size_t)xl[1] << 8;
-      if (src_read(s, x, xlen) != xlen) {
-        return fail(t, "a broken gzip header", NULL);
+      if (src_read(source, x, xlen) != xlen) {
+        return fail(tar, "a broken gzip header", NULL);
       }
+
       for (size_t at = 0; at + 4 <= xlen;) {
         const size_t len = (size_t)x[at + 2] | (size_t)x[at + 3] << 8;
         if (x[at] == 'C' && x[at + 1] == 'D' && len == 4 && at + 8 <= xlen) {
           clen = le32(x + at + 4);
         }
+
         at += 4 + len;
       }
     }
-    if (((flg & 8) && !skip_z(s)) || ((flg & 16) && !skip_z(s))) {
-      return fail(t, "a broken gzip header", NULL);
+
+    if (((flg & 8) && !skip_z(source)) || ((flg & 16) && !skip_z(source))) {
+      return fail(tar, "a broken gzip header", NULL);
     }
+
     if (flg & 2) {
       unsigned char hc[2];
-      if (src_read(s, hc, 2) != 2) {
-        return fail(t, "a broken gzip header", NULL);
+      if (src_read(source, hc, 2) != 2) {
+        return fail(tar, "a broken gzip header", NULL);
       }
     }
+
     if (clen >= 0) {
       if ((uint64_t)clen > MEMBER_MAX) {
-        return fail(t, "a gzip member too long", NULL);
+        return fail(tar, "a gzip member too long", NULL);
       }
+
       unsigned char *in = malloc((size_t)clen + 8);
       if (!in) {
-        return fail(t, "out of memory", NULL);
+        return fail(tar, "out of memory", NULL);
       }
-      if (src_read(s, in, (size_t)clen + 8) != (size_t)clen + 8) {
+
+      if (src_read(source, in, (size_t)clen + 8) != (size_t)clen + 8) {
         free(in);
-        return fail(t, "the package ends early", NULL);
+        return fail(tar, "the package ends early", NULL);
       }
+
       const uint32_t isize = le32(in + clen + 4);
       int ok = isize <= MEMBER_MAX &&
-               inflate_feed(t, in, (size_t)clen, le32(in + clen), isize);
+               inflate_feed(tar, in, (size_t)clen, le32(in + clen), isize);
+
       if (isize > MEMBER_MAX) {
-        fail(t, "a gzip member too long", NULL);
+        fail(tar, "a gzip member too long", NULL);
       }
+
       free(in);
       if (!ok) {
         return 0;
       }
+
       continue;
     }
+
     /* a plain .tar.gz: one member, whole */
     if (!first) {
-      return fail(t, "a gzip of several members without their lengths", NULL);
+      return fail(tar, "a gzip of several members without their lengths", NULL);
     }
-    size_t n;
-    unsigned char *in = src_rest(s, WHOLE_MAX, &n);
-    if (!in || n < 8) {
+
+    size_t len;
+    unsigned char *in = src_rest(source, WHOLE_MAX, &len);
+
+    if (!in || len < 8) {
       free(in);
-      return fail(t, in ? "the package ends early" : "the package is too big",
+      return fail(tar, in ? "the package ends early" : "the package is too big",
                   NULL);
     }
-    const uint32_t isize = le32(in + n - 4);
-    const int ok = inflate_feed(t, in, n - 8, le32(in + n - 8), isize);
+
+    const uint32_t isize = le32(in + len - 4);
+    const int ok = inflate_feed(tar, in, len - 8, le32(in + len - 8), isize);
+
     free(in);
     return ok;
   }
 }
 
-static int unpack(SRC *s, const char *dir, DAW_PACK_STATS *st, char *err,
-                  size_t errlen) {
+static int unpack(SRC *source, const char *dir, DAW_PACK_STATS *stats,
+                  char *err, size_t errlen) {
   DAW_PACK_STATS mine = {0};
-  st = st ? st : &mine;
-  *st = (DAW_PACK_STATS){0};
-  DAW_OS_DIR *d = daw_os_opendir(dir);
-  if (d) {
-    const DAW_OS_DIRENT *de;
+  stats = stats ? stats : &mine;
+  *stats = (DAW_PACK_STATS){0};
+  DAW_OS_DIR *folder = daw_os_opendir(dir);
+
+  if (folder) {
+    const DAW_OS_DIRENT *entry;
     int empty = 1;
-    while (empty && (de = daw_os_readdir(d)) != NULL) {
-      empty = !strcmp(de->d_name, ".") || !strcmp(de->d_name, "..");
+
+    while (empty && (entry = daw_os_readdir(folder)) != NULL) {
+      empty = !strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..");
     }
-    daw_os_closedir(d);
+
+    daw_os_closedir(folder);
     if (!empty) {
       snprintf(err, errlen, "%s: not empty", dir);
       return 0;
     }
-  } else if (!daw_file_mkdirs(dir)) {
+  }
+
+  else if (!daw_file_mkdirs(dir)) {
     snprintf(err, errlen, "%s: %s", dir, strerror(errno));
     return 0;
   }
-  TAR *t = calloc(1, sizeof *t);
+
+  TAR *tar = calloc(1, sizeof *tar);
   char *meta = malloc(META_MAX);
-  if (!t || !meta) {
-    free(t);
+
+  if (!tar || !meta) {
+    free(tar);
     free(meta);
     snprintf(err, errlen, "out of memory");
+
     return 0;
   }
-  t->dir = dir;
-  t->st = st;
-  t->meta = meta;
-  t->err = err;
-  t->errlen = errlen;
-  int ok = read_members(s, t);
-  if (t->f) {
-    fclose(t->f);
+
+  tar->dir = dir;
+  tar->st = stats;
+  tar->meta = meta;
+  tar->err = err;
+  tar->errlen = errlen;
+  int ok = read_members(source, tar);
+
+  if (tar->f) {
+    fclose(tar->f);
   }
-  if (ok && t->state != T_END && (t->state != T_HEAD || t->head_n)) {
-    ok = fail(t, "the package ends early", NULL);
+
+  if (ok && tar->state != T_END && (tar->state != T_HEAD || tar->head_n)) {
+    ok = fail(tar, "the package ends early", NULL);
   }
+
   free(meta);
-  free(t);
+  free(tar);
   return ok;
 }
 
-int daw_pack_read(const char *pkg, const char *dir, DAW_PACK_STATS *st,
+int daw_pack_read(const char *pkg, const char *dir, DAW_PACK_STATS *stats,
                   char *err, size_t errlen) {
-  SRC s = {.f = fopen(pkg, "rb")};
-  if (!s.f) {
+  SRC source = {.f = fopen(pkg, "rb")};
+  if (!source.f) {
     snprintf(err, errlen, "%s: %s", pkg, strerror(errno));
     return 0;
   }
-  const int ok = unpack(&s, dir, st, err, errlen);
-  fclose(s.f);
+
+  const int ok = unpack(&source, dir, stats, err, errlen);
+  fclose(source.f);
   return ok;
 }
 
-int daw_pack_read_mem(const unsigned char *data, size_t n, const char *dir,
-                      DAW_PACK_STATS *st, char *err, size_t errlen) {
-  SRC s = {.mem = data, .n = n};
-  return unpack(&s, dir, st, err, errlen);
+int daw_pack_read_mem(const unsigned char *data, size_t len, const char *dir,
+                      DAW_PACK_STATS *stats, char *err, size_t errlen) {
+  SRC source = {.mem = data, .n = len};
+  return unpack(&source, dir, stats, err, errlen);
 }
 
 /* --- a package as a song ------------------------------------------------- */
 
 /* a work folder's contents removed (an unpack cut short) */
 static void clear(const char *dir) {
-  DAW_OS_DIR *d = daw_os_opendir(dir);
-  if (!d) {
+  DAW_OS_DIR *folder = daw_os_opendir(dir);
+  if (!folder) {
     return;
   }
-  const DAW_OS_DIRENT *de;
-  while ((de = daw_os_readdir(d)) != NULL) {
-    if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) {
+
+  const DAW_OS_DIRENT *entry;
+  while ((entry = daw_os_readdir(folder)) != NULL) {
+    if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) {
       continue;
     }
+
     char full[8200];
-    snprintf(full, sizeof full, "%s/%s", dir, de->d_name);
-    struct stat s;
-    if (!daw_os_lstat(full, &s) && S_ISDIR(s.st_mode)) {
+    snprintf(full, sizeof full, "%s/%s", dir, entry->d_name);
+    struct stat file_info;
+
+    if (!daw_os_lstat(full, &file_info) && S_ISDIR(file_info.st_mode)) {
       clear(full);
       rmdir(full);
-    } else {
+    }
+
+    else {
       unlink(full);
     }
   }
-  daw_os_closedir(d);
+
+  daw_os_closedir(folder);
 }
 
 int daw_pack_unpacked(const char *pkg, char *dir, size_t cap, char *err,
@@ -911,26 +1110,33 @@ int daw_pack_unpacked(const char *pkg, char *dir, size_t cap, char *err,
     snprintf(err, errlen, "%s: no cache folder for it", pkg);
     return 0;
   }
+
   char marker[4200];
   snprintf(marker, sizeof marker, "%s/" MARKER, dir);
-  struct stat s;
-  if (stat(marker, &s) == 0) {
+  struct stat file_info;
+
+  if (stat(marker, &file_info) == 0) {
     return 1;
   }
+
   clear(dir);
   if (!daw_pack_read(pkg, dir, NULL, err, errlen)) {
     return 0;
   }
+
   return daw_file_put(marker, "", err, errlen);
 }
 
 int daw_pack_beside(const char *pkg, char *dir, size_t cap) {
-  const size_t n = strlen(pkg), e = daw_file_has_ext(pkg, ".tgz") ? 4 : 7;
-  if (!daw_pack_is(pkg) || n - e + 1 > cap) {
+  const size_t len = strlen(pkg);
+  const size_t end = daw_file_has_ext(pkg, ".tgz") ? 4 : 7;
+
+  if (!daw_pack_is(pkg) || len - end + 1 > cap) {
     return 0;
   }
-  memcpy(dir, pkg, n - e);
-  dir[n - e] = '\0';
+
+  memcpy(dir, pkg, len - end);
+  dir[len - end] = '\0';
   return 1;
 }
 
@@ -940,28 +1146,35 @@ int daw_pack_open_beside(const char *pkg, char *dir, size_t cap, char *err,
     snprintf(err, errlen, "%s: not a package", pkg);
     return 0;
   }
+
   char json[4200];
   snprintf(json, sizeof json, "%s/project.json", dir);
-  struct stat s;
-  if (stat(json, &s) == 0) {
+  struct stat file_info;
+
+  if (stat(json, &file_info) == 0) {
     return 1; /* unpacked before: the folder's the one worked on */
   }
+
   /* beside it first: one cut short never passes for a project */
   char part[4200];
   snprintf(part, sizeof part, "%s.part", dir);
   clear(part);
   rmdir(part);
+
   if (!daw_pack_read(pkg, part, NULL, err, errlen)) {
     clear(part);
     rmdir(part);
     return 0;
   }
+
   rmdir(dir); /* an empty one in the way */
   if (daw_os_rename(part, dir)) {
     snprintf(err, errlen, "%s: %s", dir, strerror(errno));
     clear(part);
     rmdir(part);
+
     return 0;
   }
+
   return 1;
 }

@@ -65,8 +65,8 @@ typedef struct {
   DAW_FX_METER m; /* the input's peak, the gain: the panel's */
 } UD;
 
-static size_t ud_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t ud_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(UD);
 }
 
@@ -76,106 +76,128 @@ static float slope(float r) {
 }
 
 /* the curve, its detector and times */
-static void ud_slopes(UDSP_UDCOMP *c, const float *p, uint32_t rate) {
-  const int det = (int)(p[UD_DETECTOR] + 0.5f), power = det == UD_POWER;
+static void ud_slopes(UDSP_UDCOMP *udcomp, const float *params, uint32_t rate) {
+  const int det = (int)(params[UD_DETECTOR] + 0.5f);
+  const int power = det == UD_POWER;
   /* power: Kilohearts' level, UD_POWER_CAL hotter than ours (the
    * thresholds that much lower), held at its floor, no cap on a boost */
   const float cal = power ? UD_POWER_CAL : 0.0f;
-  udsp_udcomp_set_slopes(c, p[UD_HIGH] - cal, slope(p[UD_HIGH_RATIO]),
-                         p[UD_LOW] - cal, slope(p[UD_LOW_RATIO]), p[UD_KNEE],
+
+  udsp_udcomp_set_slopes(udcomp, params[UD_HIGH] - cal,
+                         slope(params[UD_HIGH_RATIO]), params[UD_LOW] - cal,
+                         slope(params[UD_LOW_RATIO]), params[UD_KNEE],
                          power ? UD_POWER_UP_MAX : UD_UP_MAX,
-                         power ? UD_POWER_FLOOR - cal : UD_FLOOR, p[UD_ATTACK],
-                         p[UD_RELEASE], det, rate);
+                         power ? UD_POWER_FLOOR - cal : UD_FLOOR,
+                         params[UD_ATTACK], params[UD_RELEASE], det, rate);
   if (power) {
-    udsp_udcomp_set_window(c, UD_POWER_MS, rate);
+    udsp_udcomp_set_window(udcomp, UD_POWER_MS, rate);
   }
 }
 
-static void ud_tune(UD *u) {
-  const float *p = u->p;
-  ud_slopes(&u->c, p, u->rate);
-  float n = p[UD_LOOKAHEAD] * (float)u->rate / 1000.0f + 0.5f;
-  n = n > UD_AHEAD_MAX ? UD_AHEAD_MAX : n < 0.0f ? 0.0f : n;
-  if ((uint32_t)n != u->ahead) {
+static void ud_tune(UD *updown) {
+  const float *params = updown->p;
+  ud_slopes(&updown->c, params, updown->rate);
+  float count = params[UD_LOOKAHEAD] * (float)updown->rate / 1000.0f + 0.5f;
+
+  count = count > UD_AHEAD_MAX ? UD_AHEAD_MAX : count < 0.0f ? 0.0f : count;
+  if ((uint32_t)count != updown->ahead) {
     /* a latency change: the delayed audio starts over */
-    u->ahead = (uint32_t)n;
-    u->w = 0;
-    memset(u->ring, 0, sizeof(u->ring));
+    updown->ahead = (uint32_t)count;
+    updown->w = 0;
+    memset(updown->ring, 0, sizeof(updown->ring));
   }
 }
 
 /* io the lookahead late, in place */
-static void ud_delay(UD *u, float *io, uint32_t frames) {
-  for (uint32_t i = 0; u->ahead && i < frames; i++) {
-    const uint32_t r = (u->w + UD_AHEAD_MAX - u->ahead) % UD_AHEAD_MAX;
-    const float l = io[2 * i], rr = io[2 * i + 1];
-    io[2 * i] = u->ring[2 * r];
-    io[2 * i + 1] = u->ring[2 * r + 1];
-    u->ring[2 * u->w] = l;
-    u->ring[2 * u->w + 1] = rr;
-    u->w = (u->w + 1) % UD_AHEAD_MAX;
+static void ud_delay(UD *updown, float *io, uint32_t frames) {
+  for (uint32_t i = 0; updown->ahead && i < frames; i++) {
+    const uint32_t rest =
+        (updown->w + UD_AHEAD_MAX - updown->ahead) % UD_AHEAD_MAX;
+    const float l = io[2 * i];
+    const float right = io[2 * i + 1];
+
+    io[2 * i] = updown->ring[2 * rest];
+    io[2 * i + 1] = updown->ring[2 * rest + 1];
+    updown->ring[2 * updown->w] = l;
+    updown->ring[2 * updown->w + 1] = right;
+    updown->w = (updown->w + 1) % UD_AHEAD_MAX;
   }
 }
 
-static void ud_set(void *st, uint32_t i, float v) {
-  UD *u = st;
-  u->p[i] = v;
+static void ud_set(void *state, uint32_t i, float value) {
+  UD *updown = state;
+  updown->p[i] = value;
+
   if (i == UD_IN) {
-    daw_fx_glide(&u->in, daw_fx_db(v), u->live);
-  } else if (i == UD_OUT) {
-    daw_fx_glide(&u->out, daw_fx_db(v), u->live);
-  } else if (i == UD_MIX) {
-    daw_fx_glide(&u->mix, v * 0.01f, u->live);
-  } else {
-    ud_tune(u);
+    daw_fx_glide(&updown->in, daw_fx_db(value), updown->live);
+  }
+
+  else if (i == UD_OUT) {
+    daw_fx_glide(&updown->out, daw_fx_db(value), updown->live);
+  }
+
+  else if (i == UD_MIX) {
+    daw_fx_glide(&updown->mix, value * 0.01f, updown->live);
+  }
+
+  else {
+    ud_tune(updown);
   }
 }
 
-static void ud_init(void *st, const DAW_SETUP *s, const void *data) {
+static void ud_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  UD *u = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  u->rate = s->rate;
-  udsp_udcomp_reset(&u->c);
-  udsp_smooth_init(&u->in, 1.0f, f);
-  udsp_smooth_init(&u->out, 1.0f, f);
-  udsp_smooth_init(&u->mix, 1.0f, f);
-  u->last = 1.0f;
-  daw_fx_meter_init(&u->m);
+  UD *updown = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  updown->rate = setup->rate;
+  udsp_udcomp_reset(&updown->c);
+  udsp_smooth_init(&updown->in, 1.0f, frames);
+  udsp_smooth_init(&updown->out, 1.0f, frames);
+  udsp_smooth_init(&updown->mix, 1.0f, frames);
+  updown->last = 1.0f;
+  daw_fx_meter_init(&updown->m);
 }
 
 /* the detector hears the input at its gain; the dry is the input as it
  * came (both the lookahead late) */
-static void ud_render(void *st, float *io, uint32_t frames) {
-  UD *u = st;
-  daw_fx_meter_peak(&u->m, io, frames);
+static void ud_render(void *state, float *io, uint32_t frames) {
+  UD *updown = state;
+  daw_fx_meter_peak(&updown->m, io, frames);
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float g = udsp_smooth_next(&u->in);
-    u->in_g[i] = g;
-    u->key[2 * i] = io[2 * i] * g;
-    u->key[2 * i + 1] = io[2 * i + 1] * g;
+    const float gain = udsp_smooth_next(&updown->in);
+    updown->in_g[i] = gain;
+    updown->key[2 * i] = io[2 * i] * gain;
+    updown->key[2 * i + 1] = io[2 * i + 1] * gain;
   }
-  udsp_udcomp_gain(&u->c, u->key, u->gain, frames);
-  u->last = frames ? u->gain[frames - 1] : u->last;
-  ud_delay(u, io, frames);
+
+  udsp_udcomp_gain(&updown->c, updown->key, updown->gain, frames);
+  updown->last = frames ? updown->gain[frames - 1] : updown->last;
+  ud_delay(updown, io, frames);
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float m = udsp_smooth_next(&u->mix);
-    const float g = u->in_g[i] * u->gain[i] * udsp_smooth_next(&u->out);
-    const float y = (1.0f - m) + m * g;
+    const float mix = udsp_smooth_next(&updown->mix);
+    const float gain =
+        updown->in_g[i] * updown->gain[i] * udsp_smooth_next(&updown->out);
+    const float y = (1.0f - mix) + mix * gain;
+
     io[2 * i] *= y;
     io[2 * i + 1] *= y;
   }
 }
 
-static uint32_t ud_latency(const void *st) { return ((const UD *)st)->ahead; }
+static uint32_t ud_latency(const void *state) {
+  return ((const UD *)state)->ahead;
+}
 
 static const DAW_SPLIT SPLIT = {ud_set, NULL, ud_render, NULL};
 
-static void ud_process(void *st, const DAW_PROCESS *p) {
-  UD *u = st;
-  u->live = 1;
-  daw_process_split(st, p, &SPLIT);
-  daw_fx_meter_publish(&u->m, u->last);
+static void ud_process(void *state, const DAW_PROCESS *proc) {
+  UD *updown = state;
+  updown->live = 1;
+  daw_process_split(state, proc, &SPLIT);
+  daw_fx_meter_publish(&updown->m, updown->last);
 }
 
 static const uint32_t HANDLES[] = {UD_LOW, UD_HIGH};
@@ -199,19 +221,20 @@ const DAW_DEVICE_TYPE daw_updown_type = {
     .n_pictures = N(PICTURES),
 };
 
-void daw_updown_read(const void *st, DAW_DYN_READING *out) {
-  daw_fx_meter_read(&((const UD *)st)->m, &out->level, &out->gain,
+void daw_updown_read(const void *state, DAW_DYN_READING *out) {
+  daw_fx_meter_read(&((const UD *)state)->m, &out->level, &out->gain,
                     &out->blocks);
 }
 
-float daw_updown_curve(const float *p, float in_db) {
-  UDSP_UDCOMP c;
-  udsp_udcomp_reset(&c);
-  ud_slopes(&c, p, 48000);
-  const float x = in_db + p[UD_IN];
-  const float g = udsp_gain_from_db(udsp_udcomp_curve(&c, x) - x);
-  const float m = p[UD_MIX] * 0.01f;
-  const float y =
-      (1.0f - m) + m * daw_fx_db(p[UD_IN]) * g * daw_fx_db(p[UD_OUT]);
+float daw_updown_curve(const float *params, float in_db) {
+  UDSP_UDCOMP udcomp;
+  udsp_udcomp_reset(&udcomp);
+  ud_slopes(&udcomp, params, 48000);
+  const float x = in_db + params[UD_IN];
+  const float gain = udsp_gain_from_db(udsp_udcomp_curve(&udcomp, x) - x);
+  const float mix = params[UD_MIX] * 0.01f;
+  const float y = (1.0f - mix) + mix * daw_fx_db(params[UD_IN]) * gain *
+                                     daw_fx_db(params[UD_OUT]);
+
   return in_db + udsp_db_from_gain(y);
 }

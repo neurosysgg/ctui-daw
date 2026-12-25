@@ -55,88 +55,108 @@ typedef struct {
   DAW_FX_METER m; /* the input's peak, the gain: the panel's */
 } VC;
 
-static size_t vc_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t vc_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(VC);
 }
 
-static void vc_init(void *st, const DAW_SETUP *s, const void *data) {
+static void vc_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  VC *v = st;
-  v->rate = s->rate;
-  udsp_vcomp_reset(&v->c);
+  VC *vintage = state;
+
+  vintage->rate = setup->rate;
+  udsp_vcomp_reset(&vintage->c);
+
   for (int k = 0; k < 3; k++) {
-    udsp_eq_reset(&v->key[k]);
+    udsp_eq_reset(&vintage->key[k]);
   }
-  udsp_smooth_init(&v->out, 1.0f, daw_fx_smooth_frames(s->rate));
-  daw_fx_meter_init(&v->m);
+
+  udsp_smooth_init(&vintage->out, 1.0f, daw_fx_smooth_frames(setup->rate));
+  daw_fx_meter_init(&vintage->m);
 }
 
 /* the compressor's curve as the mode has it */
-static void vc_curve(UDSP_VCOMP *c, const float *p, uint32_t rate) {
-  float thr = p[VC_THRESHOLD], ratio = p[VC_RATIO], knee = 0.0f;
-  if (p[VC_MODE] >= 1.5f) {
+static void vc_curve(UDSP_VCOMP *vcomp, const float *params, uint32_t rate) {
+  float thr = params[VC_THRESHOLD];
+  float ratio = params[VC_RATIO];
+  float knee = 0.0f;
+
+  if (params[VC_MODE] >= 1.5f) {
     thr += SMOOTH_UP;
     ratio = 1.0f + SMOOTH_SLOPE * (ratio - 1.0f);
     knee = SMOOTH_KNEE;
-  } else if (p[VC_MODE] >= 0.5f) {
+  }
+
+  else if (params[VC_MODE] >= 0.5f) {
     knee = BALANCED_KNEE;
   }
-  udsp_vcomp_set(c, thr, ratio, knee, ATTACK_K * p[VC_ATTACK],
-                 LEAK_MS(p[VC_RELEASE]), rate);
+
+  udsp_vcomp_set(vcomp, thr, ratio, knee, ATTACK_K * params[VC_ATTACK],
+                 LEAK_MS(params[VC_RELEASE]), rate);
 }
 
-static void vc_tune(VC *v) {
-  const float *p = v->p;
-  vc_curve(&v->c, p, v->rate);
-  udsp_vcomp_set_auto(&v->c, p[VC_AUTO_GAIN] >= 0.5f ? AUTO_MS : 0.0f, v->rate);
+static void vc_tune(VC *vintage) {
+  const float *params = vintage->p;
+  vc_curve(&vintage->c, params, vintage->rate);
+  udsp_vcomp_set_auto(&vintage->c,
+                      params[VC_AUTO_GAIN] >= 0.5f ? AUTO_MS : 0.0f,
+                      vintage->rate);
 }
 
-static void vc_key(VC *v) {
-  const float *p = v->p;
-  udsp_eq_set(&v->key[0], UDSP_EQ_LOW_CUT_6, p[VC_SC_HP], 0.7071f, 0.0f,
-              v->rate);
-  udsp_eq_set(&v->key[1], UDSP_EQ_BELL, p[VC_SC_BELL_FREQ],
-              BELL_Q_K * p[VC_SC_BELL_Q], 0.5f * p[VC_SC_BELL_GAIN], v->rate);
-  udsp_eq_set(&v->key[2], UDSP_EQ_HIGH_SHELF, p[VC_SC_SHELF_FREQ], SHELF_Q,
-              2.0f * p[VC_SC_SHELF_GAIN], v->rate);
+static void vc_key(VC *vintage) {
+  const float *params = vintage->p;
+  udsp_eq_set(&vintage->key[0], UDSP_EQ_LOW_CUT_6, params[VC_SC_HP], 0.7071f,
+              0.0f, vintage->rate);
+  udsp_eq_set(&vintage->key[1], UDSP_EQ_BELL, params[VC_SC_BELL_FREQ],
+              BELL_Q_K * params[VC_SC_BELL_Q], 0.5f * params[VC_SC_BELL_GAIN],
+              vintage->rate);
+  udsp_eq_set(&vintage->key[2], UDSP_EQ_HIGH_SHELF, params[VC_SC_SHELF_FREQ],
+              SHELF_Q, 2.0f * params[VC_SC_SHELF_GAIN], vintage->rate);
 }
 
-static void vc_set(void *st, uint32_t i, float x) {
-  VC *v = st;
-  v->p[i] = x;
+static void vc_set(void *state, uint32_t i, float x) {
+  VC *vintage = state;
+  vintage->p[i] = x;
+
   if (i == VC_OUTPUT) {
-    daw_fx_glide(&v->out, daw_fx_db(x), v->live);
-  } else if (i >= VC_SC_HP && i <= VC_SC_SHELF_GAIN) {
-    vc_key(v);
-  } else {
-    vc_tune(v);
+    daw_fx_glide(&vintage->out, daw_fx_db(x), vintage->live);
+  }
+
+  else if (i >= VC_SC_HP && i <= VC_SC_SHELF_GAIN) {
+    vc_key(vintage);
+  }
+
+  else {
+    vc_tune(vintage);
   }
 }
 
-static void vc_render(void *st, float *io, uint32_t frames) {
-  VC *v = st;
-  UDSP_EQ_BAND *const key[] = {&v->key[0], &v->key[1], &v->key[2]};
-  daw_fx_meter_peak(&v->m, io, frames);
-  udsp_vcomp_stereo(&v->c, key, 3, io, frames);
+static void vc_render(void *state, float *io, uint32_t frames) {
+  VC *vintage = state;
+  UDSP_EQ_BAND *const key[] = {&vintage->key[0], &vintage->key[1],
+                               &vintage->key[2]};
+
+  daw_fx_meter_peak(&vintage->m, io, frames);
+  udsp_vcomp_stereo(&vintage->c, key, 3, io, frames);
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float o = udsp_smooth_next(&v->out);
-    io[2 * i] *= o;
-    io[2 * i + 1] *= o;
+    const float out = udsp_smooth_next(&vintage->out);
+    io[2 * i] *= out;
+    io[2 * i + 1] *= out;
   }
 }
 
 static const DAW_SPLIT SPLIT = {vc_set, NULL, vc_render, NULL};
 
-static void vc_process(void *st, const DAW_PROCESS *p) {
-  VC *v = st;
-  v->live = 1;
-  daw_process_split(st, p, &SPLIT);
-  daw_fx_meter_publish(&v->m, udsp_gain_from_db(-v->c.reduction));
+static void vc_process(void *state, const DAW_PROCESS *proc) {
+  VC *vintage = state;
+  vintage->live = 1;
+  daw_process_split(state, proc, &SPLIT);
+  daw_fx_meter_publish(&vintage->m, udsp_gain_from_db(-vintage->c.reduction));
 }
 
-static void vc_idle(void *st, uint32_t frames) {
-  udsp_vcomp_idle(&((VC *)st)->c, frames);
+static void vc_idle(void *state, uint32_t frames) {
+  udsp_vcomp_idle(&((VC *)state)->c, frames);
 }
 
 static const uint32_t HANDLES[] = {VC_THRESHOLD};
@@ -160,8 +180,8 @@ const DAW_DEVICE_TYPE daw_vintagecomp_type = {
     .n_pictures = N(PICTURES),
 };
 
-void daw_vintagecomp_read(const void *st, DAW_DYN_READING *out) {
-  daw_fx_meter_read(&((const VC *)st)->m, &out->level, &out->gain,
+void daw_vintagecomp_read(const void *state, DAW_DYN_READING *out) {
+  daw_fx_meter_read(&((const VC *)state)->m, &out->level, &out->gain,
                     &out->blocks);
 }
 
@@ -169,20 +189,25 @@ void daw_vintagecomp_read(const void *st, DAW_DYN_READING *out) {
  * charges while under it and leaks always: e = v c L / (1 - L + c L)):
  * out = in - reduction(out + short), found by halving (the reduction grows
  * with out slower than out does) */
-float daw_vintagecomp_curve(const float *p, float in_db) {
-  UDSP_VCOMP c;
-  udsp_vcomp_reset(&c);
-  vc_curve(&c, p, 48000);
-  const float cl = c.charge * c.leak;
-  const float short_db = udsp_db_from_gain(cl / (1.0f - c.leak + cl));
-  float lo = in_db - 120.0f, hi = in_db;
+float daw_vintagecomp_curve(const float *params, float in_db) {
+  UDSP_VCOMP vcomp;
+  udsp_vcomp_reset(&vcomp);
+  vc_curve(&vcomp, params, 48000);
+  const float cl = vcomp.charge * vcomp.leak;
+  const float short_db = udsp_db_from_gain(cl / (1.0f - vcomp.leak + cl));
+  float lo = in_db - 120.0f;
+  float hi = in_db;
+
   for (int k = 0; k < 40; k++) {
     const float mid = 0.5f * (lo + hi);
-    if (mid + udsp_vcomp_curve(&c, mid + short_db) > in_db) {
+    if (mid + udsp_vcomp_curve(&vcomp, mid + short_db) > in_db) {
       hi = mid;
-    } else {
+    }
+
+    else {
       lo = mid;
     }
   }
-  return 0.5f * (lo + hi) + p[VC_OUTPUT];
+
+  return 0.5f * (lo + hi) + params[VC_OUTPUT];
 }

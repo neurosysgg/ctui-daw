@@ -179,11 +179,12 @@ const DAW_IRGEN_INFO *daw_irgen_at(size_t i) {
 }
 
 /* xorshift32: -1 .. 1 */
-static float rnd(uint32_t *s) {
-  *s ^= *s << 13;
-  *s ^= *s >> 17;
-  *s ^= *s << 5;
-  return (float)(int32_t)*s * (1.0f / 2147483648.0f);
+static float rnd(uint32_t *state) {
+  *state ^= *state << 13;
+  *state ^= *state >> 17;
+  *state ^= *state << 5;
+
+  return (float)(int32_t)*state * (1.0f / 2147483648.0f);
 }
 
 /* 10^(-3 t / t60): 60 dB down after t60 */
@@ -191,63 +192,71 @@ static float down60(double t, double t60) {
   return (float)udsp_exp2(-9.965784284662087 * t / t60);
 }
 
-static void band(float *x, uint32_t n, UDSP_EQ_SHAPE shape, float hz, float q,
-                 float db, uint32_t rate) {
-  UDSP_EQ_BAND b;
-  udsp_eq_reset(&b);
-  udsp_eq_set(&b, shape, hz, q, db, rate);
-  udsp_eq_stereo(&b, x, n);
+static void band(float *x, uint32_t count, UDSP_EQ_SHAPE shape, float hz,
+                 float q, float db, uint32_t rate) {
+  UDSP_EQ_BAND eq_band;
+  udsp_eq_reset(&eq_band);
+  udsp_eq_set(&eq_band, shape, hz, q, db, rate);
+  udsp_eq_stereo(&eq_band, x, count);
 }
 
 /* noise decaying per band (split at 250 Hz and 3.5 kHz) into x (stereo,
  * added), building up from start over build_ms */
-static void tail(const RECIPE *r, float *x, uint32_t n, uint32_t rate,
+static void tail(const RECIPE *recipe, float *x, uint32_t count, uint32_t rate,
                  double start, float level, uint32_t seed) {
-  float *nz = malloc(sizeof(float) * 2 * n * 4);
-  if (!nz) {
+  float *noise = malloc(sizeof(float) * 2 * count * 4);
+  if (!noise) {
     return;
   }
-  float *bands[3] = {nz + 2 * (size_t)n, nz + 4 * (size_t)n,
-                     nz + 6 * (size_t)n};
-  for (uint32_t i = 0; i < 2 * n; i++) {
-    nz[i] = rnd(&seed);
+
+  float *bands[3] = {noise + 2 * (size_t)count, noise + 4 * (size_t)count,
+                     noise + 6 * (size_t)count};
+  for (uint32_t i = 0; i < 2 * count; i++) {
+    noise[i] = rnd(&seed);
   }
-  UDSP_XOVER xo;
-  udsp_xover_reset(&xo);
-  udsp_xover_set(&xo, 3, (const float[]){250.0f, 3500.0f}, rate);
-  udsp_xover_split(&xo, nz, bands, n);
-  const float mult[3] = {r->lo, 1.0f, r->hi};
-  const double build = r->build_ms * 0.001 * rate;
-  for (uint32_t i = 0; i < n; i++) {
+
+  UDSP_XOVER xover;
+  udsp_xover_reset(&xover);
+  udsp_xover_set(&xover, 3, (const float[]){250.0f, 3500.0f}, rate);
+  udsp_xover_split(&xover, noise, bands, count);
+  const float mult[3] = {recipe->lo, 1.0f, recipe->hi};
+  const double build = recipe->build_ms * 0.001 * rate;
+
+  for (uint32_t i = 0; i < count; i++) {
     const double t = (double)i - start;
     if (t < 0.0) {
       continue;
     }
+
     double u = build > 0.0 && t < build ? t / build : 1.0;
     const float rise = (float)(u * u * (3.0 - 2.0 * u)) * level;
-    for (int b = 0; b < 3; b++) {
-      const float g = down60(t / rate, r->t60 * mult[b]) * rise;
-      x[2 * i] += bands[b][2 * i] * g;
-      x[2 * i + 1] += bands[b][2 * i + 1] * g;
+
+    for (int band = 0; band < 3; band++) {
+      const float gain = down60(t / rate, recipe->t60 * mult[band]) * rise;
+      x[2 * i] += bands[band][2 * i] * gain;
+      x[2 * i + 1] += bands[band][2 * i + 1] * gain;
     }
   }
-  free(nz);
+
+  free(noise);
 }
 
 /* the early reflections: taps spread after pre_ms, quieter as they go,
  * each panned */
-static void early(const RECIPE *r, float *x, uint32_t n, uint32_t rate,
+static void early(const RECIPE *recipe, float *x, uint32_t count, uint32_t rate,
                   uint32_t seed) {
-  for (int k = 0; k < r->er; k++) {
-    const float u = r->even ? (float)k / (float)r->er
-                            : ((float)k + 0.5f + 0.45f * rnd(&seed)) / r->er;
+  for (int k = 0; k < recipe->er; k++) {
+    const float u = recipe->even
+                        ? (float)k / (float)recipe->er
+                        : ((float)k + 0.5f + 0.45f * rnd(&seed)) / recipe->er;
     const uint32_t at =
-        (uint32_t)((r->pre_ms + r->er_ms * u) * 0.001f * (float)rate);
-    const float amp = (r->even ? 0.7f * down60(u, 1.0) : 0.9f) *
-                      (1.0f - 0.6f * (float)k / (float)r->er) *
+        (uint32_t)((recipe->pre_ms + recipe->er_ms * u) * 0.001f * (float)rate);
+    const float amp = (recipe->even ? 0.7f * down60(u, 1.0) : 0.9f) *
+                      (1.0f - 0.6f * (float)k / (float)recipe->er) *
                       (rnd(&seed) < 0.0f ? -1.0f : 1.0f);
-    const float pan = r->even ? 0.0f : rnd(&seed);
-    if (at < n) {
+    const float pan = recipe->even ? 0.0f : rnd(&seed);
+
+    if (at < count) {
       x[2 * at] += amp * (0.5f + 0.5f * pan);
       x[2 * at + 1] += amp * (0.5f - 0.5f * pan);
     }
@@ -256,126 +265,149 @@ static void early(const RECIPE *r, float *x, uint32_t n, uint32_t rate,
 
 /* an echo train, 33 / 37 ms apart, through 96 allpasses: a spring's
  * chirps, a little noise under them */
-static void spring(const RECIPE *r, float *x, uint32_t n, uint32_t rate,
-                   uint32_t seed) {
+static void spring(const RECIPE *recipe, float *x, uint32_t count,
+                   uint32_t rate, uint32_t seed) {
   const float gap[2] = {0.033f, 0.037f};
   for (int c = 0; c < 2; c++) {
     /* the sign turns each bounce */
-    float g = 1.0f;
-    for (double t = 0.0; g > 1e-3f || g < -1e-3f; t += gap[c], g *= -0.72f) {
+    float gain = 1.0f;
+    for (double t = 0.0; gain > 1e-3f || gain < -1e-3f;
+         t += gap[c], gain *= -0.72f) {
       uint32_t at = (uint32_t)(t * rate);
-      if (at < n) {
-        x[2 * at + c] += g;
+      if (at < count) {
+        x[2 * at + c] += gain;
       }
     }
   }
-  UDSP_DISPERSE *d = malloc(sizeof(*d));
-  if (d) {
-    udsp_disperse_reset(d);
-    udsp_disperse_set(d, 96.0f, 2200.0f, 1.2f, 1.5f, rate);
-    udsp_disperse_stereo(d, x, n);
-    udsp_disperse_stereo(d, x, n); /* twice: the chirps longer */
-    free(d);
+
+  UDSP_DISPERSE *disperse = malloc(sizeof(*disperse));
+  if (disperse) {
+    udsp_disperse_reset(disperse);
+    udsp_disperse_set(disperse, 96.0f, 2200.0f, 1.2f, 1.5f, rate);
+    udsp_disperse_stereo(disperse, x, count);
+    udsp_disperse_stereo(disperse, x, count); /* twice: the chirps longer */
+    free(disperse);
   }
-  tail(r, x, n, rate, 0.0, 0.05f, seed);
+
+  tail(recipe, x, count, rate, 0.0, 0.05f, seed);
 }
 
-static void render_pair(const RECIPE *r, float *x, uint32_t n, uint32_t rate,
-                        uint32_t seed) {
-  switch (r->kind) {
+static void render_pair(const RECIPE *recipe, float *x, uint32_t count,
+                        uint32_t rate, uint32_t seed) {
+  switch (recipe->kind) {
   case SPACE:
-    early(r, x, n, rate, seed * 7u + 1u);
-    tail(r, x, n, rate, (r->pre_ms + 0.4f * r->er_ms) * 0.001 * rate, 0.35f,
-         seed);
+    early(recipe, x, count, rate, seed * 7u + 1u);
+    tail(recipe, x, count, rate,
+         (recipe->pre_ms + 0.4f * recipe->er_ms) * 0.001 * rate, 0.35f, seed);
     break;
   case PLATE:
-    tail(r, x, n, rate, 0.0, 0.5f, seed);
+    tail(recipe, x, count, rate, 0.0, 0.5f, seed);
     break;
   case SPRING:
-    spring(r, x, n, rate, seed);
+    spring(recipe, x, count, rate, seed);
     break;
   case CAB:
     x[0] = x[1] = 1.0f;
-    band(x, n, UDSP_EQ_BELL, r->b1, 1.2f, r->g1, rate);
-    band(x, n, UDSP_EQ_BELL, r->b2, 1.0f, r->g2, rate);
-    band(x, n, UDSP_EQ_BELL, 500.0f, 1.4f, -3.0f, rate);
+    band(x, count, UDSP_EQ_BELL, recipe->b1, 1.2f, recipe->g1, rate);
+    band(x, count, UDSP_EQ_BELL, recipe->b2, 1.0f, recipe->g2, rate);
+    band(x, count, UDSP_EQ_BELL, 500.0f, 1.4f, -3.0f, rate);
     break;
   case GATED: {
-    tail(r, x, n, rate, 0.0, 0.5f, seed);
-    const uint32_t hold = (uint32_t)(0.25f * rate), fall = rate / 50;
-    for (uint32_t i = hold; i < n; i++) {
-      const float g =
+    tail(recipe, x, count, rate, 0.0, 0.5f, seed);
+    const uint32_t hold = (uint32_t)(0.25f * rate);
+    const uint32_t fall = rate / 50;
+
+    for (uint32_t i = hold; i < count; i++) {
+      const float gain =
           i < hold + fall ? down60((double)(i - hold) / fall, 1.0) : 0.0f;
-      x[2 * i] *= g;
-      x[2 * i + 1] *= g;
+      x[2 * i] *= gain;
+      x[2 * i + 1] *= gain;
     }
+
     break;
   }
   }
+
   /* noise is white, a room's air isn't: a tilt down past 1.5 kHz (a
    * bright plate's less, a dark one's more) */
-  const float tilt = r->kind == SPACE   ? -9.0f
-                     : r->kind == PLATE ? (r->hi > 0.8f ? -4.0f : -10.0f)
-                     : r->kind == GATED ? -6.0f
-                                        : 0.0f;
+  const float tilt = recipe->kind == SPACE ? -9.0f
+                     : recipe->kind == PLATE
+                         ? (recipe->hi > 0.8f ? -4.0f : -10.0f)
+                     : recipe->kind == GATED ? -6.0f
+                                             : 0.0f;
   if (tilt != 0.0f) {
-    band(x, n, UDSP_EQ_HIGH_SHELF, 1500.0f, 0.71f, tilt, rate);
+    band(x, count, UDSP_EQ_HIGH_SHELF, 1500.0f, 0.71f, tilt, rate);
   }
-  if (r->kind == SPACE) { /* and its warmth */
-    band(x, n, UDSP_EQ_LOW_SHELF, 200.0f, 0.71f, 3.0f, rate);
+
+  if (recipe->kind == SPACE) {
+    /* and its warmth */
+    band(x, count, UDSP_EQ_LOW_SHELF, 200.0f, 0.71f, 3.0f, rate);
   }
-  band(x, n, UDSP_EQ_LOW_CUT_12, r->hp, 0.71f, 0.0f, rate);
-  band(x, n,
-       r->kind == CAB || r->kind == SPRING ? UDSP_EQ_HIGH_CUT_48
-                                           : UDSP_EQ_HIGH_CUT_12,
-       r->lp, 0.71f, 0.0f, rate);
+
+  band(x, count, UDSP_EQ_LOW_CUT_12, recipe->hp, 0.71f, 0.0f, rate);
+  band(x, count,
+       recipe->kind == CAB || recipe->kind == SPRING ? UDSP_EQ_HIGH_CUT_48
+                                                     : UDSP_EQ_HIGH_CUT_12,
+       recipe->lp, 0.71f, 0.0f, rate);
 }
 
 float *daw_irgen_render(size_t i, uint32_t rate, uint32_t *frames) {
   if (i >= N(RECIPES)) {
     return NULL;
   }
-  const RECIPE *r = &RECIPES[i];
-  const uint32_t n = (uint32_t)(r->info.seconds * (float)rate);
-  const uint32_t ch = r->info.channels;
-  float *pair = calloc(2 * (size_t)n, sizeof(float));
-  float *out = calloc((size_t)n * ch, sizeof(float));
+
+  const RECIPE *recipe = &RECIPES[i];
+  const uint32_t count = (uint32_t)(recipe->info.seconds * (float)rate);
+  const uint32_t ch = recipe->info.channels;
+  float *pair = calloc(2 * (size_t)count, sizeof(float));
+  float *out = calloc((size_t)count * ch, sizeof(float));
+
   if (!pair || !out) {
     free(pair);
     free(out);
     return NULL;
   }
+
   /* a stereo pair, or true stereo's two (left in: LL LR, right in: RL
    * RR -- the second pair's reflections mirrored by another seed) */
   for (uint32_t p = 0; p < (ch == 4 ? 2u : 1u); p++) {
-    memset(pair, 0, 2 * (size_t)n * sizeof(float));
-    render_pair(r, pair, n, rate, r->seed * 2654435761u + p * 97u + 1u);
-    for (uint32_t f = 0; f < n; f++) {
+    memset(pair, 0, 2 * (size_t)count * sizeof(float));
+    render_pair(recipe, pair, count, rate,
+                recipe->seed * 2654435761u + p * 97u + 1u);
+
+    for (uint32_t frame = 0; frame < count; frame++) {
       if (ch == 1) {
-        out[f] = pair[2 * f];
-      } else {
-        out[(size_t)f * ch + 2 * p] = pair[2 * f];
-        out[(size_t)f * ch + 2 * p + 1] = pair[2 * f + 1];
+        out[frame] = pair[2 * frame];
+      }
+
+      else {
+        out[(size_t)frame * ch + 2 * p] = pair[2 * frame];
+        out[(size_t)frame * ch + 2 * p + 1] = pair[2 * frame + 1];
       }
     }
   }
+
   free(pair);
   /* the last tenth faded out (no step where it's cut), peak at -1 dBFS */
-  const uint32_t fade = n / 10;
+  const uint32_t fade = count / 10;
   float peak = 0.0f;
-  for (uint32_t f = 0; f < n; f++) {
-    const float g =
-        f + fade >= n ? (float)(n - f) / (float)(fade ? fade : 1) : 1.0f;
+
+  for (uint32_t frame = 0; frame < count; frame++) {
+    const float gain = frame + fade >= count
+                           ? (float)(count - frame) / (float)(fade ? fade : 1)
+                           : 1.0f;
     for (uint32_t c = 0; c < ch; c++) {
-      float *v = &out[(size_t)f * ch + c];
-      *v *= g;
-      peak = *v > peak ? *v : -*v > peak ? -*v : peak;
+      float *values = &out[(size_t)frame * ch + c];
+      *values *= gain;
+      peak = *values > peak ? *values : -*values > peak ? -*values : peak;
     }
   }
+
   const float scale = peak > 0.0f ? 0.891251f / peak : 1.0f;
-  for (size_t k = 0; k < (size_t)n * ch; k++) {
+  for (size_t k = 0; k < (size_t)count * ch; k++) {
     out[k] *= scale;
   }
-  *frames = n;
+
+  *frames = count;
   return out;
 }

@@ -25,55 +25,61 @@ typedef struct {
 
 /* a glide's steps, `per` frames a step at rate */
 static inline uint32_t daw_vex_steps(uint32_t rate, uint32_t per) {
-  const uint32_t n =
+  const uint32_t count =
       (uint32_t)(DAW_VOICE_EXPR_MS * 0.001f * (float)rate / (float)per);
-  return n ? n : 1;
+  return count ? count : 1;
 }
 
 /* a new note, id's: at rest, the first of each to jump */
-static inline void daw_vex_start(DAW_VOICE_EXPR *e, uint32_t id,
+static inline void daw_vex_start(DAW_VOICE_EXPR *expr, uint32_t id,
                                  uint32_t steps) {
-  e->id = id;
+  expr->id = id;
   for (int d = 0; d < DAW_EXPRS; d++) {
-    udsp_smooth_init(&e->x[d], 0.0f, steps);
+    udsp_smooth_init(&expr->x[d], 0.0f, steps);
   }
-  e->fresh = (1u << DAW_EXPRS) - 1;
+
+  expr->fresh = (1u << DAW_EXPRS) - 1;
 }
 
-/* ev onto e if it's e's note's: 0 not, 1 gliding to it, 2 there now */
-static inline int daw_vex_take(DAW_VOICE_EXPR *e, const DAW_CTL_EVENT *ev) {
-  if (ev->kind != DAW_EV_EXPR || !ev->id || ev->id != e->id ||
-      ev->number >= DAW_EXPRS) {
+/* `event` onto `expr` if it's `expr`'s note's: 0 not, 1 gliding to it, 2
+ * there now */
+static inline int daw_vex_take(DAW_VOICE_EXPR *expr,
+                               const DAW_CTL_EVENT *event) {
+  if (event->kind != DAW_EV_EXPR || !event->id || event->id != expr->id ||
+      event->number >= DAW_EXPRS) {
     return 0;
   }
-  const uint8_t bit = (uint8_t)(1u << ev->number);
-  if (e->fresh & bit) {
-    udsp_smooth_init(&e->x[ev->number], ev->value, e->x[ev->number].frames);
-    e->fresh &= (uint8_t)~bit;
+
+  const uint8_t bit = (uint8_t)(1u << event->number);
+  if (expr->fresh & bit) {
+    udsp_smooth_init(&expr->x[event->number], event->value,
+                     expr->x[event->number].frames);
+    expr->fresh &= (uint8_t)~bit;
     return 2;
   }
-  udsp_smooth_to(&e->x[ev->number], ev->value);
+
+  udsp_smooth_to(&expr->x[event->number], event->value);
   return 1;
 }
 
 /* a step on */
-static inline void daw_vex_step(DAW_VOICE_EXPR *e) {
+static inline void daw_vex_step(DAW_VOICE_EXPR *expr) {
   for (int d = 0; d < DAW_EXPRS; d++) {
-    udsp_smooth_skip(&e->x[d], 1);
+    udsp_smooth_skip(&expr->x[d], 1);
   }
 }
 
-static inline float daw_vex(const DAW_VOICE_EXPR *e, int dim) {
-  return e->x[dim].value;
+static inline float daw_vex(const DAW_VOICE_EXPR *expr, int dim) {
+  return expr->x[dim].value;
 }
 
 /* the fixed pair's: pressure's gain (1 .. 2, +6 dB), timbre's semitones
  * on a cutoff (0 .. 24) */
-static inline float daw_vex_gain(const DAW_VOICE_EXPR *e) {
-  return 1.0f + e->x[DAW_EXPR_PRESSURE].value;
+static inline float daw_vex_gain(const DAW_VOICE_EXPR *expr) {
+  return 1.0f + expr->x[DAW_EXPR_PRESSURE].value;
 }
-static inline float daw_vex_cutoff(const DAW_VOICE_EXPR *e) {
-  return 24.0f * e->x[DAW_EXPR_TIMBRE].value;
+static inline float daw_vex_cutoff(const DAW_VOICE_EXPR *expr) {
+  return 24.0f * expr->x[DAW_EXPR_TIMBRE].value;
 }
 
 #endif

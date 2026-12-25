@@ -32,12 +32,12 @@ typedef struct {
 } DAW_ADAPT;
 
 /* up 0.5, safe 0.8, a window of 5 s at rate, the longest wait 80 s */
-void daw_adapt_init(DAW_ADAPT *a, uint32_t rate);
+void daw_adapt_init(DAW_ADAPT *adapt, uint32_t rate);
 
 /* a cycle of frames done, load its estimate over its period, rolling
  * whether the transport played; using the threads now, most the
  * pool's: the threads from the next cycle */
-unsigned daw_adapt_cycle(DAW_ADAPT *a, double load, uint32_t frames,
+unsigned daw_adapt_cycle(DAW_ADAPT *adapt, double load, uint32_t frames,
                          int rolling, unsigned using, unsigned most);
 
 #endif

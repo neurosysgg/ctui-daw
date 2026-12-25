@@ -63,6 +63,6 @@ extern const DAW_DEVICE_TYPE daw_sampler_type;
 
 /* the voices sounding (held or releasing), their notes into notes
  * (SAMPLER_VOICES of room) unless NULL: for the tests and a screen */
-uint32_t daw_sampler_voices(const void *st, int *notes);
+uint32_t daw_sampler_voices(const void *state, int *notes);
 
 #endif

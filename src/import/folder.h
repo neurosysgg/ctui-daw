@@ -64,24 +64,25 @@ typedef struct {
 
 /* dir's audio files (not its subfolders) into keymaps of p's, samples
  * read up to head frames each (0: whole). 0 with the reason in err. */
-int daw_folder_load(DAW_PROJECT *p, const char *dir, uint64_t head,
+int daw_folder_load(DAW_PROJECT *project, const char *dir, uint64_t head,
                     DAW_FOLDER *out, char *err, size_t errlen);
-void daw_folder_free(DAW_FOLDER *f);
+void daw_folder_free(DAW_FOLDER *folder);
 
 /* one file as a keymap of p's (named after it): every key, its root the
  * smpl chunk's, else YIN's, else C3; one_shot for a drum pad (rooted on
  * C3, plays to its end). NULL with the reason in err. */
-DAW_KEYMAP *daw_folder_single(DAW_PROJECT *p, const char *path, uint64_t head,
-                              int one_shot, char *err, size_t errlen);
+DAW_KEYMAP *daw_folder_single(DAW_PROJECT *project, const char *path,
+                              uint64_t head, int one_shot, char *err,
+                              size_t errlen);
 
-/* a keymap played: a daw.sampler on it at the end of chain c, its
+/* a keymap played: a daw.sampler on it at the end of `chain`, its
  * envelope the one the keymap asks for (SFZ's ampeg_*); NULL out of
  * memory */
-DAW_DEVICE *daw_sampler_add(DAW_CHAIN *c, const DAW_KEYMAP *k);
+DAW_DEVICE *daw_sampler_add(DAW_CHAIN *chain, const DAW_KEYMAP *keymap);
 
-/* what f loaded, at the end of chain c: an instrument's sampler, or a
+/* what `folder` loaded, at the end of `chain`: an instrument's sampler, or a
  * kit's drum rack -- a pad per sound on its note, a sampler in each, the
  * hats (42, 44, 46) one choke group; NULL out of memory */
-DAW_DEVICE *daw_folder_add_device(DAW_CHAIN *c, const DAW_FOLDER *f);
+DAW_DEVICE *daw_folder_add_device(DAW_CHAIN *chain, const DAW_FOLDER *folder);
 
 #endif

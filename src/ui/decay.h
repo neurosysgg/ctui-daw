@@ -28,8 +28,8 @@ typedef struct {
   uint32_t predelay, decay;
 } DAW_UI_DECAY;
 
-/* the decay pic of d's type: its handles; 0 when it isn't one */
-int daw_ui_decay(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+/* the decay `picture` of d's type: its handles; 0 when it isn't one */
+int daw_ui_decay(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                  DAW_UI_DECAY *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
@@ -41,12 +41,12 @@ typedef struct {
   int plot_col, plot_w;
   int axis;
 } DAW_UI_DECAY_GEO;
-void daw_ui_decay_geo(int w, int h, DAW_UI_DECAY_GEO *g);
+void daw_ui_decay_geo(int w, int h, DAW_UI_DECAY_GEO *decay_geo);
 
-/* a time's place (fractional, a cell's middle its whole number) across n
- * cells, by log; a level's up n */
-double daw_ui_decay_x(float ms, int n);
-double daw_ui_decay_y(float db, int n);
+/* a time's place (fractional, a cell's middle its whole number) across `count`
+ * cells, by log; a level's up `count` */
+double daw_ui_decay_x(float ms, int count);
+double daw_ui_decay_y(float db, int count);
 
 /* d's decay at n points across (the engine's daw_reverb_response, carried
  * on past what it works out at the decay's slope), kept: worked out again
@@ -59,12 +59,12 @@ typedef struct {
   float worked; /* ms: where the engine's ends, the slope's begins */
   float whole[DAW_UI_DECAY_MAX], highs[DAW_UI_DECAY_MAX];
 } DAW_UI_DECAY_RESPONSE;
-const DAW_UI_DECAY_RESPONSE *daw_ui_decay_response(DAW_UI_DECAY_RESPONSE *r,
-                                                   const DAW_DEVICE *d,
-                                                   uint32_t rate, int n);
+const DAW_UI_DECAY_RESPONSE *
+daw_ui_decay_response(DAW_UI_DECAY_RESPONSE *decay_response,
+                      const DAW_DEVICE *device, uint32_t rate, int count);
 
-/* point i's time (ms: its stretch's end) of n */
-float daw_ui_decay_ms(int i, int n);
+/* point i's time (ms: its stretch's end) of `count` */
+float daw_ui_decay_ms(int i, int count);
 
 /* what it's painted in: the well, the grid, the tail, its highs, the fill
  * under the tail, a handle's line, a handle, a focused handle */
@@ -75,15 +75,16 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_DECAY_COLORS daw_ui_decay_colors;
 
-/* the plot w x h cells of cw x ch px into rgba (every pixel written,
+/* the plot w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque), lane_h the upper half's rows: the grid (every decade, every 24
- * dB), the tail filled under its line (r at w cw points; the carried-on
- * part dotted), its highs' line, the handles' lines with a triangle at
- * their ends (the predelay's at the head, the decay's at the foot) -- focus
- * 0 the predelay, 1 the decay (-1 none); off: grey */
-void daw_ui_decay_paint(const DAW_DEVICE *d, const DAW_UI_DECAY *dc,
-                        const DAW_UI_DECAY_RESPONSE *r, int focus, int off,
-                        const DAW_UI_DECAY_COLORS *k, int w, int h, int lane_h,
-                        int cw, int ch, unsigned char *rgba);
+ * dB), the tail filled under its line (`decay_response` at w `cell_w` points;
+ * the carried-on part dotted), its highs' line, the handles' lines with a
+ * triangle at their ends (the predelay's at the head, the decay's at the
+ * foot) -- focus 0 the predelay, 1 the decay (-1 none); off: grey */
+void daw_ui_decay_paint(const DAW_DEVICE *device, const DAW_UI_DECAY *decay,
+                        const DAW_UI_DECAY_RESPONSE *decay_response, int focus,
+                        int off, const DAW_UI_DECAY_COLORS *decay_colors, int w,
+                        int h, int lane_h, int cell_w, int ch,
+                        unsigned char *rgba);
 
 #endif

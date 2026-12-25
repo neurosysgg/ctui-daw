@@ -3,369 +3,452 @@
 #include <stdio.h>
 #include <string.h>
 
-/* in's channels a slot each (a channel already taken shares its slot):
+/* `input`'s channels a slot each (a channel already taken shares its slot):
  * 1 + each slot into slot[] (0 past them) */
-static void patch_input(const DAW_INPUT *in, DAW_UI_PATCH *out, size_t *n,
+static void patch_input(const DAW_INPUT *input, DAW_UI_PATCH *out, size_t *len,
                         size_t max, uint32_t slot[2]) {
   slot[0] = slot[1] = 0;
-  const uint32_t chans = in->channels == 1 ? 1 : 2;
-  for (uint32_t c = 0; in->source && c < chans; c++) {
-    const uint32_t ch = in->channel + c;
-    size_t k = 0;
-    while (k < *n &&
-           (out[k].channel != ch || strcmp(out[k].source, in->source))) {
-      k++;
+  const uint32_t chans = input->channels == 1 ? 1 : 2;
+
+  for (uint32_t c = 0; input->source && c < chans; c++) {
+    const uint32_t ch = input->channel + c;
+    size_t idx = 0;
+
+    while (idx < *len &&
+           (out[idx].channel != ch || strcmp(out[idx].source, input->source))) {
+      idx++;
     }
-    if (k == *n && *n < max) {
-      out[(*n)++] = (DAW_UI_PATCH){in->source, ch};
+
+    if (idx == *len && *len < max) {
+      out[(*len)++] = (DAW_UI_PATCH){input->source, ch};
     }
-    slot[c] = k < *n ? (uint32_t)k + 1 : 0;
+
+    slot[c] = idx < *len ? (uint32_t)idx + 1 : 0;
   }
+
   if (!slot[0]) {
     slot[1] = 0;
   }
 }
 
-static void patch_chain(DAW_CHAIN *c, DAW_UI_PATCH *out, size_t *n,
+static void patch_chain(DAW_CHAIN *chain, DAW_UI_PATCH *out, size_t *len,
                         size_t max) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    DAW_DEVICE *d = c->devices[i];
-    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      patch_chain(daw_rack_inner(d, k), out, n, max);
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    DAW_DEVICE *device = chain->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(device); k++) {
+      patch_chain(daw_rack_inner(device, k), out, len, max);
     }
-    d->in_slot[0] = d->in_slot[1] = 0;
-    if (d->type->takes_audio) {
-      patch_input(&d->audio_in, out, n, max, d->in_slot);
+
+    device->in_slot[0] = device->in_slot[1] = 0;
+    if (device->type->takes_audio) {
+      patch_input(&device->audio_in, out, len, max, device->in_slot);
     }
   }
 }
 
-size_t daw_ui_patch(DAW_PROJECT *p, DAW_UI_PATCH *out, size_t max) {
-  size_t n = 0;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_TRACK *t = p->tracks[i];
-    t->slot[0] = t->slot[1] = -1;
-    if (t->kind != DAW_TRACK_AUDIO || !t->input.source) {
+size_t daw_ui_patch(DAW_PROJECT *project, DAW_UI_PATCH *out, size_t max) {
+  size_t count = 0;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    DAW_TRACK *track = project->tracks[i];
+    track->slot[0] = track->slot[1] = -1;
+
+    if (track->kind != DAW_TRACK_AUDIO || !track->input.source) {
       continue;
     }
-    const uint32_t chans = t->input.channels == 1 ? 1 : 2;
+
+    const uint32_t chans = track->input.channels == 1 ? 1 : 2;
     for (uint32_t c = 0; c < chans; c++) {
-      const uint32_t ch = t->input.channel + c;
-      size_t k = 0;
-      while (k < n &&
-             (out[k].channel != ch || strcmp(out[k].source, t->input.source))) {
-        k++;
+      const uint32_t ch = track->input.channel + c;
+      size_t idx = 0;
+
+      while (idx < count && (out[idx].channel != ch ||
+                             strcmp(out[idx].source, track->input.source))) {
+        idx++;
       }
-      if (k == n && n < max) {
-        out[n++] = (DAW_UI_PATCH){t->input.source, ch};
+
+      if (idx == count && count < max) {
+        out[count++] = (DAW_UI_PATCH){track->input.source, ch};
       }
-      t->slot[c] = k < n ? (int)k : -1;
+
+      track->slot[c] = idx < count ? (int)idx : -1;
     }
-    if (t->slot[0] < 0) {
-      t->slot[1] = -1;
+
+    if (track->slot[0] < 0) {
+      track->slot[1] = -1;
     }
   }
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    patch_chain(&p->tracks[i]->chain, out, &n, max);
+
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    patch_chain(&project->tracks[i]->chain, out, &count, max);
   }
-  patch_chain(&p->master, out, &n, max);
-  return n;
+
+  patch_chain(&project->master, out, &count, max);
+  return count;
 }
 
-static void midi_chain(DAW_CHAIN *c, const char **out, size_t *n, size_t max) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    DAW_DEVICE *d = c->devices[i];
-    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      midi_chain(daw_rack_inner(d, k), out, n, max);
+static void midi_chain(DAW_CHAIN *chain, const char **out, size_t *len,
+                       size_t max) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    DAW_DEVICE *device = chain->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(device); k++) {
+      midi_chain(daw_rack_inner(device, k), out, len, max);
     }
-    d->out_slot = 0;
-    if (!d->type->sends_midi || !d->port) {
+
+    device->out_slot = 0;
+    if (!device->type->sends_midi || !device->port) {
       continue;
     }
-    size_t k = 0;
-    while (k < *n && strcmp(out[k], d->port)) {
-      k++;
+
+    size_t idx = 0;
+    while (idx < *len && strcmp(out[idx], device->port)) {
+      idx++;
     }
-    if (k == *n && *n < max) {
-      out[(*n)++] = d->port;
+
+    if (idx == *len && *len < max) {
+      out[(*len)++] = device->port;
     }
-    d->out_slot = k < *n ? (uint32_t)k + 1 : 0;
+
+    device->out_slot = idx < *len ? (uint32_t)idx + 1 : 0;
   }
 }
 
-size_t daw_ui_midi_patch(DAW_PROJECT *p, const char **out, size_t max,
+size_t daw_ui_midi_patch(DAW_PROJECT *project, const char **out, size_t max,
                          uint32_t *clock) {
-  size_t n = 0;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    midi_chain(&p->tracks[i]->chain, out, &n, max);
+  size_t count = 0;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    midi_chain(&project->tracks[i]->chain, out, &count, max);
   }
-  midi_chain(&p->master, out, &n, max);
+
+  midi_chain(&project->master, out, &count, max);
   *clock = 0;
-  for (size_t c = 0; c < p->n_clock_ports; c++) {
-    size_t k = 0;
-    while (k < n && strcmp(out[k], p->clock_ports[c])) {
-      k++;
+
+  for (size_t c = 0; c < project->n_clock_ports; c++) {
+    size_t idx = 0;
+    while (idx < count && strcmp(out[idx], project->clock_ports[c])) {
+      idx++;
     }
-    if (k == n && n < max) {
-      out[n++] = p->clock_ports[c];
+
+    if (idx == count && count < max) {
+      out[count++] = project->clock_ports[c];
     }
-    *clock |= k < n && k < 32 ? 1u << k : 0;
+
+    *clock |= idx < count && idx < 32 ? 1u << idx : 0;
   }
-  return n;
+
+  return count;
 }
 
-void daw_ui_port_label(const DAW_DEVICE *d, const DAW_UI_PORT *ports, size_t n,
-                       char *buf, size_t cap) {
-  if (!d->port) {
+void daw_ui_port_label(const DAW_DEVICE *device, const DAW_UI_PORT *ports,
+                       size_t count, char *buf, size_t cap) {
+  if (!device->port) {
     snprintf(buf, cap, "No port");
     return;
   }
-  for (size_t i = 0; i < n; i++) {
-    if (!strcmp(ports[i].name, d->port)) {
+
+  for (size_t i = 0; i < count; i++) {
+    if (!strcmp(ports[i].name, device->port)) {
       snprintf(buf, cap, "%s", ports[i].desc);
       return;
     }
   }
+
   /* "TD-3:TD-3 MIDI 1": past the device's name, as the driver shows it */
-  const char *c = strchr(d->port, ':');
-  snprintf(buf, cap, "%s (not here)", c && c[1] ? c + 1 : d->port);
+  const char *colon = strchr(device->port, ':');
+  snprintf(buf, cap, "%s (not here)",
+           colon && colon[1] ? colon + 1 : device->port);
 }
 
-void daw_ui_input_channels(const DAW_INPUT *in, char *buf, size_t cap) {
-  if (!in->source) {
+void daw_ui_input_channels(const DAW_INPUT *input, char *buf, size_t cap) {
+  if (!input->source) {
     snprintf(buf, cap, "%s", "");
-  } else if (in->channels == 1) {
-    snprintf(buf, cap, "%u", in->channel + 1);
-  } else {
-    snprintf(buf, cap, "%u/%u", in->channel + 1, in->channel + 2);
+  }
+
+  else if (input->channels == 1) {
+    snprintf(buf, cap, "%u", input->channel + 1);
+  }
+
+  else {
+    snprintf(buf, cap, "%u/%u", input->channel + 1, input->channel + 2);
   }
 }
 
-static const DAW_UI_SOURCE *source_of(const DAW_UI_SOURCE *src, size_t n,
+static const DAW_UI_SOURCE *source_of(const DAW_UI_SOURCE *source, size_t count,
                                       const char *name) {
-  for (size_t i = 0; name && i < n; i++) {
-    if (strcmp(src[i].name, name) == 0) {
-      return &src[i];
+  for (size_t i = 0; name && i < count; i++) {
+    if (strcmp(source[i].name, name) == 0) {
+      return &source[i];
     }
   }
+
   return NULL;
 }
 
-void daw_ui_input_label(const DAW_INPUT *in, const DAW_UI_SOURCE *src, size_t n,
-                        char *buf, size_t cap) {
-  if (!in->source) {
+void daw_ui_input_label(const DAW_INPUT *input, const DAW_UI_SOURCE *source,
+                        size_t count, char *buf, size_t cap) {
+  if (!input->source) {
     snprintf(buf, cap, "%s", "No input");
     return;
   }
+
   char ch[24];
-  daw_ui_input_channels(in, ch, sizeof ch);
-  const DAW_UI_SOURCE *s = source_of(src, n, in->source);
-  snprintf(buf, cap, "%s %s", ch, s ? s->desc : "(not here)");
+  daw_ui_input_channels(input, ch, sizeof ch);
+  const DAW_UI_SOURCE *other_source = source_of(source, count, input->source);
+
+  snprintf(buf, cap, "%s %s", ch,
+           other_source ? other_source->desc : "(not here)");
 }
 
-static void choice(DAW_UI_INPUT_CHOICE *out, size_t *k, size_t max, int source,
-                   uint32_t channel, uint32_t channels, const char *desc) {
-  if (*k >= max) {
+static void choice(DAW_UI_INPUT_CHOICE *out, size_t *idx, size_t max,
+                   int source, uint32_t channel, uint32_t channels,
+                   const char *desc) {
+  if (*idx >= max) {
     return;
   }
-  DAW_UI_INPUT_CHOICE *c = &out[(*k)++];
-  c->source = source;
-  c->channel = channel;
-  c->channels = channels;
+
+  DAW_UI_INPUT_CHOICE *choice = &out[(*idx)++];
+  choice->source = source;
+  choice->channel = channel;
+  choice->channels = channels;
+
   if (source < 0) {
-    snprintf(c->label, sizeof c->label, "%s", "No input");
-  } else if (channels == 1) {
-    snprintf(c->label, sizeof c->label, "%s: %u", desc, channel + 1);
-  } else {
-    snprintf(c->label, sizeof c->label, "%s: %u/%u", desc, channel + 1,
-             channel + 2);
+    snprintf(choice->label, sizeof choice->label, "%s", "No input");
+  }
+
+  else if (channels == 1) {
+    snprintf(choice->label, sizeof choice->label, "%s: %u", desc, channel + 1);
+  }
+
+  else {
+    snprintf(choice->label, sizeof choice->label, "%s: %u/%u", desc,
+             channel + 1, channel + 2);
   }
 }
 
-size_t daw_ui_input_choices(const DAW_UI_SOURCE *src, size_t n,
+size_t daw_ui_input_choices(const DAW_UI_SOURCE *source, size_t count,
                             DAW_UI_INPUT_CHOICE *out, size_t max) {
-  size_t k = 0;
-  choice(out, &k, max, -1, 0, 0, NULL);
-  for (size_t i = 0; i < n; i++) {
-    for (uint32_t c = 0; c + 1 < src[i].channels; c += 2) {
-      choice(out, &k, max, (int)i, c, 2, src[i].desc);
+  size_t idx = 0;
+  choice(out, &idx, max, -1, 0, 0, NULL);
+
+  for (size_t i = 0; i < count; i++) {
+    for (uint32_t c = 0; c + 1 < source[i].channels; c += 2) {
+      choice(out, &idx, max, (int)i, c, 2, source[i].desc);
     }
-    for (uint32_t c = 0; c < src[i].channels; c++) {
-      choice(out, &k, max, (int)i, c, 1, src[i].desc);
+
+    for (uint32_t c = 0; c < source[i].channels; c++) {
+      choice(out, &idx, max, (int)i, c, 1, source[i].desc);
     }
   }
-  return k;
+
+  return idx;
 }
 
-size_t daw_ui_input_find(const DAW_UI_INPUT_CHOICE *c, size_t n,
-                         const DAW_UI_SOURCE *src, const DAW_INPUT *in) {
-  for (size_t k = 1; in->source && k < n; k++) {
-    const uint32_t chans = in->channels == 1 ? 1 : 2;
-    if (strcmp(src[c[k].source].name, in->source) == 0 &&
-        c[k].channel == in->channel && c[k].channels == chans) {
+size_t daw_ui_input_find(const DAW_UI_INPUT_CHOICE *choice, size_t count,
+                         const DAW_UI_SOURCE *source, const DAW_INPUT *input) {
+  for (size_t k = 1; input->source && k < count; k++) {
+    const uint32_t chans = input->channels == 1 ? 1 : 2;
+    if (strcmp(source[choice[k].source].name, input->source) == 0 &&
+        choice[k].channel == input->channel && choice[k].channels == chans) {
       return k;
     }
   }
+
   return 0;
 }
 
-int daw_ui_input_default(const DAW_UI_SOURCE *src, size_t n,
+int daw_ui_input_default(const DAW_UI_SOURCE *source, size_t count,
                          DAW_UI_INPUT_CHOICE *out) {
   size_t at = 0;
-  while (at < n && !src[at].is_default) {
+  while (at < count && !source[at].is_default) {
     at++;
   }
-  at = at < n ? at : 0;
-  if (n == 0 || src[at].channels == 0) {
+
+  at = at < count ? at : 0;
+  if (count == 0 || source[at].channels == 0) {
     return 0;
   }
-  size_t k = 0;
-  choice(out, &k, 1, (int)at, 0, src[at].channels > 1 ? 2 : 1, src[at].desc);
+
+  size_t idx = 0;
+  choice(out, &idx, 1, (int)at, 0, source[at].channels > 1 ? 2 : 1,
+         source[at].desc);
   return 1;
 }
 
 /* --- MIDI in (m3) ------------------------------------------------------- */
 
-/* t's port is a port's (not every port, the keyboard or none) */
-static int names_port(const DAW_TRACK *t) {
-  return t->midi_in && strcmp(t->midi_in, DAW_MIDI_IN_KEYS) &&
-         strcmp(t->midi_in, DAW_MIDI_IN_OFF);
+/* `track`'s port is a port's (not every port, the keyboard or none) */
+static int names_port(const DAW_TRACK *track) {
+  return track->midi_in && strcmp(track->midi_in, DAW_MIDI_IN_KEYS) &&
+         strcmp(track->midi_in, DAW_MIDI_IN_OFF);
 }
 
-size_t daw_ui_midi_in_patch(DAW_PROJECT *p, const char **out, size_t max) {
-  size_t n = 0;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_TRACK *t = p->tracks[i];
-    t->midi_slot = 0;
-    if (t->kind != DAW_TRACK_MIDI || !names_port(t)) {
+size_t daw_ui_midi_in_patch(DAW_PROJECT *project, const char **out,
+                            size_t max) {
+  size_t count = 0;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    DAW_TRACK *track = project->tracks[i];
+    track->midi_slot = 0;
+
+    if (track->kind != DAW_TRACK_MIDI || !names_port(track)) {
       continue;
     }
-    size_t k = 0;
-    while (k < n && strcmp(out[k], t->midi_in)) {
-      k++;
+
+    size_t idx = 0;
+    while (idx < count && strcmp(out[idx], track->midi_in)) {
+      idx++;
     }
-    if (k == n && n < max) {
-      out[n++] = t->midi_in;
+
+    if (idx == count && count < max) {
+      out[count++] = track->midi_in;
     }
-    t->midi_slot = k < n ? (uint8_t)(k + 1) : 0;
+
+    track->midi_slot = idx < count ? (uint8_t)(idx + 1) : 0;
   }
-  return n;
+
+  return count;
 }
 
-static int hears_nothing(const DAW_TRACK *t) {
-  return t->kind != DAW_TRACK_MIDI || t->frozen ||
-         (t->midi_in && !strcmp(t->midi_in, DAW_MIDI_IN_OFF));
+static int hears_nothing(const DAW_TRACK *track) {
+  return track->kind != DAW_TRACK_MIDI || track->frozen ||
+         (track->midi_in && !strcmp(track->midi_in, DAW_MIDI_IN_OFF));
 }
 
-size_t daw_ui_midi_listen(const DAW_PROJECT *p, uint32_t selected,
+size_t daw_ui_midi_listen(const DAW_PROJECT *project, uint32_t selected,
                           DAW_ENGINE_LISTENER *out, size_t max) {
   int armed = 0;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    armed |= p->tracks[i]->kind == DAW_TRACK_MIDI && p->tracks[i]->arm;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    armed |=
+        project->tracks[i]->kind == DAW_TRACK_MIDI && project->tracks[i]->arm;
   }
-  size_t n = 0;
-  for (size_t i = 0; i < p->n_tracks && n < max; i++) {
-    const DAW_TRACK *t = p->tracks[i];
-    const int as_armed = t->arm || (!armed && t->id == selected);
-    if (hears_nothing(t) || !(as_armed || t->monitor == DAW_MONITOR_IN)) {
+
+  size_t count = 0;
+  for (size_t i = 0; i < project->n_tracks && count < max; i++) {
+    const DAW_TRACK *track = project->tracks[i];
+    const int as_armed = track->arm || (!armed && track->id == selected);
+
+    if (hears_nothing(track) ||
+        !(as_armed || track->monitor == DAW_MONITOR_IN)) {
       continue;
     }
-    out[n++] =
-        (DAW_ENGINE_LISTENER){t->id,
-                              !t->midi_in    ? DAW_MIDI_PORT_ANY
-                              : t->midi_slot ? t->midi_slot
-                                             : DAW_MIDI_PORT_NONE,
-                              t->midi_channel <= 16 ? t->midi_channel : 0,
-                              t->monitor != DAW_MONITOR_OFF,
-                              t->midi_mpe <= DAW_MPE_UPPER ? t->midi_mpe : 0,
-                              t->mpe_bend};
+
+    out[count++] = (DAW_ENGINE_LISTENER){
+        track->id,
+        !track->midi_in    ? DAW_MIDI_PORT_ANY
+        : track->midi_slot ? track->midi_slot
+                           : DAW_MIDI_PORT_NONE,
+        track->midi_channel <= 16 ? track->midi_channel : 0,
+        track->monitor != DAW_MONITOR_OFF,
+        track->midi_mpe <= DAW_MPE_UPPER ? track->midi_mpe : 0,
+        track->mpe_bend};
   }
-  return n;
+
+  return count;
 }
 
-int daw_ui_hears_keys(const DAW_PROJECT *p, const DAW_ENGINE_LISTENER *l) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    const DAW_TRACK *t = p->tracks[i];
-    if (t->id == l->track_id) {
-      return !t->midi_in || !strcmp(t->midi_in, DAW_MIDI_IN_KEYS);
+int daw_ui_hears_keys(const DAW_PROJECT *project,
+                      const DAW_ENGINE_LISTENER *listener) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    const DAW_TRACK *track = project->tracks[i];
+    if (track->id == listener->track_id) {
+      return !track->midi_in || !strcmp(track->midi_in, DAW_MIDI_IN_KEYS);
     }
   }
+
   return 0;
 }
 
-size_t daw_ui_midi_rec(const DAW_PROJECT *p, uint32_t selected, uint32_t *out,
-                       size_t max) {
+size_t daw_ui_midi_rec(const DAW_PROJECT *project, uint32_t selected,
+                       uint32_t *out, size_t max) {
   int any = 0;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    any |= p->tracks[i]->arm;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    any |= project->tracks[i]->arm;
   }
-  size_t n = 0;
-  for (size_t i = 0; i < p->n_tracks && n < max; i++) {
-    const DAW_TRACK *t = p->tracks[i];
-    if (!hears_nothing(t) && (any ? t->arm : t->id == selected)) {
-      out[n++] = t->id;
+
+  size_t count = 0;
+  for (size_t i = 0; i < project->n_tracks && count < max; i++) {
+    const DAW_TRACK *track = project->tracks[i];
+    if (!hears_nothing(track) && (any ? track->arm : track->id == selected)) {
+      out[count++] = track->id;
     }
   }
-  return n;
+
+  return count;
 }
 
-void daw_ui_midi_in_label(const DAW_TRACK *t, const DAW_UI_PORT *ports,
-                          size_t n, char *buf, size_t cap) {
+void daw_ui_midi_in_label(const DAW_TRACK *track, const DAW_UI_PORT *ports,
+                          size_t count, char *buf, size_t cap) {
   char port[128];
-  if (!t->midi_in) {
+  if (!track->midi_in) {
     snprintf(port, sizeof port, "All ins");
-  } else if (!strcmp(t->midi_in, DAW_MIDI_IN_KEYS)) {
+  }
+
+  else if (!strcmp(track->midi_in, DAW_MIDI_IN_KEYS)) {
     snprintf(port, sizeof port, "Keyboard");
-  } else if (!strcmp(t->midi_in, DAW_MIDI_IN_OFF)) {
+  }
+
+  else if (!strcmp(track->midi_in, DAW_MIDI_IN_OFF)) {
     snprintf(buf, cap, "No input");
     return;
-  } else {
+  }
+
+  else {
     size_t i = 0;
-    while (i < n && strcmp(ports[i].name, t->midi_in)) {
+    while (i < count && strcmp(ports[i].name, track->midi_in)) {
       i++;
     }
-    const char *c = strchr(t->midi_in, ':');
-    if (!t->midi_slot) {
+
+    const char *colon = strchr(track->midi_in, ':');
+    if (!track->midi_slot) {
       /* a slot each, in track order: a ninth port's has none */
       snprintf(port, sizeof port, "%s (past %d ports: unheard)",
-               i < n       ? ports[i].desc
-               : c && c[1] ? c + 1
-                           : t->midi_in,
+               i < count           ? ports[i].desc
+               : colon && colon[1] ? colon + 1
+                                   : track->midi_in,
                DAW_UI_MIDI_IN_SLOTS);
-    } else if (i < n) {
+    }
+
+    else if (i < count) {
       snprintf(port, sizeof port, "%s", ports[i].desc);
-    } else {
+    }
+
+    else {
       snprintf(port, sizeof port, "%s (not here)",
-               c && c[1] ? c + 1 : t->midi_in);
+               colon && colon[1] ? colon + 1 : track->midi_in);
     }
   }
-  if (t->midi_mpe == DAW_MPE_LOWER || t->midi_mpe == DAW_MPE_UPPER) {
+
+  if (track->midi_mpe == DAW_MPE_LOWER || track->midi_mpe == DAW_MPE_UPPER) {
     snprintf(buf, cap, "%s · MPE%s", port,
-             t->midi_mpe == DAW_MPE_UPPER ? " upper" : "");
-  } else if (t->midi_channel) {
-    snprintf(buf, cap, "%s · %u", port, t->midi_channel);
-  } else {
+             track->midi_mpe == DAW_MPE_UPPER ? " upper" : "");
+  }
+
+  else if (track->midi_channel) {
+    snprintf(buf, cap, "%s · %u", port, track->midi_channel);
+  }
+
+  else {
     snprintf(buf, cap, "%s", port);
   }
 }
 
 /* --- MPE's configuration (m7 e5a) ---------------------------------------- */
 
-int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *ev,
+int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *event,
                     uint8_t *zone, uint8_t *n) {
-  if (ev->kind != DAW_MIDI_CC) {
+  if (event->kind != DAW_MIDI_CC) {
     return DAW_UI_MPE_NONE;
   }
-  const uint8_t port = ev->port <= DAW_MIDI_IN_SLOTS ? ev->port : 0;
-  const uint8_t ch = ev->channel & 15;
-  const uint8_t v = (uint8_t)(ev->value * 127.0f + 0.5f);
-  switch (ev->data1) {
+
+  const uint8_t port = event->port <= DAW_MIDI_IN_SLOTS ? event->port : 0;
+  const uint8_t ch = event->channel & 15;
+  const uint8_t value = (uint8_t)(event->value * 127.0f + 0.5f);
+
+  switch (event->data1) {
   case 101: /* the RPN's MSB, then its LSB */
-    st->msb[port][ch] = v;
+    st->msb[port][ch] = value;
     st->on[port][ch] = 1;
     return DAW_UI_MPE_NONE;
   case 100:
-    st->lsb[port][ch] = v;
+    st->lsb[port][ch] = value;
     st->on[port][ch] = 1;
     return DAW_UI_MPE_NONE;
   case 6:
@@ -373,43 +456,53 @@ int daw_ui_mpe_seen(DAW_UI_MPE_SEEN *st, const DAW_MIDI_EVENT *ev,
   default:
     return DAW_UI_MPE_NONE;
   }
+
   if (!st->on[port][ch] || st->msb[port][ch] != 0) {
     return DAW_UI_MPE_NONE;
   }
+
   if (st->lsb[port][ch] == 6 && (ch == 0 || ch == 15)) {
     *zone = ch == 0 ? DAW_MPE_LOWER : DAW_MPE_UPPER;
-    *n = v > 15 ? 15 : v;
+    *n = value > 15 ? 15 : value;
     return DAW_UI_MPE_ZONE;
   }
+
   if (st->lsb[port][ch] == 0 && ch != 0 && ch != 15) {
     *zone = DAW_MPE_OFF;
-    *n = v;
+    *n = value;
     return DAW_UI_MPE_BEND;
   }
+
   return DAW_UI_MPE_NONE; /* a master's own range: the instrument's */
 }
 
-int daw_ui_mpe_apply(DAW_TRACK *t, int what, uint8_t zone, uint8_t n) {
-  if (t->kind != DAW_TRACK_MIDI) {
+int daw_ui_mpe_apply(DAW_TRACK *track, int what, uint8_t zone, uint8_t count) {
+  if (track->kind != DAW_TRACK_MIDI) {
     return 0;
   }
+
   if (what == DAW_UI_MPE_ZONE) {
     const uint8_t to =
-        n ? zone : (t->midi_mpe == zone ? DAW_MPE_OFF : t->midi_mpe);
-    if (to == t->midi_mpe) {
+        count ? zone
+              : (track->midi_mpe == zone ? DAW_MPE_OFF : track->midi_mpe);
+    if (to == track->midi_mpe) {
       return 0;
     }
-    t->midi_mpe = to;
+
+    track->midi_mpe = to;
     return 1;
   }
-  if (what == DAW_UI_MPE_BEND && t->midi_mpe != DAW_MPE_OFF && n >= 1 &&
-      n <= 96) {
-    const uint8_t b = n == DAW_MPE_BEND ? 0 : n;
-    if (b == t->mpe_bend) {
+
+  if (what == DAW_UI_MPE_BEND && track->midi_mpe != DAW_MPE_OFF && count >= 1 &&
+      count <= 96) {
+    const uint8_t b = count == DAW_MPE_BEND ? 0 : count;
+    if (b == track->mpe_bend) {
       return 0;
     }
-    t->mpe_bend = b;
+
+    track->mpe_bend = b;
     return 1;
   }
+
   return 0;
 }

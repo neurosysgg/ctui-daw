@@ -39,7 +39,7 @@ extern const char *const DAW_MOD_SHAPE_LABELS[];  /* DAW_MOD_SHAPES_N */
 extern const char *const DAW_MOD_DIV_LABELS[];    /* DAW_MOD_DIVS_N */
 extern const char *const DAW_MOD_RETRIG_LABELS[]; /* DAW_MOD_RETRIGS_N */
 /* a division's (DAW_MOD_DIV_LABELS') quarter notes */
-double daw_mod_div_beats(int div);
+double daw_mod_div_beats(int division);
 
 enum {
   DAW_ENV_IDLE,
@@ -74,28 +74,30 @@ typedef struct {
 } DAW_MODS;
 
 /* each modulator at its start, its random values from seed on */
-void daw_mods_init(DAW_MODS *s, uint32_t seed);
+void daw_mods_init(DAW_MODS *mods, uint32_t seed);
 
 /* realtime: a block's start (params: the rack's, DAW_RACK_ALL of them);
  * its first tick `ahead` frames into it. A synced modulator put where the
  * tempo's grid says when the transport starts or jumps. */
-void daw_mods_block(DAW_MODS *s, const float *params, const DAW_TRANSPORT *tr,
-                    uint32_t frames, uint32_t ahead);
+void daw_mods_block(DAW_MODS *mods, const float *params,
+                    const DAW_TRANSPORT *transport, uint32_t frames,
+                    uint32_t ahead);
 
 /* realtime: a tick -- each modulator a period on (the first where it is)
  * and its value; bpm the tempo now (a synced one's rate) */
-void daw_mods_tick(DAW_MODS *s, const float *params, double bpm, uint32_t rate);
+void daw_mods_tick(DAW_MODS *mods, const float *params, double bpm,
+                   uint32_t rate);
 
 /* realtime: a note the rack hears (on 1, off 0), before the tick it's
  * at: the envelopes started or released, the retriggered ones' phases
  * back */
-void daw_mods_note(DAW_MODS *s, const float *params, int on);
+void daw_mods_note(DAW_MODS *mods, const float *params, int on);
 
 /* x (0..1 along an envelope's segment) bent by slope (-1..1): FM's curve,
  * x itself at 0 */
 float daw_mod_bend(float x, float slope);
 
 /* an LFO's or a random one's turns a second at params (synced: at bpm) */
-double daw_mod_hz(const float *params, int k, double bpm);
+double daw_mod_hz(const float *params, int idx, double bpm);
 
 #endif

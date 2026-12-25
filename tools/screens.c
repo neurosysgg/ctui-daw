@@ -278,8 +278,8 @@
 
 #define K(lit) CTUI_HS_KEYS(lit)
 /* a press and release of button b at (c, r), 1-based */
-#define CLICK(b, c, r)                                                         \
-  K("\x1b[<" #b ";" #c ";" #r "M\x1b[<" #b ";" #c ";" #r "m")
+#define CLICK(button, col, row)                                                \
+  K("\x1b[<" #button ";" #col ";" #row "M\x1b[<" #button ";" #col ";" #row "m")
 /* after a key: the app's redraw done */
 #define Q CTUI_HS_QUIET
 #define D Q, CTUI_HS_DUMP
@@ -1915,23 +1915,24 @@ static const struct {
              {"lanezoom", lanezoom_steps, 1, 31, 110}};
 #define NCASES (int)(sizeof cases / sizeof *cases)
 
-static int put_file(const char *path, const void *data, size_t n) {
-  FILE *f = fopen(path, "wb");
-  if (f == NULL) {
+static int put_file(const char *path, const void *data, size_t len) {
+  FILE *file = fopen(path, "wb");
+  if (file == NULL) {
     return -1;
   }
-  size_t w = fwrite(data, 1, n, f);
-  return (fclose(f) != 0 || w != n) ? -1 : 0;
+
+  size_t w = fwrite(data, 1, len, file);
+  return (fclose(file) != 0 || w != len) ? -1 : 0;
 }
 
-static void le16(uint8_t *p, unsigned v) {
-  p[0] = (uint8_t)v;
-  p[1] = (uint8_t)(v >> 8);
+static void le16(uint8_t *bytes, unsigned value) {
+  bytes[0] = (uint8_t)value;
+  bytes[1] = (uint8_t)(value >> 8);
 }
 
-static void le32(uint8_t *p, uint32_t v) {
-  le16(p, v & 0xffff);
-  le16(p + 2, v >> 16);
+static void le32(uint8_t *bytes, uint32_t value) {
+  le16(bytes, value & 0xffff);
+  le16(bytes + 2, value >> 16);
 }
 
 /* a tone of hz, frames long, fading out over its length: 16-bit mono */
@@ -1939,9 +1940,11 @@ static int put_wav(const char *path, unsigned rate, unsigned frames,
                    double hz) {
   const unsigned DATA = 2 * frames;
   static uint8_t wav[44 + 2 * 48000];
+
   if (DATA > sizeof wav - 44) {
     return -1;
   }
+
   memcpy(wav, "RIFF", 4);
   le32(wav + 4, 36 + DATA);
   memcpy(wav + 8, "WAVEfmt ", 8);
@@ -1954,34 +1957,39 @@ static int put_wav(const char *path, unsigned rate, unsigned frames,
   le16(wav + 34, 16);
   memcpy(wav + 36, "data", 4);
   le32(wav + 40, DATA);
+
   for (unsigned i = 0; i < frames; i++) {
     double fade = rate == 48000 ? 1.0 : 1.0 - (double)i / frames;
-    double v = sin(2.0 * M_PI * hz * i / rate) * 8000.0 * fade;
-    le16(wav + 44 + 2 * i, (unsigned)(int16_t)lround(v) & 0xffff);
+    double value = sin(2.0 * M_PI * hz * i / rate) * 8000.0 * fade;
+
+    le16(wav + 44 + 2 * i, (unsigned)(int16_t)lround(value) & 0xffff);
   }
+
   return put_file(path, wav, 44 + DATA);
 }
 
-static int mkdirs(const char *sb, const char *const *dirs) {
+static int mkdirs(const char *sandbox, const char *const *dirs) {
   char path[4096];
   for (; *dirs; dirs++) {
-    snprintf(path, sizeof path, "%s/%s", sb, *dirs);
+    snprintf(path, sizeof path, "%s/%s", sandbox, *dirs);
     if (mkdir(path, 0755) != 0) {
       return -1;
     }
   }
+
   return 0;
 }
 
 /* zip's CRC-32 */
-static uint32_t crc32(const uint8_t *p, size_t n) {
+static uint32_t crc32(const uint8_t *bytes, size_t len) {
   uint32_t c = 0xffffffffu;
-  for (size_t i = 0; i < n; i++) {
-    c ^= p[i];
+  for (size_t i = 0; i < len; i++) {
+    c ^= bytes[i];
     for (int k = 0; k < 8; k++) {
       c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
     }
   }
+
   return ~c;
 }
 
@@ -2011,23 +2019,29 @@ static const char SONG_XML[] =
     "</Arrangement></Project>\n";
 
 static int put_song(const char *path, const char *wav) {
-  static uint8_t take[44 + 2 * 48000], z[sizeof take + 8192];
-  FILE *f = fopen(wav, "rb");
-  size_t tn = f ? fread(take, 1, sizeof take, f) : 0;
-  if (f) {
-    fclose(f);
+  static uint8_t take[44 + 2 * 48000];
+  static uint8_t packed[sizeof take + 8192];
+  FILE *file = fopen(wav, "rb");
+  size_t got = file ? fread(take, 1, sizeof take, file) : 0;
+
+  if (file) {
+    fclose(file);
   }
+
   const struct {
     const char *name;
     const uint8_t *data;
     size_t n;
   } m[2] = {{"project.xml", (const uint8_t *)SONG_XML, sizeof SONG_XML - 1},
-            {"audio/take.wav", take, tn}};
-  size_t at = 0, local[2];
+            {"audio/take.wav", take, got}};
+  size_t at = 0;
+  size_t local[2];
+
   for (int i = 0; i < 2; i++) {
     size_t nl = strlen(m[i].name);
     local[i] = at;
-    uint8_t *h = z + at;
+    uint8_t *h = packed + at;
+
     memset(h, 0, 30);
     le32(h, 0x04034b50);
     le16(h + 4, 20);
@@ -2039,10 +2053,12 @@ static int put_song(const char *path, const char *wav) {
     memcpy(h + 30 + nl, m[i].data, m[i].n);
     at += 30 + nl + m[i].n;
   }
+
   size_t cd = at;
   for (int i = 0; i < 2; i++) {
     size_t nl = strlen(m[i].name);
-    uint8_t *h = z + at;
+    uint8_t *h = packed + at;
+
     memset(h, 0, 46);
     le32(h, 0x02014b50);
     le16(h + 4, 20);
@@ -2055,20 +2071,22 @@ static int put_song(const char *path, const char *wav) {
     memcpy(h + 46, m[i].name, nl);
     at += 46 + nl;
   }
-  uint8_t *e = z + at;
-  memset(e, 0, 22);
-  le32(e, 0x06054b50);
-  le16(e + 8, 2);
-  le16(e + 10, 2);
-  le32(e + 12, (uint32_t)(at - cd));
-  le32(e + 16, (uint32_t)cd);
-  return tn ? put_file(path, z, at + 22) : -1;
+
+  uint8_t *end = packed + at;
+  memset(end, 0, 22);
+  le32(end, 0x06054b50);
+  le16(end + 8, 2);
+  le16(end + 10, 2);
+  le32(end + 12, (uint32_t)(at - cd));
+  le32(end + 16, (uint32_t)cd);
+
+  return got ? put_file(path, packed, at + 22) : -1;
 }
 
 /* the sandbox at sb: HOME with ~/Music and a sample in it (and, song
  * set, a .dawproject) */
 /* an autosave left by a session: a track of its own, a fixed time */
-static int autosave_left(const char *sb) {
+static int autosave_left(const char *sandbox) {
   static const char *const dirs[] = {
       "home/.local", "home/.local/state", "home/.local/state/ctui-daw",
       "home/.local/state/ctui-daw/autosave", NULL};
@@ -2084,186 +2102,235 @@ static int autosave_left(const char *sb) {
   snprintf(path, sizeof path,
            "%s/home/.local/state/ctui-daw/autosave/"
            "untitled.json",
-           sb);
+           sandbox);
   const struct utimbuf at = {1000000000, 1000000000};
-  return mkdirs(sb, dirs) || put_file(path, text, sizeof text - 1) ||
+
+  return mkdirs(sandbox, dirs) || put_file(path, text, sizeof text - 1) ||
          utime(path, &at);
 }
 
-static int sandbox(const char *sb, int song) {
+static int sandbox(const char *sandbox, int song) {
   static const char *const dirs[] = {"home", "home/Music", "home/.config",
                                      "home/.config/ctui-daw", NULL};
   char path[4096];
-  snprintf(path, sizeof path, "%s/home/Music/hit.wav", sb);
-  if (mkdirs(sb, dirs) != 0 || put_wav(path, 48000, 4800, 440.0) != 0) {
+
+  snprintf(path, sizeof path, "%s/home/Music/hit.wav", sandbox);
+  if (mkdirs(sandbox, dirs) != 0 || put_wav(path, 48000, 4800, 440.0) != 0) {
     return -1;
   }
+
   /* nothing played ahead (notes/daw-threads.md "a"): a note's
    * light would come a window later, at whatever moment the dump's taken
    * -- the dumps don't hang on timing */
-  snprintf(path, sizeof path, "%s/home/.config/ctui-daw/config.json", sb);
+  snprintf(path, sizeof path, "%s/home/.config/ctui-daw/config.json", sandbox);
   FILE *cfg = fopen(path, "w");
+
   if (!cfg || fputs("{\"ahead\": 0}\n", cfg) < 0) {
     if (cfg) {
       fclose(cfg);
     }
+
     return -1;
   }
+
   fclose(cfg);
   /* a second at 44.1 kHz, fading: an audio clip's, converted */
-  snprintf(path, sizeof path, "%s/home/Music/take.wav", sb);
+  snprintf(path, sizeof path, "%s/home/Music/take.wav", sandbox);
+
   if (put_wav(path, 44100, 44100, 220.0) != 0) {
     return -1;
   }
+
   /* a .dawproject holding that take */
   char file[4096];
-  snprintf(file, sizeof file, "%s/home/Music/song.dawproject", sb);
+  snprintf(file, sizeof file, "%s/home/Music/song.dawproject", sandbox);
   return song ? put_song(file, path) : 0;
 }
 
 /* m5b: a .syx of two messages in ~/Music (the sysex case's alone: the
  * other cases' browser lists stay as they were) */
-static int sysex_dir(const char *sb) {
+static int sysex_dir(const char *sandbox) {
   static const uint8_t two[] = {0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0xf7,
                                 0xf0, 0x00, 0x20, 0x32, 0x01, 0x7f, 0xf7};
   char path[4096];
-  snprintf(path, sizeof path, "%s/home/Music/patch.syx", sb);
-  FILE *f = fopen(path, "wb");
-  const int ok = f && fwrite(two, 1, sizeof two, f) == sizeof two;
-  if (f) {
-    fclose(f);
+  snprintf(path, sizeof path, "%s/home/Music/patch.syx", sandbox);
+  FILE *file = fopen(path, "wb");
+  const int ok = file && fwrite(two, 1, sizeof two, file) == sizeof two;
+
+  if (file) {
+    fclose(file);
   }
+
   return ok ? 0 : -1;
 }
 
 /* m6: tests/data/smf/song.mid in ~/Music (the midifile case's alone) */
-static int midifile_dir(const char *sb) {
+static int midifile_dir(const char *sandbox) {
   char path[4096];
-  snprintf(path, sizeof path, "%s/home/Music/song.mid", sb);
+  snprintf(path, sizeof path, "%s/home/Music/song.mid", sandbox);
   FILE *in = fopen("tests/data/smf/song.mid", "rb");
-  static uint8_t b[4096];
-  const size_t n = in ? fread(b, 1, sizeof b, in) : 0;
+  static uint8_t bytes[4096];
+  const size_t got = in ? fread(bytes, 1, sizeof bytes, in) : 0;
+
   if (in) {
     fclose(in);
   }
-  return n ? put_file(path, b, n) : -1;
+
+  return got ? put_file(path, bytes, got) : -1;
 }
 
 /* m5c: the same .syx in the SysEx folder, for the roll's lane */
-static int rollsysex_dir(const char *sb) {
+static int rollsysex_dir(const char *sandbox) {
   static const char *const dirs[] = {"home/Documents",
                                      "home/Documents/ctui-daw",
                                      "home/Documents/ctui-daw/SysEx", NULL};
   static const uint8_t two[] = {0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0xf7,
                                 0xf0, 0x00, 0x20, 0x32, 0x01, 0x7f, 0xf7};
   char path[4096];
-  snprintf(path, sizeof path, "%s/home/Documents/ctui-daw/SysEx/patch.syx", sb);
-  return mkdirs(sb, dirs) || put_file(path, two, sizeof two);
+
+  snprintf(path, sizeof path, "%s/home/Documents/ctui-daw/SysEx/patch.syx",
+           sandbox);
+  return mkdirs(sandbox, dirs) || put_file(path, two, sizeof two);
 }
 
-/* bin run with argv (its cwd sb: its ctui.log there); 0 if it exited 0 */
-static int run_bin(const char *sb, const char *const *argv) {
+/* bin run with argv (its cwd `sandbox`: its ctui.log there); 0 if it exited 0
+ * */
+static int run_bin(const char *sandbox, const char *const *argv) {
   pid_t pid = fork();
   if (pid == 0) {
-    if (chdir(sb) == 0) {
+    if (chdir(sandbox) == 0) {
       const int null = open("/dev/null", O_WRONLY);
       dup2(null, 1);
       dup2(null, 2);
       execv(argv[0], (char *const *)argv);
     }
+
     _exit(127);
   }
-  int st;
-  return pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) &&
-                 WEXITSTATUS(st) == 0
+
+  int status;
+  return pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+                 WEXITSTATUS(status) == 0
              ? 0
              : -1;
 }
 
 /* path's time set (the listing's "Saved" the same every run) */
-static int stamp(const char *path, time_t t) {
-  const struct timespec ts[2] = {{t, 0}, {t, 0}};
-  return utimensat(AT_FDCWD, path, ts, 0);
+static int stamp(const char *path, time_t when) {
+  const struct timespec times[2] = {{when, 0}, {when, 0}};
+  return utimensat(AT_FDCWD, path, times, 0);
 }
 
 /* the projects case's folder: the fixture saved as a project (at a fixed
  * time), the same in a group EP/ (a day later), and packed alone (its
  * folder removed; a day earlier) */
-static int projects_dir(const char *sb, const char *bin) {
+static int projects_dir(const char *sandbox, const char *bin) {
   static const char *const dirs[] = {"home/Music/ctui-daw",
                                      "home/Music/ctui-daw/EP", NULL};
-  char real[4096], song[4096], a[4096], b[4096], c[4096], f[4200];
+  char real[4096];
+  char song[4096];
+  char path_a[4096];
+  char path_b[4096];
+  char path_c[4096];
+  char file_name[4200];
+
   if (!realpath(bin, real) || !realpath("tests/data/utrk/fixture.utrk", song) ||
-      mkdirs(sb, dirs) != 0) {
+      mkdirs(sandbox, dirs) != 0) {
     return -1;
   }
-  snprintf(a, sizeof a, "%s/home/Music/ctui-daw/fixture song", sb);
-  snprintf(b, sizeof b, "%s/home/Music/ctui-daw/EP/second song", sb);
-  snprintf(c, sizeof c, "%s/home/Music/ctui-daw/packed song", sb);
-  const char *const save_a[] = {real, "save", song, a, NULL};
-  const char *const save_b[] = {real, "save", song, b, NULL};
-  const char *const save_c[] = {real, "save", song, c, NULL};
-  const char *const pack_c[] = {real, "pack", c, NULL};
-  const time_t t = 1798000000; /* 2026-12-23 */
-  if (run_bin(sb, save_a) || run_bin(sb, save_b) || run_bin(sb, save_c)) {
+
+  snprintf(path_a, sizeof path_a, "%s/home/Music/ctui-daw/fixture song",
+           sandbox);
+  snprintf(path_b, sizeof path_b, "%s/home/Music/ctui-daw/EP/second song",
+           sandbox);
+  snprintf(path_c, sizeof path_c, "%s/home/Music/ctui-daw/packed song",
+           sandbox);
+  const char *const save_a[] = {real, "save", song, path_a, NULL};
+  const char *const save_b[] = {real, "save", song, path_b, NULL};
+  const char *const save_c[] = {real, "save", song, path_c, NULL};
+  const char *const pack_c[] = {real, "pack", path_c, NULL};
+  const time_t when = 1798000000; /* 2026-12-23 */
+
+  if (run_bin(sandbox, save_a) || run_bin(sandbox, save_b) ||
+      run_bin(sandbox, save_c)) {
     return -1;
   }
+
   /* the times the package keeps, then the package a minute later */
-  snprintf(f, sizeof f, "%s/project.json", c);
-  if (stamp(f, t - 86400) || stamp(c, t - 86400) || run_bin(sb, pack_c)) {
+  snprintf(file_name, sizeof file_name, "%s/project.json", path_c);
+  if (stamp(file_name, when - 86400) || stamp(path_c, when - 86400) ||
+      run_bin(sandbox, pack_c)) {
     return -1;
   }
-  const char *const rm_c[] = {"/bin/rm", "-rf", c, NULL};
-  if (run_bin(sb, rm_c)) {
+
+  const char *const rm_c[] = {"/bin/rm", "-rf", path_c, NULL};
+  if (run_bin(sandbox, rm_c)) {
     return -1;
   }
-  snprintf(f, sizeof f, "%s/project.json", a);
-  int r = stamp(f, t);
-  snprintf(f, sizeof f, "%s/project.json", b);
-  r |= stamp(f, t + 86400);
-  snprintf(f, sizeof f, "%s.tar.gz", c);
-  return r | stamp(f, t - 86400 + 60);
+
+  snprintf(file_name, sizeof file_name, "%s/project.json", path_a);
+  int rc = stamp(file_name, when);
+
+  snprintf(file_name, sizeof file_name, "%s/project.json", path_b);
+  rc |= stamp(file_name, when + 86400);
+  snprintf(file_name, sizeof file_name, "%s.tar.gz", path_c);
+
+  return rc | stamp(file_name, when - 86400 + 60);
 }
 
 /* the start case's: the fixture saved as a project, it and one that's gone
  * in the recent projects */
-static int start_dir(const char *sb, const char *bin) {
+static int start_dir(const char *sandbox, const char *bin) {
   static const char *const dirs[] = {"home/Music/ctui-daw", "home/.local",
                                      "home/.local/state",
                                      "home/.local/state/ctui-daw", NULL};
-  char real[4096], song[4096], a[4096], path[4096], text[8192];
+  char real[4096];
+  char song[4096];
+  char path_a[4096];
+  char path[4096];
+  char text[8192];
+
   if (!realpath(bin, real) || !realpath("tests/data/utrk/fixture.utrk", song) ||
-      mkdirs(sb, dirs) != 0) {
+      mkdirs(sandbox, dirs) != 0) {
     return -1;
   }
-  snprintf(a, sizeof a, "%s/home/Music/ctui-daw/fixture song", sb);
-  const char *const save[] = {real, "save", song, a, NULL};
-  if (run_bin(sb, save)) {
+
+  snprintf(path_a, sizeof path_a, "%s/home/Music/ctui-daw/fixture song",
+           sandbox);
+  const char *const save[] = {real, "save", song, path_a, NULL};
+
+  if (run_bin(sandbox, save)) {
     return -1;
   }
-  const int n =
+
+  const int written =
       snprintf(text, sizeof text,
                "{\"recent\": [{\"path\": \"%s\", \"name\": \"fixture song\", "
                "\"when\": 1798000000},\n  {\"path\": \"/nowhere/old song\", "
                "\"name\": \"old song\", \"when\": 1797900000}]}\n",
-               a);
-  snprintf(path, sizeof path, "%s/home/.local/state/ctui-daw/recent.json", sb);
-  return put_file(path, text, (size_t)n);
+               path_a);
+  snprintf(path, sizeof path, "%s/home/.local/state/ctui-daw/recent.json",
+           sandbox);
+  return put_file(path, text, (size_t)written);
 }
 
 /* the library case's project: the fixture saved as ~/Music/fixture song */
-static int library_dir(const char *sb, const char *bin) {
-  char real[4096], song[4096], a[4096];
+static int library_dir(const char *sandbox, const char *bin) {
+  char real[4096];
+  char song[4096];
+  char path_a[4096];
+
   if (!realpath(bin, real) || !realpath("tests/data/utrk/fixture.utrk", song)) {
     return -1;
   }
-  snprintf(a, sizeof a, "%s/home/Music/fixture song", sb);
-  const char *const save[] = {real, "save", song, a, NULL};
-  return run_bin(sb, save);
+
+  snprintf(path_a, sizeof path_a, "%s/home/Music/fixture song", sandbox);
+  const char *const save[] = {real, "save", song, path_a, NULL};
+  return run_bin(sandbox, save);
 }
 
 /* the intotrack case's: a return's chain saved as a track preset */
-static int intotrack_dir(const char *sb) {
+static int intotrack_dir(const char *sandbox) {
   static const char *const dirs[] = {
       "home/.local",
       "home/.local/share",
@@ -2277,59 +2344,74 @@ static int intotrack_dir(const char *sb) {
       "  \"chain\": {\"name\": \"Space\", \"devices\": [\n"
       "    {\"type\": \"daw.chorus\"}, {\"type\": \"daw.reverb\"}]}}]}\n";
   char path[4096];
+
   snprintf(path, sizeof path,
-           "%s/home/.local/share/ctui-daw/presets/tracks/Space.json", sb);
-  return mkdirs(sb, dirs) || put_file(path, text, sizeof text - 1);
+           "%s/home/.local/share/ctui-daw/presets/tracks/Space.json", sandbox);
+  return mkdirs(sandbox, dirs) || put_file(path, text, sizeof text - 1);
 }
 
 /* the Library place's: two projects with the same in them */
-static int libplace_dir(const char *sb, const char *bin) {
-  char real[4096], song[4096], a[4096], b[4096];
+static int libplace_dir(const char *sandbox, const char *bin) {
+  char real[4096];
+  char song[4096];
+  char path_a[4096];
+  char path_b[4096];
+
   if (!realpath(bin, real) || !realpath("tests/data/utrk/fixture.utrk", song)) {
     return -1;
   }
-  snprintf(a, sizeof a, "%s/home/Music/ctui-daw/A", sb);
-  snprintf(b, sizeof b, "%s/home/Music/ctui-daw/B", sb);
-  const char *const save_a[] = {real, "save", song, a, NULL};
-  const char *const save_b[] = {real, "save", song, b, NULL};
-  return run_bin(sb, save_a) || run_bin(sb, save_b);
+
+  snprintf(path_a, sizeof path_a, "%s/home/Music/ctui-daw/A", sandbox);
+  snprintf(path_b, sizeof path_b, "%s/home/Music/ctui-daw/B", sandbox);
+  const char *const save_a[] = {real, "save", song, path_a, NULL};
+  const char *const save_b[] = {real, "save", song, path_b, NULL};
+
+  return run_bin(sandbox, save_a) || run_bin(sandbox, save_b);
 }
 
 /* the sandbox's plugins: an empty folder, or the suites' VST3 linked in
  * (build/test/vst3's, as `make test` builds it) */
-static int vst3_dir(const char *sb, int with) {
-  char path[4096], to[4096];
-  snprintf(path, sizeof path, "%s/vst3", sb);
+static int vst3_dir(const char *sandbox, int with) {
+  char path[4096];
+  char to[4096];
+
+  snprintf(path, sizeof path, "%s/vst3", sandbox);
   if (mkdir(path, 0755) != 0) {
     return -1;
   }
+
   if (!with) {
     return 0;
   }
+
   if (!realpath("build/test/vst3/ctui-daw-test.vst3", to)) {
     fprintf(stderr, "plugins: no build/test/vst3 (make test first)\n");
     return -1;
   }
-  snprintf(path, sizeof path, "%s/vst3/ctui-daw-test.vst3", sb);
+
+  snprintf(path, sizeof path, "%s/vst3/ctui-daw-test.vst3", sandbox);
   return symlink(to, path);
 }
 
-/* data with every sb replaced by SANDBOX, written to f */
-static void put_masked(FILE *f, const char *data, size_t n, const char *sb) {
-  size_t mlen = strlen(sb);
-  for (size_t i = 0; i < n;) {
-    if (n - i >= mlen && memcmp(data + i, sb, mlen) == 0) {
-      fputs("SANDBOX", f);
+/* data with every `sandbox` replaced by SANDBOX, written to `file` */
+static void put_masked(FILE *file, const char *data, size_t len,
+                       const char *sandbox) {
+  size_t mlen = strlen(sandbox);
+  for (size_t i = 0; i < len;) {
+    if (len - i >= mlen && memcmp(data + i, sandbox, mlen) == 0) {
+      fputs("SANDBOX", file);
       i += mlen;
-    } else {
-      fputc(data[i++], f);
+    }
+
+    else {
+      fputc(data[i++], file);
     }
   }
 }
 
 /* one case: its dumps to out, their styles to styles (NULL: none);
  * 0, else -1 (the reason on stderr) */
-static int run_case(int c, const char *bin, const char *song, FILE *out,
+static int run_case(int idx, const char *bin, const char *song, FILE *out,
                     FILE *styles) {
   /* one length every run: labels clip alike */
   char sb[] = "/tmp/ctui-daw-screens.XXXXXX";
@@ -2337,8 +2419,12 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
     perror("mkdtemp");
     return -1;
   }
-  int ret = -1;
-  char home[64], runtime[64], vst3[80];
+
+  int returns = -1;
+  char home[64];
+  char runtime[64];
+  char vst3[80];
+
   snprintf(home, sizeof home, "HOME=%s/home", sb);
   snprintf(runtime, sizeof runtime, "XDG_RUNTIME_DIR=%s", sb);
   /* the plugins: the sandbox's own folder, never the system's */
@@ -2360,67 +2446,81 @@ static int run_case(int c, const char *bin, const char *song, FILE *out,
       bin,       song, NULL};
   const char *const without[] = {
       "/bin/sh", "-c", "exec \"$0\" --driver null 2>/dev/null", bin, NULL};
-  if (sandbox(sb, cases[c].steps == import_steps) != 0 ||
-      vst3_dir(sb, cases[c].steps == plugins_steps) != 0 ||
-      (cases[c].steps == autosave_steps && autosave_left(sb) != 0) ||
-      (cases[c].steps == projects_steps && projects_dir(sb, bin) != 0) ||
-      (cases[c].steps == start_steps && start_dir(sb, bin) != 0) ||
-      (cases[c].steps == library_steps && library_dir(sb, bin) != 0) ||
-      (cases[c].steps == libplace_steps && libplace_dir(sb, bin) != 0) ||
-      (cases[c].steps == intotrack_steps && intotrack_dir(sb) != 0) ||
-      (cases[c].steps == sysex_steps && sysex_dir(sb) != 0) ||
-      (cases[c].steps == rollsysex_steps && rollsysex_dir(sb) != 0) ||
-      (cases[c].steps == midifile_steps && midifile_dir(sb) != 0)) {
-    fprintf(stderr, "%s: its sandbox failed\n", cases[c].name);
+
+  if (sandbox(sb, cases[idx].steps == import_steps) != 0 ||
+      vst3_dir(sb, cases[idx].steps == plugins_steps) != 0 ||
+      (cases[idx].steps == autosave_steps && autosave_left(sb) != 0) ||
+      (cases[idx].steps == projects_steps && projects_dir(sb, bin) != 0) ||
+      (cases[idx].steps == start_steps && start_dir(sb, bin) != 0) ||
+      (cases[idx].steps == library_steps && library_dir(sb, bin) != 0) ||
+      (cases[idx].steps == libplace_steps && libplace_dir(sb, bin) != 0) ||
+      (cases[idx].steps == intotrack_steps && intotrack_dir(sb) != 0) ||
+      (cases[idx].steps == sysex_steps && sysex_dir(sb) != 0) ||
+      (cases[idx].steps == rollsysex_steps && rollsysex_dir(sb) != 0) ||
+      (cases[idx].steps == midifile_steps && midifile_dir(sb) != 0)) {
+    fprintf(stderr, "%s: its sandbox failed\n", cases[idx].name);
     goto done;
   }
-  CTUI_PTY *p = ctui_pty_spawn(
-      &(CTUI_PTY_SPAWN){.argv = cases[c].song ? with_song : without,
+
+  CTUI_PTY *pty = ctui_pty_spawn(
+      &(CTUI_PTY_SPAWN){.argv = cases[idx].song ? with_song : without,
                         .cwd = sb,
                         .env = env,
                         .unset = unset,
-                        .rows = cases[c].rows,
-                        .cols = cases[c].cols});
-  if (p == NULL) {
-    fprintf(stderr, "%s: no pty\n", cases[c].name);
+                        .rows = cases[idx].rows,
+                        .cols = cases[idx].cols});
+  if (pty == NULL) {
+    fprintf(stderr, "%s: no pty\n", cases[idx].name);
     goto done;
   }
-  char *dump = NULL, *style = NULL;
-  size_t len = 0, slen = 0;
-  FILE *f = open_memstream(&dump, &len);
+
+  char *dump = NULL;
+  char *style = NULL;
+  size_t len = 0;
+  size_t slen = 0;
+  FILE *file = open_memstream(&dump, &len);
   FILE *sf = styles ? open_memstream(&style, &slen) : NULL;
-  if (f == NULL || (styles && sf == NULL)) {
-    if (f) {
-      fclose(f);
+
+  if (file == NULL || (styles && sf == NULL)) {
+    if (file) {
+      fclose(file);
     }
+
     if (sf) {
       fclose(sf);
     }
+
     free(dump);
     free(style);
-    ctui_pty_close(p, NULL);
+    ctui_pty_close(pty, NULL);
     goto done;
   }
-  ret = ctui_harness_steps(p, cases[c].steps, f, sf);
-  if (ret != 0) {
-    fprintf(stderr, "%s: a wait failed (in its dump)\n", cases[c].name);
+
+  returns = ctui_harness_steps(pty, cases[idx].steps, file, sf);
+  if (returns != 0) {
+    fprintf(stderr, "%s: a wait failed (in its dump)\n", cases[idx].name);
   }
-  ctui_pty_close(p, f);
-  fclose(f);
+
+  ctui_pty_close(pty, file);
+  fclose(file);
   put_masked(out, dump, len, sb);
   free(dump);
+
   if (sf) {
     fclose(sf);
     put_masked(styles, style, slen, sb);
     free(style);
   }
+
 done:;
   char rm[128];
+
   snprintf(rm, sizeof rm, "rm -rf '%s'", sb);
   if (system(rm) != 0) {
-    fprintf(stderr, "%s: %s left behind\n", cases[c].name, sb);
+    fprintf(stderr, "%s: %s left behind\n", cases[idx].name, sb);
   }
-  return ret;
+
+  return returns;
 }
 
 static int find_case(const char *name) {
@@ -2429,72 +2529,92 @@ static int find_case(const char *name) {
       return c;
     }
   }
+
   return -1;
 }
 
 int main(int argc, char **argv) {
   const char *dir = NULL;
-  int a = 1;
-  if (a + 1 < argc && strcmp(argv[a], "-o") == 0) {
-    dir = argv[a + 1];
-    a += 2;
+  int at = 1;
+
+  if (at + 1 < argc && strcmp(argv[at], "-o") == 0) {
+    dir = argv[at + 1];
+    at += 2;
   }
-  const char *bin = a < argc ? argv[a++] : "./ctui-daw";
-  char real[4096], song[4096 + 64];
+
+  const char *bin = at < argc ? argv[at++] : "./ctui-daw";
+  char real[4096];
+  char song[4096 + 64];
+
   if (realpath(bin, real) == NULL) {
     fprintf(stderr, "%s: no %s\n", argv[0], bin);
     return 2;
   }
+
   /* the fixture beside the binary's tree (a worktree's has its own) */
   snprintf(song, sizeof song, "%s", real);
   char *slash = strrchr(song, '/');
+
   snprintf(slash ? slash + 1 : song, 64, "tests/data/utrk/fixture.utrk");
   if (access(song, R_OK) != 0) {
     fprintf(stderr, "%s: no %s\n", argv[0], song);
     return 2;
   }
-  int todo[NCASES], n = 0;
-  for (; a < argc; a++) {
-    int c = find_case(argv[a]);
-    if (c < 0 || n == NCASES) {
+
+  int todo[NCASES];
+  int count = 0;
+
+  for (; at < argc; at++) {
+    int found_at = find_case(argv[at]);
+    if (found_at < 0 || count == NCASES) {
       fprintf(stderr,
               "%s: no case %s (arrange devices roll starter browser audio "
               "import inputs)\n",
-              argv[0], argv[a]);
+              argv[0], argv[at]);
       return 2;
     }
-    todo[n++] = c;
+
+    todo[count++] = found_at;
   }
-  if (n == 0) {
-    for (; n < (dir ? NCASES : 1); n++) {
-      todo[n] = n;
+
+  if (count == 0) {
+    for (; count < (dir ? NCASES : 1); count++) {
+      todo[count] = count;
     }
   }
+
   ctui_log_init(E_ERR);
   int bad = 0;
-  for (int i = 0; i < n; i++) {
+
+  for (int i = 0; i < count; i++) {
     if (dir == NULL) {
       bad |= run_case(todo[i], real, song, stdout, NULL) != 0;
       continue;
     }
+
     char path[4096];
     snprintf(path, sizeof path, "%s/%s.txt", dir, cases[todo[i]].name);
     FILE *out = fopen(path, "w");
     snprintf(path, sizeof path, "%s/%s.style", dir, cases[todo[i]].name);
     FILE *styles = fopen(path, "w");
+
     if (out == NULL || styles == NULL) {
       fprintf(stderr, "%s: can't write into %s\n", argv[0], dir);
       if (out) {
         fclose(out);
       }
+
       if (styles) {
         fclose(styles);
       }
+
       return 2;
     }
+
     bad |= run_case(todo[i], real, song, out, styles) != 0;
     bad |= fclose(out) != 0;
     bad |= fclose(styles) != 0;
   }
+
   return bad;
 }

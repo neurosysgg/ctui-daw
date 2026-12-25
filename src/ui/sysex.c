@@ -6,76 +6,98 @@
 #include <string.h>
 #include <strings.h>
 
-int daw_ui_dump_add(DAW_UI_DUMP *d, const uint8_t *b, size_t n) {
-  if (d->n + n > d->cap) {
-    const size_t cap = (d->n + n) * 2 > 4096 ? (d->n + n) * 2 : 4096;
-    uint8_t *a = realloc(d->bytes, cap);
+int daw_ui_dump_add(DAW_UI_DUMP *dump, const uint8_t *bytes, size_t len) {
+  if (dump->n + len > dump->cap) {
+    const size_t cap = (dump->n + len) * 2 > 4096 ? (dump->n + len) * 2 : 4096;
+    uint8_t *a = realloc(dump->bytes, cap);
+
     if (!a) {
       return 0;
     }
-    d->bytes = a;
-    d->cap = cap;
+
+    dump->bytes = a;
+    dump->cap = cap;
   }
-  memcpy(d->bytes + d->n, b, n);
-  d->n += n;
-  d->msgs++;
+
+  memcpy(dump->bytes + dump->n, bytes, len);
+  dump->n += len;
+  dump->msgs++;
+
   return 1;
 }
 
-void daw_ui_dump_clear(DAW_UI_DUMP *d) {
-  free(d->bytes);
-  memset(d, 0, sizeof *d);
+void daw_ui_dump_clear(DAW_UI_DUMP *dump) {
+  free(dump->bytes);
+  memset(dump, 0, sizeof *dump);
 }
 
 int daw_ui_sysex_dir(char *out, size_t cap) {
-  const char *env = getenv("CTUI_DAW_SYSEX"), *home = daw_os_home();
-  int n;
+  const char *env = getenv("CTUI_DAW_SYSEX");
+  const char *home = daw_os_home();
+  int count;
+
   if (env && daw_os_is_absolute(env)) {
-    n = snprintf(out, cap, "%s", env);
-  } else if (home && home[0]) {
-    n = snprintf(out, cap, "%s/Documents/ctui-daw/SysEx", home);
-  } else {
+    count = snprintf(out, cap, "%s", env);
+  }
+
+  else if (home && home[0]) {
+    count = snprintf(out, cap, "%s/Documents/ctui-daw/SysEx", home);
+  }
+
+  else {
     return 0;
   }
-  return n > 0 && (size_t)n < cap;
+
+  return count > 0 && (size_t)count < cap;
 }
 
 int daw_ui_sysex_path(const char *dir, const char *name, char *buf,
                       size_t cap) {
   char clean[256];
   snprintf(clean, sizeof clean, "%s", name && name[0] ? name : "Dump");
+
   for (char *c = clean; *c; c++) {
     *c = *c == '/' ? '-' : *c;
   }
+
   const size_t len = strlen(clean);
   const int has = len > 4 && !strcasecmp(clean + len - 4, ".syx");
-  const int n = snprintf(buf, cap, "%s/%s%s", dir, clean, has ? "" : ".syx");
-  return n > 0 && (size_t)n < cap;
+  const int written =
+      snprintf(buf, cap, "%s/%s%s", dir, clean, has ? "" : ".syx");
+
+  return written > 0 && (size_t)written < cap;
 }
 
 int daw_ui_sysex_files(const char *dir, char (*names)[DAW_UI_SYSEX_NAME],
                        int max) {
-  DAW_OS_DIR *d = daw_os_opendir(dir);
-  int n = 0;
-  for (const DAW_OS_DIRENT *e; d && max > 0 && (e = daw_os_readdir(d));) {
-    const size_t len = strlen(e->d_name);
-    if (e->d_name[0] == '.' || len <= 4 || len >= DAW_UI_SYSEX_NAME ||
-        strcasecmp(e->d_name + len - 4, ".syx")) {
+  DAW_OS_DIR *folder = daw_os_opendir(dir);
+  int count = 0;
+
+  for (const DAW_OS_DIRENT *entry;
+       folder && max > 0 && (entry = daw_os_readdir(folder));) {
+    const size_t len = strlen(entry->d_name);
+    if (entry->d_name[0] == '.' || len <= 4 || len >= DAW_UI_SYSEX_NAME ||
+        strcasecmp(entry->d_name + len - 4, ".syx")) {
       continue;
     }
+
     /* the first max by name, kept in order */
-    int k = n < max ? n : max - 1;
-    if (n == max && strcasecmp(e->d_name, names[k]) >= 0) {
+    int idx = count < max ? count : max - 1;
+    if (count == max && strcasecmp(entry->d_name, names[idx]) >= 0) {
       continue;
     }
-    for (; k > 0 && strcasecmp(e->d_name, names[k - 1]) < 0; k--) {
-      memcpy(names[k], names[k - 1], DAW_UI_SYSEX_NAME);
+
+    for (; idx > 0 && strcasecmp(entry->d_name, names[idx - 1]) < 0; idx--) {
+      memcpy(names[idx], names[idx - 1], DAW_UI_SYSEX_NAME);
     }
-    memcpy(names[k], e->d_name, len + 1);
-    n += n < max;
+
+    memcpy(names[idx], entry->d_name, len + 1);
+    count += count < max;
   }
-  if (d) {
-    daw_os_closedir(d);
+
+  if (folder) {
+    daw_os_closedir(folder);
   }
-  return n;
+
+  return count;
 }

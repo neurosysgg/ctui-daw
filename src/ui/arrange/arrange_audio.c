@@ -10,13 +10,13 @@
 /* --- audio clips: a stretch of a sample, its offset in frames --------- */
 
 /* the declick a cut edge gets (Ableton's fades on clip edges) */
-int64_t daw_arr_declick(const DAW_PROJECT *p) {
-  return (int64_t)p->rate * DAW_CLIP_FADE_MS / 1000;
+int64_t daw_arr_declick(const DAW_PROJECT *project) {
+  return (int64_t)project->rate * DAW_CLIP_FADE_MS / 1000;
 }
 
 /* to playing from's audio as it sounds at tick `at` on the timeline:
  * the same sample, gain and fades, its offset there */
-void daw_arr_audio_from(const DAW_PROJECT *p, DAW_CLIP *to,
+void daw_arr_audio_from(const DAW_PROJECT *project, DAW_CLIP *to,
                         const DAW_CLIP *from, int64_t at) {
   to->sample = from->sample;
   to->gain = from->gain;
@@ -30,550 +30,683 @@ void daw_arr_audio_from(const DAW_PROJECT *p, DAW_CLIP *to,
   to->formants = from->formants;
   to->fx = from->fx;
   to->bpm_milli = from->bpm_milli;
-  to->offset = daw_clip_offset_at(from, &p->tempo, at);
+  to->offset = daw_clip_offset_at(from, &project->tempo, at);
   daw_arr_copy_markers(to, from, at - from->start);
 }
 
 /* to holds from's insides from tick `at` of the timeline on (from's
  * start: all of it) -- the notes from there, moved as far, or the audio
  * playing there */
-static int copy_body(const DAW_PROJECT *p, DAW_CLIP *to, const DAW_CLIP *from,
-                     int64_t at, int64_t shift) {
+static int copy_body(const DAW_PROJECT *project, DAW_CLIP *to,
+                     const DAW_CLIP *from, int64_t at, int64_t shift) {
   to->muted = from->muted;
   memcpy(to->name, from->name, sizeof to->name);
   to->color = from->color;
+
   if (from->sample) {
-    daw_arr_audio_from(p, to, from, at);
+    daw_arr_audio_from(project, to, from, at);
     return 1;
   }
+
   /* from its start: every note, the hidden ones before it too */
   return daw_arr_copy_midi(to, from,
                            at == from->start ? INT64_MIN : at - from->start,
                            INT64_MAX, shift);
 }
 
-/* the earliest start c's audio can be trimmed out to (its offset 0), and
+/* the earliest start `clip`'s audio can be trimmed out to (its offset 0), and
  * the furthest end (the sample's last frame); a MIDI clip's: none */
-static int64_t audio_first(const DAW_PROJECT *p, const DAW_CLIP *c) {
-  if (!c->sample) {
+static int64_t audio_first(const DAW_PROJECT *project, const DAW_CLIP *clip) {
+  if (!clip->sample) {
     return INT64_MIN;
   }
-  const int64_t t = daw_clip_tick_of(c, &p->tempo, 0);
-  return t > 0 ? t : 0;
+
+  const int64_t tick = daw_clip_tick_of(clip, &project->tempo, 0);
+  return tick > 0 ? tick : 0;
 }
 
-static int64_t audio_last(const DAW_PROJECT *p, const DAW_CLIP *c) {
-  if (!c->sample || !c->sample->total) {
+static int64_t audio_last(const DAW_PROJECT *project, const DAW_CLIP *clip) {
+  if (!clip->sample || !clip->sample->total) {
     return INT64_MAX;
   }
-  return daw_clip_tick_of(c, &p->tempo, (int64_t)c->sample->total);
+
+  return daw_clip_tick_of(clip, &project->tempo, (int64_t)clip->sample->total);
 }
 
-/* c keeps the notes and SysEx starting before `before` and its lanes up to it
- * (touched first; out of memory, its lanes whole: what's past its end is
- * never played) */
-static void keep_before(DAW_HISTORY *h, DAW_CLIP *c, int64_t before) {
-  daw_arr_touch_clip(h, c);
-  daw_clip_ctl_keep_before(c, before);
-  daw_clip_sysex_keep_before(c, before);
-  size_t k = 0;
-  for (size_t i = 0; i < c->n_notes; i++) {
-    if (c->notes[i].start < before) {
-      c->notes[k++] = c->notes[i];
+/* `clip` keeps the notes and SysEx starting before `before` and its lanes up
+ * to it (touched first; out of memory, its lanes whole: what's past its end
+ * is never played) */
+static void keep_before(DAW_HISTORY *history, DAW_CLIP *clip, int64_t before) {
+  daw_arr_touch_clip(history, clip);
+  daw_clip_ctl_keep_before(clip, before);
+  daw_clip_sysex_keep_before(clip, before);
+  size_t count = 0;
+
+  for (size_t i = 0; i < clip->n_notes; i++) {
+    if (clip->notes[i].start < before) {
+      clip->notes[count++] = clip->notes[i];
     }
   }
-  c->n_notes = k;
+
+  clip->n_notes = count;
 }
 
-/* c's start to tick, its notes (its audio) where they were on the
+/* `clip`'s start to tick, its notes (its audio) where they were on the
  * timeline */
-static void shift_start(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
-                        int64_t tick) {
-  daw_arr_touch_clip(h, c);
-  const int64_t d = tick - c->start, end = daw_clip_end(c);
-  for (size_t i = 0; i < c->n_notes; i++) {
-    c->notes[i].start -= d;
+static void shift_start(DAW_HISTORY *history, const DAW_PROJECT *project,
+                        DAW_CLIP *clip, int64_t tick) {
+  daw_arr_touch_clip(history, clip);
+  const int64_t delta = tick - clip->start;
+  const int64_t end = daw_clip_end(clip);
+
+  for (size_t i = 0; i < clip->n_notes; i++) {
+    clip->notes[i].start -= delta;
   }
-  for (size_t i = 0; i < c->n_ctls; i++) {
-    c->ctls[i].tick -= d;
+
+  for (size_t i = 0; i < clip->n_ctls; i++) {
+    clip->ctls[i].tick -= delta;
   }
-  for (size_t i = 0; i < c->n_sysex; i++) {
-    c->sysex[i].tick -= d;
+
+  for (size_t i = 0; i < clip->n_sysex; i++) {
+    clip->sysex[i].tick -= delta;
   }
-  if (c->sample) {
-    c->offset = daw_clip_offset_at(c, &p->tempo, tick);
-    for (size_t i = 0; i < c->n_markers; i++) {
-      c->markers[i].tick -= d; /* where they were on the timeline */
+
+  if (clip->sample) {
+    clip->offset = daw_clip_offset_at(clip, &project->tempo, tick);
+    for (size_t i = 0; i < clip->n_markers; i++) {
+      clip->markers[i].tick -= delta; /* where they were on the timeline */
     }
   }
-  c->start = tick;
-  c->length = end - tick;
+
+  clip->start = tick;
+  clip->length = end - tick;
 }
 
-int daw_arr_clear(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, int64_t a,
-                  int64_t b, const DAW_CLIP *keep) {
+int daw_arr_clear(DAW_HISTORY *history, DAW_PROJECT *project, DAW_TRACK *track,
+                  int64_t a, int64_t b, const DAW_CLIP *keep) {
   if (b <= a) {
     return 1;
   }
+
   /* from the end: a clip taken out moves only the ones after it, a tail
    * split off goes after them all */
-  for (size_t k = t->n_clips; k-- > 0;) {
-    DAW_CLIP *c = t->clips[k];
-    const int64_t cs = c->start, ce = daw_clip_end(c);
-    if (c == keep || ce <= a || cs >= b) {
+  for (size_t k = track->n_clips; k-- > 0;) {
+    DAW_CLIP *clip = track->clips[k];
+    const int64_t start = clip->start;
+    const int64_t end = daw_clip_end(clip);
+
+    if (clip == keep || end <= a || start >= b) {
       continue;
     }
-    if (cs >= a && ce <= b) {
-      if (!daw_edit_clip_remove(h, t, k)) {
+
+    if (start >= a && end <= b) {
+      if (!daw_edit_clip_remove(history, track, k)) {
         return 0;
       }
-    } else if (cs < a && ce > b) {
-      DAW_CLIP *tail = daw_arr_add_clip(h, t, b, ce - b);
-      if (!tail || !copy_body(p, tail, c, b, b - cs)) {
+    }
+
+    else if (start < a && end > b) {
+      DAW_CLIP *tail = daw_arr_add_clip(history, track, b, end - b);
+      if (!tail || !copy_body(project, tail, clip, b, b - start)) {
         return 0;
       }
-      keep_before(h, c, a - cs);
-      c->length = a - cs;
-      if (c->sample) {
-        c->fade_out = tail->fade_in = daw_arr_declick(p);
-        c->curve_out = tail->curve_in = 0.0f; /* a declick's: linear */
+
+      keep_before(history, clip, a - start);
+      clip->length = a - start;
+
+      if (clip->sample) {
+        clip->fade_out = tail->fade_in = daw_arr_declick(project);
+        clip->curve_out = tail->curve_in = 0.0f; /* a declick's: linear */
       }
-    } else if (cs < a) {
-      daw_arr_touch_clip(h, c);
-      c->length = a - cs;
-      c->fade_out = c->sample ? daw_arr_declick(p) : c->fade_out;
-      c->curve_out = c->sample ? 0.0f : c->curve_out;
-    } else {
-      shift_start(h, p, c, b);
-      c->fade_in = c->sample ? daw_arr_declick(p) : c->fade_in;
-      c->curve_in = c->sample ? 0.0f : c->curve_in;
+    }
+
+    else if (start < a) {
+      daw_arr_touch_clip(history, clip);
+      clip->length = a - start;
+      clip->fade_out = clip->sample ? daw_arr_declick(project) : clip->fade_out;
+      clip->curve_out = clip->sample ? 0.0f : clip->curve_out;
+    }
+
+    else {
+      shift_start(history, project, clip, b);
+      clip->fade_in = clip->sample ? daw_arr_declick(project) : clip->fade_in;
+      clip->curve_in = clip->sample ? 0.0f : clip->curve_in;
     }
   }
+
   return 1;
 }
 
-void daw_arr_fit(DAW_HISTORY *h, DAW_PROJECT *p) {
-  int64_t end = p->length;
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    const DAW_TRACK *t = p->tracks[i];
-    for (size_t k = 0; k < t->n_clips; k++) {
-      const int64_t e = daw_clip_end(t->clips[k]);
-      end = e > end ? e : end;
+void daw_arr_fit(DAW_HISTORY *history, DAW_PROJECT *project) {
+  int64_t end = project->length;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    const DAW_TRACK *track = project->tracks[i];
+    for (size_t k = 0; k < track->n_clips; k++) {
+      const int64_t end_at = daw_clip_end(track->clips[k]);
+      end = end_at > end ? end_at : end;
     }
   }
-  if (end != p->length) {
-    daw_edit_touch(h, &p->length, sizeof p->length);
-    p->length = end;
+
+  if (end != project->length) {
+    daw_edit_touch(history, &project->length, sizeof project->length);
+    project->length = end;
   }
 }
 
-DAW_CLIP *daw_arr_move(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *from,
-                       DAW_CLIP *c, DAW_TRACK *to, int64_t start) {
-  const int at = daw_arr_clip_index(from, c);
-  if (!daw_arr_fits(to, c) || at < 0) {
+DAW_CLIP *daw_arr_move(DAW_HISTORY *history, DAW_PROJECT *project,
+                       DAW_TRACK *from, DAW_CLIP *clip, DAW_TRACK *to,
+                       int64_t start) {
+  const int at = daw_arr_clip_index(from, clip);
+  if (!daw_arr_fits(to, clip) || at < 0) {
     return NULL;
   }
+
   start = start < 0 ? 0 : start;
-  DAW_CLIP *now = c;
+  DAW_CLIP *now = clip;
+
   if (to == from) {
-    daw_arr_touch_clip(h, c);
-    c->start = start;
-  } else {
-    now = daw_arr_add_clip(h, to, start, c->length);
-    if (!now || !copy_body(p, now, c, c->start, 0) ||
-        !daw_edit_clip_remove(h, from, (size_t)at)) {
+    daw_arr_touch_clip(history, clip);
+    clip->start = start;
+  }
+
+  else {
+    now = daw_arr_add_clip(history, to, start, clip->length);
+    if (!now || !copy_body(project, now, clip, clip->start, 0) ||
+        !daw_edit_clip_remove(history, from, (size_t)at)) {
       return NULL;
     }
   }
-  if (!daw_arr_clear(h, p, to, start, start + now->length, now)) {
+
+  if (!daw_arr_clear(history, project, to, start, start + now->length, now)) {
     return NULL;
   }
-  daw_arr_fit(h, p);
+
+  daw_arr_fit(history, project);
   return now;
 }
 
-int daw_arr_trim_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                       DAW_CLIP *c, int64_t tick) {
-  const int64_t was = c->start, end = daw_clip_end(c);
-  const int64_t first = audio_first(p, c);
+int daw_arr_trim_start(DAW_HISTORY *history, DAW_PROJECT *project,
+                       DAW_TRACK *track, DAW_CLIP *clip, int64_t tick) {
+  const int64_t was = clip->start;
+  const int64_t end = daw_clip_end(clip);
+  const int64_t first = audio_first(project, clip);
+
   tick = tick >= end ? end - 1 : tick;
   tick = tick < first ? first : tick; /* not before the sample's start */
   tick = tick < 0 ? 0 : tick;
+
   if (tick == was) {
     return 0;
   }
-  shift_start(h, p, c, tick);
-  return tick > was || daw_arr_clear(h, p, t, tick, was, c);
+
+  shift_start(history, project, clip, tick);
+  return tick > was || daw_arr_clear(history, project, track, tick, was, clip);
 }
 
-int daw_arr_trim_end(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
-                     int64_t tick) {
-  const int64_t was = daw_clip_end(c), last = audio_last(p, c);
+int daw_arr_trim_end(DAW_HISTORY *history, DAW_PROJECT *project,
+                     DAW_TRACK *track, DAW_CLIP *clip, int64_t tick) {
+  const int64_t was = daw_clip_end(clip);
+  const int64_t last = audio_last(project, clip);
+
   tick = tick > last ? last : tick; /* not past the sample's end */
-  tick = tick <= c->start ? c->start + 1 : tick;
+  tick = tick <= clip->start ? clip->start + 1 : tick;
+
   if (tick == was) {
     return 0;
   }
-  daw_arr_touch_clip(h, c);
-  c->length = tick - c->start;
-  if (tick > was && !daw_arr_clear(h, p, t, was, tick, c)) {
+
+  daw_arr_touch_clip(history, clip);
+  clip->length = tick - clip->start;
+
+  if (tick > was && !daw_arr_clear(history, project, track, was, tick, clip)) {
     return 0;
   }
-  daw_arr_fit(h, p);
+
+  daw_arr_fit(history, project);
   return 1;
 }
 
-DAW_CLIP *daw_arr_split(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                        DAW_CLIP *c, int64_t tick) {
-  const int64_t end = daw_clip_end(c), rel = tick - c->start;
-  if (tick <= c->start || tick >= end) {
+DAW_CLIP *daw_arr_split(DAW_HISTORY *history, DAW_PROJECT *project,
+                        DAW_TRACK *track, DAW_CLIP *clip, int64_t tick) {
+  const int64_t end = daw_clip_end(clip);
+  const int64_t rel = tick - clip->start;
+
+  if (tick <= clip->start || tick >= end) {
     return NULL;
   }
-  DAW_CLIP *tail = daw_arr_add_clip(h, t, tick, end - tick);
-  if (!tail || !copy_body(p, tail, c, tick, rel)) {
+
+  DAW_CLIP *tail = daw_arr_add_clip(history, track, tick, end - tick);
+  if (!tail || !copy_body(project, tail, clip, tick, rel)) {
     return NULL;
   }
-  keep_before(h, c, rel);
-  c->length = rel;
-  if (c->sample) {
-    c->fade_out = tail->fade_in = daw_arr_declick(p);
-    c->curve_out = tail->curve_in = 0.0f; /* a declick's: linear */
+
+  keep_before(history, clip, rel);
+  clip->length = rel;
+
+  if (clip->sample) {
+    clip->fade_out = tail->fade_in = daw_arr_declick(project);
+    clip->curve_out = tail->curve_in = 0.0f; /* a declick's: linear */
   }
+
   return tail;
 }
 
-DAW_CLIP *daw_arr_paste(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                        const DAW_CLIP *src, int64_t start) {
-  if (!daw_arr_fits(t, src)) {
+DAW_CLIP *daw_arr_paste(DAW_HISTORY *history, DAW_PROJECT *project,
+                        DAW_TRACK *track, const DAW_CLIP *src, int64_t start) {
+  if (!daw_arr_fits(track, src)) {
     return NULL;
   }
+
   start = start < 0 ? 0 : start;
-  DAW_CLIP *d = daw_arr_add_clip(h, t, start, src->length);
-  if (!d || !copy_body(p, d, src, src->start, 0) ||
-      !daw_arr_clear(h, p, t, start, start + src->length, d)) {
+  DAW_CLIP *clip = daw_arr_add_clip(history, track, start, src->length);
+
+  if (!clip || !copy_body(project, clip, src, src->start, 0) ||
+      !daw_arr_clear(history, project, track, start, start + src->length,
+                     clip)) {
     return NULL;
   }
-  daw_arr_fit(h, p);
-  return d;
+
+  daw_arr_fit(history, project);
+  return clip;
 }
 
-DAW_CLIP *daw_arr_duplicate(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                            DAW_CLIP *c) {
-  return daw_arr_paste(h, p, t, c, daw_clip_end(c));
+DAW_CLIP *daw_arr_duplicate(DAW_HISTORY *history, DAW_PROJECT *project,
+                            DAW_TRACK *track, DAW_CLIP *clip) {
+  return daw_arr_paste(history, project, track, clip, daw_clip_end(clip));
 }
 
-DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *c) {
-  DAW_CLIP *d = calloc(1, sizeof(*d));
-  if (!d) {
+DAW_CLIP *daw_arr_clip_copy(const DAW_CLIP *clip) {
+  DAW_CLIP *other_clip = calloc(1, sizeof(*other_clip));
+  if (!other_clip) {
     return NULL;
   }
-  d->start = c->start;
-  d->length = c->length;
-  d->sample = c->sample;
-  d->offset = c->offset;
-  d->gain = c->gain;
-  d->fade_in = c->fade_in;
-  d->fade_out = c->fade_out;
-  d->curve_in = c->curve_in;
-  d->curve_out = c->curve_out;
-  d->warp = c->warp;
-  d->tonal = c->tonal;
-  d->transpose = c->transpose;
-  d->formants = c->formants;
-  d->fx = c->fx;
-  d->bpm_milli = c->bpm_milli;
-  d->muted = c->muted;
-  memcpy(d->name, c->name, sizeof d->name);
-  d->color = c->color;
-  if (!daw_arr_copy_midi(d, c, INT64_MIN, INT64_MAX, 0) ||
-      !daw_arr_copy_markers(d, c, 0)) {
-    daw_clip_free(d);
+
+  other_clip->start = clip->start;
+  other_clip->length = clip->length;
+  other_clip->sample = clip->sample;
+  other_clip->offset = clip->offset;
+  other_clip->gain = clip->gain;
+  other_clip->fade_in = clip->fade_in;
+  other_clip->fade_out = clip->fade_out;
+  other_clip->curve_in = clip->curve_in;
+  other_clip->curve_out = clip->curve_out;
+  other_clip->warp = clip->warp;
+  other_clip->tonal = clip->tonal;
+  other_clip->transpose = clip->transpose;
+  other_clip->formants = clip->formants;
+  other_clip->fx = clip->fx;
+  other_clip->bpm_milli = clip->bpm_milli;
+  other_clip->muted = clip->muted;
+  memcpy(other_clip->name, clip->name, sizeof other_clip->name);
+  other_clip->color = clip->color;
+
+  if (!daw_arr_copy_midi(other_clip, clip, INT64_MIN, INT64_MAX, 0) ||
+      !daw_arr_copy_markers(other_clip, clip, 0)) {
+    daw_clip_free(other_clip);
     return NULL;
   }
-  return d;
+
+  return other_clip;
 }
 
-DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                           int64_t start, int64_t length) {
-  if (t->kind != DAW_TRACK_MIDI || length <= 0) {
+DAW_CLIP *daw_arr_new_clip(DAW_HISTORY *history, DAW_PROJECT *project,
+                           DAW_TRACK *track, int64_t start, int64_t length) {
+  if (track->kind != DAW_TRACK_MIDI || length <= 0) {
     return NULL;
   }
+
   start = start < 0 ? 0 : start;
-  DAW_CLIP *c = daw_arr_add_clip(h, t, start, length);
-  if (!c || !daw_arr_clear(h, p, t, start, start + length, c)) {
+  DAW_CLIP *clip = daw_arr_add_clip(history, track, start, length);
+
+  if (!clip ||
+      !daw_arr_clear(history, project, track, start, start + length, clip)) {
     return NULL;
   }
-  daw_arr_fit(h, p);
-  return c;
+
+  daw_arr_fit(history, project);
+  return clip;
 }
 
-DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                            int64_t start, const DAW_SAMPLE *s) {
-  if (t->kind != DAW_TRACK_AUDIO || !s->total) {
+DAW_CLIP *daw_arr_new_audio(DAW_HISTORY *history, DAW_PROJECT *project,
+                            DAW_TRACK *track, int64_t start,
+                            const DAW_SAMPLE *sample) {
+  if (track->kind != DAW_TRACK_AUDIO || !sample->total) {
     return NULL;
   }
+
   start = start < 0 ? 0 : start;
-  const int64_t f = daw_tempo_map_frame(&p->tempo, start) + (int64_t)s->total;
-  int64_t length = daw_tempo_map_tick(&p->tempo, f) - start;
+  const int64_t frame =
+      daw_tempo_map_frame(&project->tempo, start) + (int64_t)sample->total;
+  int64_t length = daw_tempo_map_tick(&project->tempo, frame) - start;
   length = length < 1 ? 1 : length;
-  DAW_CLIP *c = daw_arr_add_clip(h, t, start, length);
-  if (!c) {
+  DAW_CLIP *clip = daw_arr_add_clip(history, track, start, length);
+
+  if (!clip) {
     return NULL;
   }
-  c->sample = s;
-  c->fade_in = c->fade_out = daw_arr_declick(p);
+
+  clip->sample = sample;
+  clip->fade_in = clip->fade_out = daw_arr_declick(project);
   /* a loop warped (d7, Ableton's default): its BPM guessed from its
    * length, which then is whole beats of the song's */
-  c->bpm_milli = daw_clip_guess_bpm(s->total, s->rate);
-  if (c->bpm_milli) {
-    c->warp = 1;
-    c->length = daw_clip_tick_of(c, &p->tempo, (int64_t)s->total) - start;
-    c->length = c->length < 1 ? 1 : c->length;
-    length = c->length;
+  clip->bpm_milli = daw_clip_guess_bpm(sample->total, sample->rate);
+
+  if (clip->bpm_milli) {
+    clip->warp = 1;
+    clip->length =
+        daw_clip_tick_of(clip, &project->tempo, (int64_t)sample->total) - start;
+    clip->length = clip->length < 1 ? 1 : clip->length;
+    length = clip->length;
   }
-  if (!daw_arr_clear(h, p, t, start, start + length, c)) {
+
+  if (!daw_arr_clear(history, project, track, start, start + length, clip)) {
     return NULL;
   }
-  daw_arr_fit(h, p);
-  return c;
+
+  daw_arr_fit(history, project);
+  return clip;
 }
 
-DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                                 int64_t start, int64_t length,
-                                 const DAW_SAMPLE *s, int64_t offset) {
-  if (t->kind != DAW_TRACK_AUDIO || length < 1 || start < 0 || offset < 0) {
+DAW_CLIP *daw_arr_new_audio_part(DAW_HISTORY *history, DAW_PROJECT *project,
+                                 DAW_TRACK *track, int64_t start,
+                                 int64_t length, const DAW_SAMPLE *sample,
+                                 int64_t offset) {
+  if (track->kind != DAW_TRACK_AUDIO || length < 1 || start < 0 || offset < 0) {
     return NULL;
   }
-  DAW_CLIP *c = daw_arr_add_clip(h, t, start, length);
-  if (!c) {
+
+  DAW_CLIP *clip = daw_arr_add_clip(history, track, start, length);
+  if (!clip) {
     return NULL;
   }
-  c->sample = s;
-  c->offset = offset;
-  c->fade_in = c->fade_out = daw_arr_declick(p);
-  if (!daw_arr_clear(h, p, t, start, start + length, c)) {
+
+  clip->sample = sample;
+  clip->offset = offset;
+  clip->fade_in = clip->fade_out = daw_arr_declick(project);
+
+  if (!daw_arr_clear(history, project, track, start, start + length, clip)) {
     return NULL;
   }
-  daw_arr_fit(h, p);
-  return c;
+
+  daw_arr_fit(history, project);
+  return clip;
 }
 
 /* --- warp markers (d7b) --------------------------------------------------- */
 
-/* c's offset kept as what its markers play at its start */
-static void marker_offset(const DAW_PROJECT *p, DAW_CLIP *c) {
-  c->offset = daw_clip_offset_at(c, &p->tempo, c->start);
+/* `clip`'s offset kept as what its markers play at its start */
+static void marker_offset(const DAW_PROJECT *project, DAW_CLIP *clip) {
+  clip->offset = daw_clip_offset_at(clip, &project->tempo, clip->start);
 }
 
-int daw_arr_marker_add(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
-                       int64_t tick) {
-  if (!c->sample || !c->warp || !c->bpm_milli) {
+int daw_arr_marker_add(DAW_HISTORY *history, const DAW_PROJECT *project,
+                       DAW_CLIP *clip, int64_t tick) {
+  if (!clip->sample || !clip->warp || !clip->bpm_milli) {
     return -1;
   }
-  const int64_t frame = daw_clip_offset_at(c, &p->tempo, tick);
-  daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
-                       sizeof(*c->markers));
-  return daw_clip_marker_add(c, tick - c->start, frame);
+
+  const int64_t frame = daw_clip_offset_at(clip, &project->tempo, tick);
+  daw_edit_touch_array(history, &clip->markers, &clip->n_markers,
+                       &clip->cap_markers, sizeof(*clip->markers));
+  return daw_clip_marker_add(clip, tick - clip->start, frame);
 }
 
-int64_t daw_arr_marker_move(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
-                            size_t i, int64_t tick) {
-  if (i >= c->n_markers) {
+int64_t daw_arr_marker_move(DAW_HISTORY *history, const DAW_PROJECT *project,
+                            DAW_CLIP *clip, size_t i, int64_t tick) {
+  if (i >= clip->n_markers) {
     return INT64_MIN;
   }
-  int64_t u = tick - c->start;
+
+  int64_t u = tick - clip->start;
   /* between its neighbours, a tick off each */
-  if (i > 0 && u <= c->markers[i - 1].tick) {
-    u = c->markers[i - 1].tick + 1;
+  if (i > 0 && u <= clip->markers[i - 1].tick) {
+    u = clip->markers[i - 1].tick + 1;
   }
-  if (i + 1 < c->n_markers && u >= c->markers[i + 1].tick) {
-    u = c->markers[i + 1].tick - 1;
+
+  if (i + 1 < clip->n_markers && u >= clip->markers[i + 1].tick) {
+    u = clip->markers[i + 1].tick - 1;
   }
-  if (u != c->markers[i].tick) {
-    daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
-                         sizeof(*c->markers));
-    daw_edit_touch(h, &c->offset, sizeof c->offset);
-    c->markers[i].tick = u;
-    marker_offset(p, c);
+
+  if (u != clip->markers[i].tick) {
+    daw_edit_touch_array(history, &clip->markers, &clip->n_markers,
+                         &clip->cap_markers, sizeof(*clip->markers));
+    daw_edit_touch(history, &clip->offset, sizeof clip->offset);
+    clip->markers[i].tick = u;
+    marker_offset(project, clip);
   }
-  return c->start + c->markers[i].tick;
+
+  return clip->start + clip->markers[i].tick;
 }
 
-int daw_arr_marker_delete(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
-                          size_t i) {
-  if (i >= c->n_markers) {
+int daw_arr_marker_delete(DAW_HISTORY *history, const DAW_PROJECT *project,
+                          DAW_CLIP *clip, size_t i) {
+  if (i >= clip->n_markers) {
     return 0;
   }
-  daw_edit_touch_array(h, &c->markers, &c->n_markers, &c->cap_markers,
-                       sizeof(*c->markers));
-  daw_edit_touch(h, &c->offset, sizeof c->offset);
-  daw_clip_marker_remove(c, i);
-  marker_offset(p, c);
+
+  daw_edit_touch_array(history, &clip->markers, &clip->n_markers,
+                       &clip->cap_markers, sizeof(*clip->markers));
+  daw_edit_touch(history, &clip->offset, sizeof clip->offset);
+  daw_clip_marker_remove(clip, i);
+  marker_offset(project, clip);
+
   return 1;
 }
 
 /* --- reversing ---------------------------------------------------------- */
 
-int daw_arr_clip_reverse(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c) {
-  if (!c->sample || !c->sample->total) {
+int daw_arr_clip_reverse(DAW_HISTORY *history, const DAW_PROJECT *project,
+                         DAW_CLIP *clip) {
+  if (!clip->sample || !clip->sample->total) {
     return 0;
   }
-  const int64_t total = (int64_t)c->sample->total;
-  int64_t last = daw_clip_offset_at(c, &p->tempo, daw_clip_end(c));
+
+  const int64_t total = (int64_t)clip->sample->total;
+  int64_t last = daw_clip_offset_at(clip, &project->tempo, daw_clip_end(clip));
+
   last = last > total ? total : last;
-  daw_arr_touch_clip(h, c);
+  daw_arr_touch_clip(history, clip);
+
   /* the mirror's frames, the same stretch end to end */
-  for (size_t a = 0, b = c->n_markers; a < b; a++) {
-    const size_t e = --b;
-    const DAW_WARP_MARKER x = c->markers[a], y = c->markers[e];
-    c->markers[a] = (DAW_WARP_MARKER){c->length - y.tick, total - y.frame};
-    c->markers[e] = (DAW_WARP_MARKER){c->length - x.tick, total - x.frame};
+  for (size_t a = 0, b = clip->n_markers; a < b; a++) {
+    const size_t end = --b;
+    const DAW_WARP_MARKER x = clip->markers[a];
+    const DAW_WARP_MARKER y = clip->markers[end];
+
+    clip->markers[a] =
+        (DAW_WARP_MARKER){clip->length - y.tick, total - y.frame};
+    clip->markers[end] =
+        (DAW_WARP_MARKER){clip->length - x.tick, total - x.frame};
   }
-  c->fx ^= DAW_CLIP_REVERSE;
-  c->offset = total - last;
-  if (c->n_markers) {
-    marker_offset(p, c);
+
+  clip->fx ^= DAW_CLIP_REVERSE;
+  clip->offset = total - last;
+
+  if (clip->n_markers) {
+    marker_offset(project, clip);
   }
+
   return 1;
 }
 
-void daw_arr_clip_span(const DAW_PROJECT *p, const DAW_CLIP *c, int64_t *first,
-                       int64_t *last) {
-  const int64_t total =
-      c->sample && c->sample->total ? (int64_t)c->sample->total : INT64_MAX;
-  int64_t e = daw_clip_offset_at(c, &p->tempo, daw_clip_end(c));
-  e = e > total ? total : e;
-  *first = c->offset;
-  *last = e > *first ? e : *first + 1;
+void daw_arr_clip_span(const DAW_PROJECT *project, const DAW_CLIP *clip,
+                       int64_t *first, int64_t *last) {
+  const int64_t total = clip->sample && clip->sample->total
+                            ? (int64_t)clip->sample->total
+                            : INT64_MAX;
+  int64_t at = daw_clip_offset_at(clip, &project->tempo, daw_clip_end(clip));
+
+  at = at > total ? total : at;
+  *first = clip->offset;
+  *last = at > *first ? at : *first + 1;
 }
 
-int daw_arr_clip_start(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
-                       DAW_CLIP *c, int64_t frame) {
-  if (!c->sample) {
+int daw_arr_clip_start(DAW_HISTORY *history, DAW_PROJECT *project,
+                       DAW_TRACK *track, DAW_CLIP *clip, int64_t frame) {
+  if (!clip->sample) {
     return 0;
   }
-  int64_t first, last;
-  daw_arr_clip_span(p, c, &first, &last);
+
+  int64_t first;
+  int64_t last;
+  daw_arr_clip_span(project, clip, &first, &last);
   frame = frame >= last ? last - 1 : frame;
   /* not before the file's first frame -- or, a warped clip that starts
    * before it already (silence first), before where it starts now */
   const int64_t low = first < 0 ? first : 0;
+
   frame = frame < low ? low : frame;
   if (frame == first) {
     return 0;
   }
-  const DAW_TEMPO_MAP *m = &p->tempo;
-  const int64_t end = daw_clip_end(c);
-  daw_arr_touch_clip(h, c);
-  if (c->warp && c->n_markers) {
+
+  const DAW_TEMPO_MAP *tempo_map = &project->tempo;
+  const int64_t end = daw_clip_end(clip);
+
+  daw_arr_touch_clip(history, clip);
+  if (clip->warp && clip->n_markers) {
     /* its audio slid along under it: the markers by the ticks that
      * bring frame to its start */
-    const int64_t d = daw_clip_tick_of(c, m, frame) - c->start;
-    for (size_t i = 0; i < c->n_markers; i++) {
-      c->markers[i].tick -= d;
+    const int64_t delta =
+        daw_clip_tick_of(clip, tempo_map, frame) - clip->start;
+    for (size_t i = 0; i < clip->n_markers; i++) {
+      clip->markers[i].tick -= delta;
     }
-    marker_offset(p, c);
-  } else {
-    c->offset = frame;
+
+    marker_offset(project, clip);
   }
-  int64_t stop = daw_clip_tick_of(c, m, last);
-  stop = stop <= c->start ? c->start + 1 : stop;
-  c->length = stop - c->start;
-  if (stop > end && !daw_arr_clear(h, p, t, end, stop, c)) {
+
+  else {
+    clip->offset = frame;
+  }
+
+  int64_t stop = daw_clip_tick_of(clip, tempo_map, last);
+  stop = stop <= clip->start ? clip->start + 1 : stop;
+  clip->length = stop - clip->start;
+
+  if (stop > end && !daw_arr_clear(history, project, track, end, stop, clip)) {
     return 0;
   }
-  daw_arr_fit(h, p);
+
+  daw_arr_fit(history, project);
   return 1;
 }
 
-int daw_arr_clip_stop(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t, DAW_CLIP *c,
-                      int64_t frame) {
-  if (!c->sample) {
+int daw_arr_clip_stop(DAW_HISTORY *history, DAW_PROJECT *project,
+                      DAW_TRACK *track, DAW_CLIP *clip, int64_t frame) {
+  if (!clip->sample) {
     return 0;
   }
-  return daw_arr_trim_end(h, p, t, c, daw_clip_tick_of(c, &p->tempo, frame));
+
+  return daw_arr_trim_end(history, project, track, clip,
+                          daw_clip_tick_of(clip, &project->tempo, frame));
 }
 
-int daw_arr_clip_crop(DAW_HISTORY *h, const DAW_PROJECT *p, DAW_CLIP *c,
-                      const DAW_SAMPLE *to, int64_t first) {
-  if (!c->sample || !to || !to->total) {
+int daw_arr_clip_crop(DAW_HISTORY *history, const DAW_PROJECT *project,
+                      DAW_CLIP *clip, const DAW_SAMPLE *to, int64_t first) {
+  if (!clip->sample || !to || !to->total) {
     return 0;
   }
-  (void)p;
+
+  (void)project;
   /* normalized: to the old file's loudest, the gain makes up the change */
-  const float was = c->sample->peak, now = to->peak;
-  daw_arr_touch_clip(h, c);
+  const float was = clip->sample->peak;
+  const float now = to->peak;
+
+  daw_arr_touch_clip(history, clip);
   /* the pointer itself */
-  daw_edit_touch(h, &c->sample, sizeof(const DAW_SAMPLE *));
-  if ((c->fx & DAW_CLIP_NORMALIZE) && was > 1e-5f && now > 1e-5f) {
-    c->gain += 20.0f * log10f(now / was);
+  daw_edit_touch(history, &clip->sample, sizeof(const DAW_SAMPLE *));
+
+  if ((clip->fx & DAW_CLIP_NORMALIZE) && was > 1e-5f && now > 1e-5f) {
+    clip->gain += 20.0f * log10f(now / was);
   }
-  c->sample = to;
-  c->offset -= first;
-  for (size_t i = 0; i < c->n_markers; i++) {
-    c->markers[i].frame -= first;
+
+  clip->sample = to;
+  clip->offset -= first;
+
+  for (size_t i = 0; i < clip->n_markers; i++) {
+    clip->markers[i].frame -= first;
   }
+
   return 1;
 }
 
-int daw_arr_delete(DAW_HISTORY *h, DAW_TRACK *t, DAW_CLIP *c) {
-  const int at = daw_arr_clip_index(t, c);
-  return at >= 0 && daw_edit_clip_remove(h, t, (size_t)at);
+int daw_arr_delete(DAW_HISTORY *history, DAW_TRACK *track, DAW_CLIP *clip) {
+  const int at = daw_arr_clip_index(track, clip);
+  return at >= 0 && daw_edit_clip_remove(history, track, (size_t)at);
 }
 
 /* --- take lanes ----------------------------------------------------------- */
 
-DAW_TRACK *daw_arr_take_new(DAW_HISTORY *h, DAW_TRACK *t) {
+DAW_TRACK *daw_arr_take_new(DAW_HISTORY *history, DAW_TRACK *track) {
   int most = 0;
-  for (size_t k = 0; k < t->n_takes; k++) {
-    int n;
-    if (sscanf(t->takes[k]->name, "Take %d", &n) == 1 && n > most) {
-      most = n;
+  for (size_t k = 0; k < track->n_takes; k++) {
+    int count;
+    if (sscanf(track->takes[k]->name, "Take %d", &count) == 1 && count > most) {
+      most = count;
     }
   }
+
   char name[32];
   snprintf(name, sizeof name, "Take %d", most + 1);
-  DAW_TRACK *l = daw_take_add(t, name);
-  return l && daw_edit_take_added(h, t, t->n_takes - 1) ? l : NULL;
+  DAW_TRACK *other_track = daw_take_add(track, name);
+
+  return other_track && daw_edit_take_added(history, track, track->n_takes - 1)
+             ? other_track
+             : NULL;
 }
 
-int daw_arr_take_delete(DAW_HISTORY *h, DAW_TRACK *t, size_t k) {
-  return daw_edit_take_remove(h, t, k);
+int daw_arr_take_delete(DAW_HISTORY *history, DAW_TRACK *track, size_t idx) {
+  return daw_edit_take_remove(history, track, idx);
 }
 
-int daw_arr_comp(DAW_HISTORY *h, DAW_PROJECT *p, DAW_TRACK *t,
+int daw_arr_comp(DAW_HISTORY *history, DAW_PROJECT *project, DAW_TRACK *track,
                  const DAW_TRACK *lane, int64_t a, int64_t b) {
   if (b <= a) {
     return 1;
   }
-  if (!daw_arr_clear(h, p, t, a, b, NULL)) {
+
+  if (!daw_arr_clear(history, project, track, a, b, NULL)) {
     return 0;
   }
+
   for (size_t i = 0; i < lane->n_clips; i++) {
-    const DAW_CLIP *c = lane->clips[i];
-    const int64_t cs = c->start, ce = daw_clip_end(c);
-    const int64_t x = a > cs ? a : cs, y = b < ce ? b : ce;
+    const DAW_CLIP *clip = lane->clips[i];
+    const int64_t start = clip->start;
+    const int64_t end = daw_clip_end(clip);
+    const int64_t x = a > start ? a : start;
+    const int64_t y = b < end ? b : end;
+
     if (y <= x) {
       continue;
     }
-    DAW_CLIP *d = daw_arr_add_clip(h, t, x, y - x);
-    if (!d) {
+
+    DAW_CLIP *other_clip = daw_arr_add_clip(history, track, x, y - x);
+    if (!other_clip) {
       return 0;
     }
-    d->muted = c->muted;
-    memcpy(d->name, c->name, sizeof d->name);
-    d->color = c->color;
-    if (c->sample) {
-      daw_arr_audio_from(p, d, c, x);
-      d->fade_in = x > cs ? daw_arr_declick(p) : d->fade_in;
-      d->fade_out = y < ce ? daw_arr_declick(p) : d->fade_out;
-      d->curve_in = x > cs ? 0.0f : d->curve_in;
-      d->curve_out = y < ce ? 0.0f : d->curve_out;
-    } else if (!daw_arr_copy_midi(d, c, x == cs ? INT64_MIN : x - cs,
-                                  y == ce ? INT64_MAX : y - cs, x - cs)) {
+
+    other_clip->muted = clip->muted;
+    memcpy(other_clip->name, clip->name, sizeof other_clip->name);
+    other_clip->color = clip->color;
+
+    if (clip->sample) {
+      daw_arr_audio_from(project, other_clip, clip, x);
+      other_clip->fade_in =
+          x > start ? daw_arr_declick(project) : other_clip->fade_in;
+      other_clip->fade_out =
+          y < end ? daw_arr_declick(project) : other_clip->fade_out;
+      other_clip->curve_in = x > start ? 0.0f : other_clip->curve_in;
+      other_clip->curve_out = y < end ? 0.0f : other_clip->curve_out;
+    }
+
+    else if (!daw_arr_copy_midi(other_clip, clip,
+                                x == start ? INT64_MIN : x - start,
+                                y == end ? INT64_MAX : y - start, x - start)) {
       return 0;
     }
   }
-  daw_arr_fit(h, p);
+
+  daw_arr_fit(history, project);
   return 1;
 }

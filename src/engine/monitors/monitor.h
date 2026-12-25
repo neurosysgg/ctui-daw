@@ -38,11 +38,13 @@ typedef struct {
 
 /* the newest frames of ring into out (interleaved; zeros for what was never
  * written); the frames ever written, for the next read's "since" */
-uint64_t daw_mon_ring_read(const DAW_MON_RING *r, float *out, uint32_t frames);
-uint64_t daw_mon_ring_written(const DAW_MON_RING *r);
+uint64_t daw_mon_ring_read(const DAW_MON_RING *ring, float *out,
+                           uint32_t frames);
+uint64_t daw_mon_ring_written(const DAW_MON_RING *ring);
 
 /* a tap monitor's ring, from daw_plan_state()'s state (NULL: not a tap) */
-const DAW_MON_RING *daw_mon_ring(const DAW_DEVICE_TYPE *t, const void *state);
+const DAW_MON_RING *daw_mon_ring(const DAW_DEVICE_TYPE *type,
+                                 const void *state);
 
 /* a device's own small ring, for a picture of what it puts out (an EQ's
  * spectrum behind its curve): written only while watched -- the UI side
@@ -58,11 +60,11 @@ typedef struct {
 } DAW_MON_TAP;
 
 /* the realtime side's: io's frames (interleaved) in, if watched */
-void daw_mon_tap_write(DAW_MON_TAP *t, const float *io, uint32_t frames);
+void daw_mon_tap_write(DAW_MON_TAP *tap, const float *io, uint32_t frames);
 /* the UI side's: frames more wanted; the newest frames (<= the tap's) into
  * out, zeros for what was never written; the frames ever written */
-void daw_mon_tap_watch(DAW_MON_TAP *t, uint32_t frames);
-uint64_t daw_mon_tap_read(const DAW_MON_TAP *t, float *out, uint32_t frames);
+void daw_mon_tap_watch(DAW_MON_TAP *tap, uint32_t frames);
+uint64_t daw_mon_tap_read(const DAW_MON_TAP *tap, float *out, uint32_t frames);
 
 /* --- Loudness ------------------------------------------------------------ */
 

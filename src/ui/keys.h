@@ -26,19 +26,19 @@ typedef struct {
   int n_held;
 } DAW_KEYS;
 
-void daw_keys_init(DAW_KEYS *k);
+void daw_keys_init(DAW_KEYS *keys);
 
 /* the semitones above the octave's C key plays, or -1 for none */
 int daw_keys_offset(uint32_t key);
 
 /* key pressed: 1 with the note to start in *pitch, 0 if it starts none
  * (no note key, held already, out of range, all slots taken) */
-int daw_keys_press(DAW_KEYS *k, uint32_t key, uint8_t *pitch);
+int daw_keys_press(DAW_KEYS *keys, uint32_t key, uint8_t *pitch);
 /* key let go: 1 with the note it started, 0 if none */
-int daw_keys_release(DAW_KEYS *k, uint32_t key, uint8_t *pitch);
+int daw_keys_release(DAW_KEYS *keys, uint32_t key, uint8_t *pitch);
 
 /* Z X C V: octave and velocity moved; 1 if key was one of them */
-int daw_keys_command(DAW_KEYS *k, uint32_t key);
+int daw_keys_command(DAW_KEYS *keys, uint32_t key);
 
 /* "C3", "F#-1": a pitch's name */
 void daw_keys_name(int pitch, char *buf, size_t len);

@@ -14,12 +14,14 @@
 #define DAW_KITTY_FG 16
 #define DAW_KITTY_BG 17
 
-/* asks `kitty +runpy` (~50 ms, 5 s at most): 1, or 0 (why in why, pal
+/* asks `kitty +runpy` (~50 ms, 5 s at most): 1, or 0 (why in why, `palette`
  * left alone) when there's no kitty or it said something else */
-int daw_kitty_palette(uint32_t pal[DAW_KITTY_COLOURS], char *why, size_t cap);
-/* the script's output (n bytes: a "#rrggbb" line a colour) into pal: 1,
- * or 0 (pal left alone) unless it's DAW_KITTY_COLOURS such lines exactly */
-int daw_kitty_palette_parse(const char *out, size_t n,
-                            uint32_t pal[DAW_KITTY_COLOURS]);
+int daw_kitty_palette(uint32_t palette[DAW_KITTY_COLOURS], char *why,
+                      size_t cap);
+/* the script's output (`len` bytes: a "#rrggbb" line a colour) into
+ * `palette`: 1, or 0 (`palette` left alone) unless it's DAW_KITTY_COLOURS
+ * such lines exactly */
+int daw_kitty_palette_parse(const char *out, size_t len,
+                            uint32_t palette[DAW_KITTY_COLOURS]);
 
 #endif

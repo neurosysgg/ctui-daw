@@ -51,21 +51,21 @@ typedef struct {
   DAW_MIDISEND_NOTE note[DAW_MIDISEND_NOTES];
 } DAW_MIDISEND;
 
-void daw_midisend_init(DAW_MIDISEND *m, uint32_t rate);
+void daw_midisend_init(DAW_MIDISEND *sender, uint32_t rate);
 /* the channel (1-16, as a parameter has it) and the trim (ms), set */
-void daw_midisend_channel(DAW_MIDISEND *m, float value);
-void daw_midisend_late(DAW_MIDISEND *m, float ms);
+void daw_midisend_channel(DAW_MIDISEND *sender, float value);
+void daw_midisend_late(DAW_MIDISEND *sender, float ms);
 /* MPE's zone (DAW_MPE_*), note channels (1-15) or bend range (1-96
  * semitones), set: what changed goes out at the offset of the block's
  * parameter that set it (at the next block's start, set before one) */
 enum { DAW_MIDISEND_ZONE, DAW_MIDISEND_VOICES, DAW_MIDISEND_BEND };
-void daw_midisend_mpe(DAW_MIDISEND *m, int what, float value);
-/* the block p (its midi_out, NULL: what it sends goes nowhere): a change
+void daw_midisend_mpe(DAW_MIDISEND *sender, int what, float value);
+/* the block `proc` (its midi_out, NULL: what it sends goes nowhere): a change
  * of parameter `channel` at its offset ends what it holds on the old
- * channel, every other parameter's goes to set(st, index, value) there;
+ * channel, every other parameter's goes to set(`state`, index, value) there;
  * the notes passed on into notes_out as they came (NULL: not) */
-void daw_midisend_block(DAW_MIDISEND *m, const DAW_PROCESS *p, uint32_t channel,
-                        void (*set)(void *, uint32_t, float), void *st,
-                        DAW_NOTES *notes_out);
+void daw_midisend_block(DAW_MIDISEND *sender, const DAW_PROCESS *proc,
+                        uint32_t channel, void (*set)(void *, uint32_t, float),
+                        void *state, DAW_NOTES *notes_out);
 
 #endif

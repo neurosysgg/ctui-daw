@@ -14,238 +14,275 @@
 /* atomic: a project's loaded on the loader's thread too (u1f) */
 static _Atomic uint32_t next_id = 1;
 
-static char *dup(const char *s) {
-  size_t n = strlen(s ? s : "") + 1;
-  char *d = malloc(n);
-  if (d) {
-    memcpy(d, s ? s : "", n);
+static char *dup(const char *text) {
+  size_t len = strlen(text ? text : "") + 1;
+  char *buf = malloc(len);
+
+  if (buf) {
+    memcpy(buf, text ? text : "", len);
   }
-  return d;
+
+  return buf;
 }
 
 /* grows *arr (of elem-sized items, *cap of them) to hold one more */
-static int grow(void *arr, size_t *cap, size_t n, size_t elem) {
-  if (n < *cap) {
+static int grow(void *arr, size_t *cap, size_t count, size_t elem) {
+  if (count < *cap) {
     return 1;
   }
-  size_t c = *cap ? *cap * 2 : 4;
-  void *p = realloc(*(void **)arr, c * elem);
-  if (!p) {
+
+  size_t new_cap = *cap ? *cap * 2 : 4;
+  void *ptr = realloc(*(void **)arr, new_cap * elem);
+
+  if (!ptr) {
     return 0;
   }
-  *(void **)arr = p;
-  *cap = c;
+
+  *(void **)arr = ptr;
+  *cap = new_cap;
   return 1;
 }
 
 /* 0 when its name couldn't be had (chain_fini still frees it) */
-static int chain_init(DAW_CHAIN *c, const char *name) {
-  memset(c, 0, sizeof(*c));
-  c->name = dup(name);
-  c->mixer.volume = 1.0f;
-  c->key_lo = 0;
-  c->key_hi = 127;
-  c->vel_lo = 0.0f;
-  c->vel_hi = 1.0f;
-  c->sel_lo = 0.0f;
-  c->sel_hi = 127.0f;
-  c->play_note = -1;
-  return c->name != NULL;
+static int chain_init(DAW_CHAIN *chain, const char *name) {
+  memset(chain, 0, sizeof(*chain));
+  chain->name = dup(name);
+  chain->mixer.volume = 1.0f;
+  chain->key_lo = 0;
+  chain->key_hi = 127;
+  chain->vel_lo = 0.0f;
+  chain->vel_hi = 1.0f;
+  chain->sel_lo = 0.0f;
+  chain->sel_hi = 127.0f;
+  chain->play_note = -1;
+
+  return chain->name != NULL;
 }
 
-static void device_free(DAW_DEVICE *d);
+static void device_free(DAW_DEVICE *device);
 
-static void chain_fini(DAW_CHAIN *c) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    device_free(c->devices[i]);
+static void chain_fini(DAW_CHAIN *chain) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    device_free(chain->devices[i]);
   }
-  free(c->devices);
-  free(c->name);
+
+  free(chain->devices);
+  free(chain->name);
 }
 
-void daw_device_free(DAW_DEVICE *d) { device_free(d); }
+void daw_device_free(DAW_DEVICE *device) { device_free(device); }
 
-void daw_chain_free(DAW_CHAIN *c) {
-  chain_fini(c);
-  free(c);
+void daw_chain_free(DAW_CHAIN *chain) {
+  chain_fini(chain);
+  free(chain);
 }
 
-static void device_free(DAW_DEVICE *d) {
-  for (size_t i = 0; i < d->n_chains; i++) {
-    chain_fini(d->chains[i]);
-    free(d->chains[i]);
+static void device_free(DAW_DEVICE *device) {
+  for (size_t i = 0; i < device->n_chains; i++) {
+    chain_fini(device->chains[i]);
+    free(device->chains[i]);
   }
-  free(d->chains);
-  for (size_t i = 0; i < d->n_returns; i++) {
-    chain_fini(d->returns[i]);
-    free(d->returns[i]);
+
+  free(device->chains);
+  for (size_t i = 0; i < device->n_returns; i++) {
+    chain_fini(device->returns[i]);
+    free(device->returns[i]);
   }
-  free(d->returns);
-  free(d->maps);
-  free(d->routes);
-  free(d->shown);
-  free(d->params);
-  free(d->port);
-  free(d->audio_in.source);
-  free(d);
+
+  free(device->returns);
+  free(device->maps);
+  free(device->routes);
+  free(device->shown);
+  free(device->params);
+  free(device->port);
+  free(device->audio_in.source);
+  free(device);
 }
 
-int daw_device_set_port(DAW_DEVICE *d, const char *port) {
-  char *c = port && port[0] ? dup(port) : NULL;
-  if (port && port[0] && !c) {
+int daw_device_set_port(DAW_DEVICE *device, const char *port) {
+  char *copy = port && port[0] ? dup(port) : NULL;
+  if (port && port[0] && !copy) {
     return 0;
   }
-  free(d->port);
-  d->port = c;
+
+  free(device->port);
+  device->port = copy;
   return 1;
 }
 
-int daw_device_set_audio(DAW_DEVICE *d, const char *source, uint32_t channel,
-                         uint32_t channels) {
-  char *c = source && source[0] ? dup(source) : NULL;
-  if (source && source[0] && !c) {
+int daw_device_set_audio(DAW_DEVICE *device, const char *source,
+                         uint32_t channel, uint32_t channels) {
+  char *copy = source && source[0] ? dup(source) : NULL;
+  if (source && source[0] && !copy) {
     return 0;
   }
-  free(d->audio_in.source);
-  d->audio_in =
-      (DAW_INPUT){c, c && channel < 64 ? channel : 0, channels == 1 ? 1 : 2};
+
+  free(device->audio_in.source);
+  device->audio_in = (DAW_INPUT){copy, copy && channel < 64 ? channel : 0,
+                                 channels == 1 ? 1 : 2};
   return 1;
 }
 
-int daw_device_shown(const DAW_DEVICE *d, uint32_t i) {
-  for (size_t k = 0; k < d->n_shown; k++) {
-    if (d->shown[k] == i) {
+int daw_device_shown(const DAW_DEVICE *device, uint32_t i) {
+  for (size_t k = 0; k < device->n_shown; k++) {
+    if (device->shown[k] == i) {
       return (int)k;
     }
   }
+
   return -1;
 }
 
-int daw_device_show(DAW_DEVICE *d, uint32_t i, int on) {
-  const int at = daw_device_shown(d, i);
-  d->configured = 1;
+int daw_device_show(DAW_DEVICE *device, uint32_t i, int on) {
+  const int at = daw_device_shown(device, i);
+  device->configured = 1;
+
   if (on && at < 0) {
-    uint32_t *s = realloc(d->shown, (d->n_shown + 1) * sizeof(*s));
-    if (!s) {
+    uint32_t *state =
+        realloc(device->shown, (device->n_shown + 1) * sizeof(*state));
+    if (!state) {
       return 0;
     }
-    d->shown = s;
-    d->shown[d->n_shown++] = i;
-  } else if (!on && at >= 0) {
-    memmove(&d->shown[at], &d->shown[at + 1],
-            (d->n_shown - (size_t)at - 1) * sizeof(*d->shown));
-    d->n_shown--;
+
+    device->shown = state;
+    device->shown[device->n_shown++] = i;
   }
+
+  else if (!on && at >= 0) {
+    memmove(&device->shown[at], &device->shown[at + 1],
+            (device->n_shown - (size_t)at - 1) * sizeof(*device->shown));
+    device->n_shown--;
+  }
+
   return 1;
 }
 
 DAW_PROJECT *daw_project_new(uint32_t rate) {
-  DAW_PROJECT *p = calloc(1, sizeof(*p));
-  if (!p) {
+  DAW_PROJECT *project = calloc(1, sizeof(*project));
+  if (!project) {
     return NULL;
   }
-  p->rate = rate;
-  if (!daw_tempo_map_init(&p->tempo, daw_tempo_bpm(120000, rate))) {
-    free(p);
+
+  project->rate = rate;
+  if (!daw_tempo_map_init(&project->tempo, daw_tempo_bpm(120000, rate))) {
+    free(project);
     return NULL;
   }
-  if (!chain_init(&p->master, "Master")) {
-    daw_tempo_map_fini(&p->tempo);
-    free(p);
+
+  if (!chain_init(&project->master, "Master")) {
+    daw_tempo_map_fini(&project->tempo);
+    free(project);
     return NULL;
   }
-  p->grid_arrange = p->grid_roll = (DAW_GRIDSET){0, 2, 0, 1};
-  return p;
+
+  project->grid_arrange = project->grid_roll = (DAW_GRIDSET){0, 2, 0, 1};
+  return project;
 }
 
-void daw_track_free(DAW_TRACK *t) {
-  chain_fini(&t->chain);
-  for (size_t c = 0; c < t->n_clips; c++) {
-    daw_clip_free(t->clips[c]);
+void daw_track_free(DAW_TRACK *track) {
+  chain_fini(&track->chain);
+  for (size_t c = 0; c < track->n_clips; c++) {
+    daw_clip_free(track->clips[c]);
   }
-  free(t->clips);
-  for (size_t k = 0; k < t->n_takes; k++) {
-    daw_track_free(t->takes[k]);
+
+  free(track->clips);
+  for (size_t k = 0; k < track->n_takes; k++) {
+    daw_track_free(track->takes[k]);
   }
-  free(t->takes);
-  for (size_t k = 0; k < t->n_envs; k++) {
-    free(t->envs[k]->points);
-    free(t->envs[k]);
+
+  free(track->takes);
+  for (size_t k = 0; k < track->n_envs; k++) {
+    free(track->envs[k]->points);
+    free(track->envs[k]);
   }
-  free(t->envs);
-  free(t->name);
-  free(t->input.source);
-  free(t->midi_in);
-  free(t);
+
+  free(track->envs);
+  free(track->name);
+  free(track->input.source);
+  free(track->midi_in);
+  free(track);
 }
 
-void daw_clip_free(DAW_CLIP *c) {
-  if (!c) {
+void daw_clip_free(DAW_CLIP *clip) {
+  if (!clip) {
     return;
   }
-  free(c->notes);
-  free(c->ctls);
-  free(c->ex);
-  free(c->sysex);
-  free(c->sx_data);
-  free(c->markers);
-  free(c);
+
+  free(clip->notes);
+  free(clip->ctls);
+  free(clip->ex);
+  free(clip->sysex);
+  free(clip->sx_data);
+  free(clip->markers);
+  free(clip);
 }
 
-void daw_project_free(DAW_PROJECT *p) {
-  if (!p) {
+void daw_project_free(DAW_PROJECT *project) {
+  if (!project) {
     return;
   }
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    daw_track_free(p->tracks[i]);
+
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    daw_track_free(project->tracks[i]);
   }
-  free(p->tracks);
-  chain_fini(&p->master);
-  daw_tempo_map_fini(&p->tempo);
-  for (size_t i = 0; i < p->n_samples; i++) {
-    daw_peaks_free(p->samples[i]->peaks);
-    free(p->samples[i]->frames);
-    free(p->samples[i]->path);
-    free(p->samples[i]);
+
+  free(project->tracks);
+  chain_fini(&project->master);
+  daw_tempo_map_fini(&project->tempo);
+
+  for (size_t i = 0; i < project->n_samples; i++) {
+    daw_peaks_free(project->samples[i]->peaks);
+    free(project->samples[i]->frames);
+    free(project->samples[i]->path);
+    free(project->samples[i]);
   }
-  free(p->samples);
-  daw_tonal_clear(p);
-  for (size_t i = 0; i < p->n_keymaps; i++) {
-    free(p->keymaps[i]->regions);
-    free(p->keymaps[i]->path);
-    free(p->keymaps[i]->name);
-    free(p->keymaps[i]);
+
+  free(project->samples);
+  daw_tonal_clear(project);
+
+  for (size_t i = 0; i < project->n_keymaps; i++) {
+    free(project->keymaps[i]->regions);
+    free(project->keymaps[i]->path);
+    free(project->keymaps[i]->name);
+    free(project->keymaps[i]);
   }
-  free(p->keymaps);
-  free(p->learn);
-  for (size_t i = 0; i < p->n_plugins; i++) {
-    DAW_PLUGIN *pl = p->plugins[i];
-    free(pl->format);
-    free(pl->name);
-    free(pl->vendor);
-    free(pl->id);
-    free(pl->state);
-    free(pl->shown);
-    free(pl);
+
+  free(project->keymaps);
+  free(project->learn);
+
+  for (size_t i = 0; i < project->n_plugins; i++) {
+    DAW_PLUGIN *plugin = project->plugins[i];
+    free(plugin->format);
+    free(plugin->name);
+    free(plugin->vendor);
+    free(plugin->id);
+    free(plugin->state);
+    free(plugin->shown);
+    free(plugin);
   }
-  free(p->plugins);
-  for (size_t i = 0; i < p->n_bridges; i++) {
-    free(p->bridges[i]->state);
-    free(p->bridges[i]);
+
+  free(project->plugins);
+  for (size_t i = 0; i < project->n_bridges; i++) {
+    free(project->bridges[i]->state);
+    free(project->bridges[i]);
   }
-  free(p->bridges);
-  for (size_t i = 0; i < p->n_markers; i++) {
-    free(p->markers[i].name);
+
+  free(project->bridges);
+  for (size_t i = 0; i < project->n_markers; i++) {
+    free(project->markers[i].name);
   }
-  free(p->markers);
-  for (size_t i = 0; i < p->n_clock_ports; i++) {
-    free(p->clock_ports[i]);
+
+  free(project->markers);
+  for (size_t i = 0; i < project->n_clock_ports; i++) {
+    free(project->clock_ports[i]);
   }
-  free(p->clock_ports);
+
+  free(project->clock_ports);
   for (int i = 0; i < DAW_INFO_FIELDS; i++) {
-    free(p->info[i]);
+    free(project->info[i]);
   }
-  free(p);
+
+  free(project);
 }
 
 const char *daw_info_key(DAW_INFO field) {
@@ -255,460 +292,538 @@ const char *daw_info_key(DAW_INFO field) {
   return (unsigned)field < DAW_INFO_FIELDS ? KEYS[field] : NULL;
 }
 
-int daw_project_set_info(DAW_PROJECT *p, DAW_INFO field, const char *s) {
+int daw_project_set_info(DAW_PROJECT *project, DAW_INFO field,
+                         const char *text) {
   if ((unsigned)field >= DAW_INFO_FIELDS) {
     return 1;
   }
-  while (s && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) {
-    s++;
+
+  while (text &&
+         (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r')) {
+    text++;
   }
-  size_t n = s ? strlen(s) : 0;
-  while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\n' ||
-               s[n - 1] == '\r')) {
-    n--;
+
+  size_t len = text ? strlen(text) : 0;
+  while (len && (text[len - 1] == ' ' || text[len - 1] == '\t' ||
+                 text[len - 1] == '\n' || text[len - 1] == '\r')) {
+    len--;
   }
-  char *c = NULL;
-  if (n) {
-    c = malloc(n + 1);
-    if (!c) {
+
+  char *cur = NULL;
+  if (len) {
+    cur = malloc(len + 1);
+    if (!cur) {
       return 0;
     }
-    memcpy(c, s, n);
-    c[n] = '\0';
+
+    memcpy(cur, text, len);
+    cur[len] = '\0';
   }
-  free(p->info[field]);
-  p->info[field] = c;
+
+  free(project->info[field]);
+  project->info[field] = cur;
   return 1;
 }
 
-static size_t clock_find(const DAW_PROJECT *p, const char *port) {
+static size_t clock_find(const DAW_PROJECT *project, const char *port) {
   size_t i = 0;
-  while (i < p->n_clock_ports && strcmp(p->clock_ports[i], port)) {
+  while (i < project->n_clock_ports && strcmp(project->clock_ports[i], port)) {
     i++;
   }
+
   return i;
 }
 
-int daw_project_clock(const DAW_PROJECT *p, const char *port) {
-  return port && clock_find(p, port) < p->n_clock_ports;
+int daw_project_clock(const DAW_PROJECT *project, const char *port) {
+  return port && clock_find(project, port) < project->n_clock_ports;
 }
 
-int daw_project_set_clock(DAW_PROJECT *p, const char *port, int on) {
+int daw_project_set_clock(DAW_PROJECT *project, const char *port, int on) {
   if (!port || !port[0]) {
     return 1;
   }
-  const size_t i = clock_find(p, port);
-  if (!on && i < p->n_clock_ports) {
-    free(p->clock_ports[i]);
-    memmove(p->clock_ports + i, p->clock_ports + i + 1,
-            (p->n_clock_ports - i - 1) * sizeof *p->clock_ports);
-    p->n_clock_ports--;
-  } else if (on && i == p->n_clock_ports) {
-    char *c = dup(port);
-    char **a = c ? realloc(p->clock_ports,
-                           (p->n_clock_ports + 1) * sizeof *p->clock_ports)
-                 : NULL;
-    if (!a) {
-      free(c);
+
+  const size_t i = clock_find(project, port);
+  if (!on && i < project->n_clock_ports) {
+    free(project->clock_ports[i]);
+    memmove(project->clock_ports + i, project->clock_ports + i + 1,
+            (project->n_clock_ports - i - 1) * sizeof *project->clock_ports);
+    project->n_clock_ports--;
+  }
+
+  else if (on && i == project->n_clock_ports) {
+    char *copy = dup(port);
+    char **args =
+        copy ? realloc(project->clock_ports, (project->n_clock_ports + 1) *
+                                                 sizeof *project->clock_ports)
+             : NULL;
+
+    if (!args) {
+      free(copy);
       return 0;
     }
-    p->clock_ports = a;
-    p->clock_ports[p->n_clock_ports++] = c;
+
+    project->clock_ports = args;
+    project->clock_ports[project->n_clock_ports++] = copy;
   }
+
   return 1;
 }
 
-static int put_at(void *arr, size_t *n, size_t at, void *x);
-static void parents_moved(DAW_PROJECT *p, size_t at, int by);
+static int put_at(void *arr, size_t *count, size_t at, void *x);
+static void parents_moved(DAW_PROJECT *project, size_t at, int by);
 
-size_t daw_project_first_return(const DAW_PROJECT *p) {
+size_t daw_project_first_return(const DAW_PROJECT *project) {
   size_t i = 0;
-  while (i < p->n_tracks && p->tracks[i]->kind != DAW_TRACK_RETURN) {
+  while (i < project->n_tracks &&
+         project->tracks[i]->kind != DAW_TRACK_RETURN) {
     i++;
   }
+
   return i;
 }
 
-int daw_project_returns(const DAW_PROJECT *p) {
-  return (int)(p->n_tracks - daw_project_first_return(p));
+int daw_project_returns(const DAW_PROJECT *project) {
+  return (int)(project->n_tracks - daw_project_first_return(project));
 }
 
-int daw_return_order(const DAW_PROJECT *p, int i) {
-  if (i < 0 || i >= (int)p->n_tracks ||
-      p->tracks[i]->kind != DAW_TRACK_RETURN) {
+int daw_return_order(const DAW_PROJECT *project, int i) {
+  if (i < 0 || i >= (int)project->n_tracks ||
+      project->tracks[i]->kind != DAW_TRACK_RETURN) {
     return -1;
   }
-  return i - (int)daw_project_first_return(p);
+
+  return i - (int)daw_project_first_return(project);
 }
 
-int daw_return_track(const DAW_PROJECT *p, int k) {
-  const size_t i = daw_project_first_return(p) + (size_t)k;
-  return k >= 0 && i < p->n_tracks ? (int)i : -1;
+int daw_return_track(const DAW_PROJECT *project, int idx) {
+  const size_t i = daw_project_first_return(project) + (size_t)idx;
+  return idx >= 0 && i < project->n_tracks ? (int)i : -1;
 }
 
-int daw_track_up(const DAW_PROJECT *p, int i) {
-  const DAW_TRACK *t = p->tracks[i];
-  if (t->kind != DAW_TRACK_RETURN || !t->into) {
-    return t->parent;
+int daw_track_up(const DAW_PROJECT *project, int i) {
+  const DAW_TRACK *track = project->tracks[i];
+  if (track->kind != DAW_TRACK_RETURN || !track->into) {
+    return track->parent;
   }
-  for (size_t g = 0; g < p->n_tracks; g++) {
-    if (p->tracks[g]->id == t->into) {
-      return p->tracks[g]->kind == DAW_TRACK_GROUP ? (int)g : -1;
+
+  for (size_t g = 0; g < project->n_tracks; g++) {
+    if (project->tracks[g]->id == track->into) {
+      return project->tracks[g]->kind == DAW_TRACK_GROUP ? (int)g : -1;
     }
   }
+
   return -1;
 }
 
-int daw_send_reaches(const DAW_PROJECT *p, int i, int k) {
-  const int r = daw_return_track(p, k);
-  if (r < 0 || k <= daw_return_order(p, i)) {
+int daw_send_reaches(const DAW_PROJECT *project, int i, int idx) {
+  const int ret = daw_return_track(project, idx);
+  if (ret < 0 || idx <= daw_return_order(project, i)) {
     return 0;
   }
-  const int g = daw_track_up(p, r);
+
+  const int g = daw_track_up(project, ret);
   if (g < 0) {
     return 1;
   }
+
   /* a return from where its output lands (a group, or itself) */
-  int t = p->tracks[i]->kind == DAW_TRACK_RETURN ? daw_track_up(p, i) : i;
-  if (t == g && p->tracks[i]->kind != DAW_TRACK_RETURN) {
+  int track_index = project->tracks[i]->kind == DAW_TRACK_RETURN
+                        ? daw_track_up(project, i)
+                        : i;
+  if (track_index == g && project->tracks[i]->kind != DAW_TRACK_RETURN) {
     return 0; /* the group into its own return: a loop */
   }
-  for (; t >= 0; t = p->tracks[t]->parent) {
-    if (t == g) {
+
+  for (; track_index >= 0; track_index = project->tracks[track_index]->parent) {
+    if (track_index == g) {
       return 1;
     }
   }
+
   return 0;
 }
 
-DAW_TRACK *daw_track_add(DAW_PROJECT *p, const char *name, DAW_TRACK_KIND kind,
-                         int parent) {
-  const int ret = kind == DAW_TRACK_RETURN;
-  const size_t at = ret ? p->n_tracks : daw_project_first_return(p);
+DAW_TRACK *daw_track_add(DAW_PROJECT *project, const char *name,
+                         DAW_TRACK_KIND kind, int parent) {
+  const int returns = kind == DAW_TRACK_RETURN;
+  const size_t at =
+      returns ? project->n_tracks : daw_project_first_return(project);
+
   if (parent >= (int)at ||
-      (parent >= 0 && p->tracks[parent]->kind != DAW_TRACK_GROUP) ||
-      (ret && (parent >= 0 || daw_project_returns(p) >= DAW_SENDS))) {
+      (parent >= 0 && project->tracks[parent]->kind != DAW_TRACK_GROUP) ||
+      (returns && (parent >= 0 || daw_project_returns(project) >= DAW_SENDS))) {
     return NULL;
   }
-  DAW_TRACK *t = calloc(1, sizeof(*t));
-  if (!t) {
+
+  DAW_TRACK *track = calloc(1, sizeof(*track));
+  if (!track) {
     return NULL;
   }
-  t->id = atomic_fetch_add(&next_id, 1);
-  t->name = dup(name);
-  t->kind = kind;
-  t->parent = parent < 0 ? -1 : parent;
-  t->input.channels = 2;
-  t->slot[0] = t->slot[1] = -1;
-  const int named = chain_init(&t->chain, name) && t->name;
+
+  track->id = atomic_fetch_add(&next_id, 1);
+  track->name = dup(name);
+  track->kind = kind;
+  track->parent = parent < 0 ? -1 : parent;
+  track->input.channels = 2;
+  track->slot[0] = track->slot[1] = -1;
+  const int named = chain_init(&track->chain, name) && track->name;
+
   if (named) {
-    parents_moved(p, at, 1);
+    parents_moved(project, at, 1);
   }
-  if (!named || !put_at(&p->tracks, &p->n_tracks, at, t)) {
+
+  if (!named || !put_at(&project->tracks, &project->n_tracks, at, track)) {
     if (named) {
-      parents_moved(p, at + 1, -1);
+      parents_moved(project, at + 1, -1);
     }
-    chain_fini(&t->chain);
-    free(t->name);
-    free(t);
+
+    chain_fini(&track->chain);
+    free(track->name);
+    free(track);
+
     return NULL;
   }
-  return t;
+
+  return track;
 }
 
-int daw_track_index(const DAW_PROJECT *p, const DAW_TRACK *t) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    if (p->tracks[i] == t) {
+int daw_track_index(const DAW_PROJECT *project, const DAW_TRACK *track) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    if (project->tracks[i] == track) {
       return (int)i;
     }
   }
+
   return -1;
 }
 
-DAW_DEVICE *daw_chain_add(DAW_CHAIN *c, const char *id) {
+DAW_DEVICE *daw_chain_add(DAW_CHAIN *chain, const char *id) {
   const DAW_DEVICE_TYPE *type = daw_device_type(id);
   if (!type) {
     return NULL;
   }
-  size_t cap = c->n_devices;
-  DAW_DEVICE *d = calloc(1, sizeof(*d));
+
+  size_t cap = chain->n_devices;
+  DAW_DEVICE *device = calloc(1, sizeof(*device));
   float *params = calloc(type->n_params ? type->n_params : 1, sizeof(float));
-  if (!d || !params ||
-      !grow(&c->devices, &cap, c->n_devices, sizeof(*c->devices))) {
-    free(d);
+
+  if (!device || !params ||
+      !grow(&chain->devices, &cap, chain->n_devices, sizeof(*chain->devices))) {
+    free(device);
     free(params);
     return NULL;
   }
-  d->id = atomic_fetch_add(&next_id, 1);
-  d->type = type;
-  d->params = params;
+
+  device->id = atomic_fetch_add(&next_id, 1);
+  device->type = type;
+  device->params = params;
+
   for (uint32_t i = 0; i < type->n_params; i++) {
     params[i] = type->params[i].def;
   }
-  daw_device_fold_default(d);
-  c->devices[c->n_devices++] = d;
-  return d;
+
+  daw_device_fold_default(device);
+  chain->devices[chain->n_devices++] = device;
+  return device;
 }
 
-void daw_device_fold_default(DAW_DEVICE *d) {
-  d->folded_groups = d->type->folded ? d->type->folded(d->params) : 0;
+void daw_device_fold_default(DAW_DEVICE *device) {
+  device->folded_groups =
+      device->type->folded ? device->type->folded(device->params) : 0;
 }
 
-DAW_DEVICE *daw_chain_insert(DAW_CHAIN *c, size_t at, const char *id) {
-  DAW_DEVICE *d = daw_chain_add(c, id);
-  if (!d) {
+DAW_DEVICE *daw_chain_insert(DAW_CHAIN *chain, size_t at, const char *id) {
+  DAW_DEVICE *device = daw_chain_add(chain, id);
+  if (!device) {
     return NULL;
   }
-  const size_t last = c->n_devices - 1;
+
+  const size_t last = chain->n_devices - 1;
   at = at > last ? last : at;
-  memmove(&c->devices[at + 1], &c->devices[at],
-          (last - at) * sizeof(*c->devices));
-  c->devices[at] = d;
-  return d;
+  memmove(&chain->devices[at + 1], &chain->devices[at],
+          (last - at) * sizeof(*chain->devices));
+  chain->devices[at] = device;
+
+  return device;
 }
 
-void daw_chain_remove(DAW_CHAIN *c, size_t at) {
-  if (at >= c->n_devices) {
+void daw_chain_remove(DAW_CHAIN *chain, size_t at) {
+  if (at >= chain->n_devices) {
     return;
   }
-  device_free(c->devices[at]);
-  memmove(&c->devices[at], &c->devices[at + 1],
-          (c->n_devices - at - 1) * sizeof(*c->devices));
-  c->n_devices--;
+
+  device_free(chain->devices[at]);
+  memmove(&chain->devices[at], &chain->devices[at + 1],
+          (chain->n_devices - at - 1) * sizeof(*chain->devices));
+  chain->n_devices--;
 }
 
-DAW_DEVICE *daw_chain_detach(DAW_CHAIN *c, size_t at) {
-  if (at >= c->n_devices) {
+DAW_DEVICE *daw_chain_detach(DAW_CHAIN *chain, size_t at) {
+  if (at >= chain->n_devices) {
     return NULL;
   }
-  DAW_DEVICE *d = c->devices[at];
-  memmove(&c->devices[at], &c->devices[at + 1],
-          (c->n_devices - at - 1) * sizeof(*c->devices));
-  c->n_devices--;
-  return d;
+
+  DAW_DEVICE *device = chain->devices[at];
+  memmove(&chain->devices[at], &chain->devices[at + 1],
+          (chain->n_devices - at - 1) * sizeof(*chain->devices));
+  chain->n_devices--;
+
+  return device;
 }
 
-/* x into the pointer array *arr (n of them, no room to spare) at at */
-static int put_at(void *arr, size_t *n, size_t at, void *x) {
-  size_t cap = *n;
-  if (at > *n || !grow(arr, &cap, *n, sizeof(void *))) {
+/* x into the pointer array *arr (`count` of them, no room to spare) at at */
+static int put_at(void *arr, size_t *count, size_t at, void *x) {
+  size_t cap = *count;
+  if (at > *count || !grow(arr, &cap, *count, sizeof(void *))) {
     return 0;
   }
+
   void **a = *(void ***)arr;
-  memmove(&a[at + 1], &a[at], (*n - at) * sizeof(void *));
+  memmove(&a[at + 1], &a[at], (*count - at) * sizeof(void *));
   a[at] = x;
-  (*n)++;
+  (*count)++;
+
   return 1;
 }
 
-static void *take_at(void *arr, size_t *n, size_t at) {
+static void *take_at(void *arr, size_t *len, size_t at) {
   void **a = *(void ***)arr;
-  if (at >= *n) {
+  if (at >= *len) {
     return NULL;
   }
+
   void *x = a[at];
-  memmove(&a[at], &a[at + 1], (*n - at - 1) * sizeof(void *));
-  (*n)--;
+  memmove(&a[at], &a[at + 1], (*len - at - 1) * sizeof(void *));
+  (*len)--;
+
   return x;
 }
 
-int daw_chain_attach(DAW_CHAIN *c, size_t at, DAW_DEVICE *d) {
-  return put_at(&c->devices, &c->n_devices, at, d);
+int daw_chain_attach(DAW_CHAIN *chain, size_t at, DAW_DEVICE *device) {
+  return put_at(&chain->devices, &chain->n_devices, at, device);
 }
 
 DAW_CHAIN *daw_rack_detach_chain(DAW_DEVICE *rack, size_t at) {
   return take_at(&rack->chains, &rack->n_chains, at);
 }
 
-int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c) {
-  return put_at(&rack->chains, &rack->n_chains, at, c);
+int daw_rack_attach_chain(DAW_DEVICE *rack, size_t at, DAW_CHAIN *chain) {
+  return put_at(&rack->chains, &rack->n_chains, at, chain);
 }
 
 DAW_CHAIN *daw_rack_add_return(DAW_DEVICE *rack, const char *name) {
-  DAW_CHAIN *c = malloc(sizeof(*c));
-  if (!c || rack->n_returns >= DAW_SENDS) {
-    free(c);
+  DAW_CHAIN *chain = malloc(sizeof(*chain));
+  if (!chain || rack->n_returns >= DAW_SENDS) {
+    free(chain);
     return NULL;
   }
-  if (!chain_init(c, name)) {
-    chain_fini(c);
-    free(c);
+
+  if (!chain_init(chain, name)) {
+    chain_fini(chain);
+    free(chain);
     return NULL;
   }
-  if (!put_at(&rack->returns, &rack->n_returns, rack->n_returns, c)) {
-    chain_fini(c);
-    free(c);
+
+  if (!put_at(&rack->returns, &rack->n_returns, rack->n_returns, chain)) {
+    chain_fini(chain);
+    free(chain);
     return NULL;
   }
-  return c;
+
+  return chain;
 }
 
 DAW_CHAIN *daw_rack_detach_return(DAW_DEVICE *rack, size_t at) {
   return take_at(&rack->returns, &rack->n_returns, at);
 }
 
-int daw_rack_attach_return(DAW_DEVICE *rack, size_t at, DAW_CHAIN *c) {
+int daw_rack_attach_return(DAW_DEVICE *rack, size_t at, DAW_CHAIN *chain) {
   return rack->n_returns < DAW_SENDS &&
-         put_at(&rack->returns, &rack->n_returns, at, c);
+         put_at(&rack->returns, &rack->n_returns, at, chain);
 }
 
 /* the group tracks' parents after a track at `at` came (+1) or went (-1) */
-static void parents_moved(DAW_PROJECT *p, size_t at, int by) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    if (p->tracks[i]->parent >= (int)at) {
-      p->tracks[i]->parent += by;
+static void parents_moved(DAW_PROJECT *project, size_t at, int by) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    if (project->tracks[i]->parent >= (int)at) {
+      project->tracks[i]->parent += by;
     }
   }
 }
 
-DAW_TRACK *daw_track_detach(DAW_PROJECT *p, size_t at) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    if (p->tracks[i]->parent == (int)at) {
+DAW_TRACK *daw_track_detach(DAW_PROJECT *project, size_t at) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    if (project->tracks[i]->parent == (int)at) {
       return NULL; /* a group with tracks in it */
     }
   }
-  DAW_TRACK *t = take_at(&p->tracks, &p->n_tracks, at);
-  if (t) {
-    parents_moved(p, at + 1, -1);
+
+  DAW_TRACK *track = take_at(&project->tracks, &project->n_tracks, at);
+  if (track) {
+    parents_moved(project, at + 1, -1);
   }
-  return t;
+
+  return track;
 }
 
-int daw_track_attach(DAW_PROJECT *p, size_t at, DAW_TRACK *t) {
-  const size_t first = daw_project_first_return(p);
-  if (at > p->n_tracks || t->parent >= (int)at) {
+int daw_track_attach(DAW_PROJECT *project, size_t at, DAW_TRACK *track) {
+  const size_t first = daw_project_first_return(project);
+  if (at > project->n_tracks || track->parent >= (int)at) {
     return 0; /* a group comes before its tracks */
   }
-  if (t->kind == DAW_TRACK_RETURN ? at < first || t->parent >= 0 : at > first) {
+
+  if (track->kind == DAW_TRACK_RETURN ? at < first || track->parent >= 0
+                                      : at > first) {
     return 0; /* the returns after every other track */
   }
-  parents_moved(p, at, 1);
-  if (!put_at(&p->tracks, &p->n_tracks, at, t)) {
-    parents_moved(p, at + 1, -1);
+
+  parents_moved(project, at, 1);
+  if (!put_at(&project->tracks, &project->n_tracks, at, track)) {
+    parents_moved(project, at + 1, -1);
     return 0;
   }
+
   return 1;
 }
 
-DAW_TRACK *daw_take_add(DAW_TRACK *t, const char *name) {
-  DAW_TRACK *l = calloc(1, sizeof(*l));
-  if (!l || !put_at(&t->takes, &t->n_takes, t->n_takes, l)) {
-    free(l);
+DAW_TRACK *daw_take_add(DAW_TRACK *track, const char *name) {
+  DAW_TRACK *other_track = calloc(1, sizeof(*other_track));
+  if (!other_track ||
+      !put_at(&track->takes, &track->n_takes, track->n_takes, other_track)) {
+    free(other_track);
     return NULL;
   }
-  l->id = atomic_fetch_add(&next_id, 1);
-  l->name = dup(name);
-  l->kind = t->kind;
-  l->parent = -1;
-  l->input.channels = 2;
-  l->slot[0] = l->slot[1] = -1;
-  if (!chain_init(&l->chain, name) || !l->name) {
-    take_at(&t->takes, &t->n_takes, t->n_takes - 1);
-    chain_fini(&l->chain);
-    free(l->name);
-    free(l);
+
+  other_track->id = atomic_fetch_add(&next_id, 1);
+  other_track->name = dup(name);
+  other_track->kind = track->kind;
+  other_track->parent = -1;
+  other_track->input.channels = 2;
+  other_track->slot[0] = other_track->slot[1] = -1;
+
+  if (!chain_init(&other_track->chain, name) || !other_track->name) {
+    take_at(&track->takes, &track->n_takes, track->n_takes - 1);
+    chain_fini(&other_track->chain);
+    free(other_track->name);
+    free(other_track);
+
     return NULL;
   }
-  return l;
+
+  return other_track;
 }
 
-DAW_TRACK *daw_take_detach(DAW_TRACK *t, size_t at) {
-  return take_at(&t->takes, &t->n_takes, at);
+DAW_TRACK *daw_take_detach(DAW_TRACK *track, size_t at) {
+  return take_at(&track->takes, &track->n_takes, at);
 }
 
-int daw_take_attach(DAW_TRACK *t, size_t at, DAW_TRACK *lane) {
-  return put_at(&t->takes, &t->n_takes, at, lane);
+int daw_take_attach(DAW_TRACK *track, size_t at, DAW_TRACK *lane) {
+  return put_at(&track->takes, &track->n_takes, at, lane);
 }
 
-DAW_CLIP *daw_clip_detach(DAW_TRACK *t, size_t at) {
-  return take_at(&t->clips, &t->n_clips, at);
+DAW_CLIP *daw_clip_detach(DAW_TRACK *track, size_t at) {
+  return take_at(&track->clips, &track->n_clips, at);
 }
 
-int daw_clip_attach(DAW_TRACK *t, size_t at, DAW_CLIP *c) {
-  return put_at(&t->clips, &t->n_clips, at, c);
+int daw_clip_attach(DAW_TRACK *track, size_t at, DAW_CLIP *clip) {
+  return put_at(&track->clips, &track->n_clips, at, clip);
 }
 
-DAW_DEVICE *daw_chain_group(DAW_CHAIN *c, size_t at) {
-  if (at >= c->n_devices) {
+DAW_DEVICE *daw_chain_group(DAW_CHAIN *chain, size_t at) {
+  if (at >= chain->n_devices) {
     return NULL;
   }
-  DAW_DEVICE *d = c->devices[at];
-  const DAW_ROLE role = d->type->role;
+
+  DAW_DEVICE *device = chain->devices[at];
+  const DAW_ROLE role = device->type->role;
   const int inst =
       role == DAW_ROLE_INSTRUMENT ||
-      (role == DAW_ROLE_RACK && strcmp(d->type->id, DAW_EFFECT_RACK));
-  /* the rack made at the chain's end, then moved into d's place */
-  DAW_DEVICE *rack = daw_chain_add(c, daw_type_midi(d->type) ? DAW_MIDI_RACK
-                                      : inst ? DAW_INSTRUMENT_RACK
-                                             : DAW_EFFECT_RACK);
+      (role == DAW_ROLE_RACK && strcmp(device->type->id, DAW_EFFECT_RACK));
+  /* the rack made at the chain's end, then moved into `device`'s place */
+  DAW_DEVICE *rack =
+      daw_chain_add(chain, daw_type_midi(device->type) ? DAW_MIDI_RACK
+                           : inst                      ? DAW_INSTRUMENT_RACK
+                                                       : DAW_EFFECT_RACK);
+
   if (!rack) {
     return NULL;
   }
-  c->n_devices--;
-  DAW_CHAIN *in = daw_rack_add_chain(rack, d->type->name);
+
+  chain->n_devices--;
+  DAW_CHAIN *in = daw_rack_add_chain(rack, device->type->name);
   size_t cap = 0;
+
   if (!in || !grow(&in->devices, &cap, 0, sizeof(*in->devices))) {
     device_free(rack);
     return NULL;
   }
-  in->devices[in->n_devices++] = d;
-  c->devices[at] = rack;
+
+  in->devices[in->n_devices++] = device;
+  chain->devices[at] = rack;
   return rack;
 }
 
-static DAW_DEVICE *by_id_in(DAW_CHAIN *c, uint32_t id) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    DAW_DEVICE *d = c->devices[i];
-    if (d->id == id) {
-      return d;
+static DAW_DEVICE *by_id_in(DAW_CHAIN *chain, uint32_t id) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    DAW_DEVICE *device = chain->devices[i];
+    if (device->id == id) {
+      return device;
     }
-    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      DAW_DEVICE *in = by_id_in(daw_rack_inner(d, k), id);
+
+    for (size_t k = 0; k < daw_rack_inner_n(device); k++) {
+      DAW_DEVICE *in = by_id_in(daw_rack_inner(device, k), id);
       if (in) {
         return in;
       }
     }
   }
+
   return NULL;
 }
 
-DAW_DEVICE *daw_project_device(DAW_PROJECT *p, uint32_t id) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_DEVICE *d = by_id_in(&p->tracks[i]->chain, id);
-    if (d) {
-      return d;
+DAW_DEVICE *daw_project_device(DAW_PROJECT *project, uint32_t id) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    DAW_DEVICE *device = by_id_in(&project->tracks[i]->chain, id);
+    if (device) {
+      return device;
     }
   }
-  return by_id_in(&p->master, id);
+
+  return by_id_in(&project->master, id);
 }
 
-static DAW_DEVICE *mixer_in(DAW_CHAIN *c, const DAW_MIXER *m, size_t *index) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    DAW_DEVICE *d = c->devices[i];
-    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      DAW_CHAIN *in = daw_rack_inner(d, k);
-      if (&in->mixer == m) {
+static DAW_DEVICE *mixer_in(DAW_CHAIN *chain, const DAW_MIXER *mixer,
+                            size_t *index) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    DAW_DEVICE *device = chain->devices[i];
+    for (size_t k = 0; k < daw_rack_inner_n(device); k++) {
+      DAW_CHAIN *in = daw_rack_inner(device, k);
+      if (&in->mixer == mixer) {
         *index = k;
-        return d;
+        return device;
       }
-      DAW_DEVICE *r = mixer_in(in, m, index);
-      if (r) {
-        return r;
+
+      DAW_DEVICE *rack = mixer_in(in, mixer, index);
+      if (rack) {
+        return rack;
       }
     }
   }
+
   return NULL;
 }
 
-DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *p, const DAW_MIXER *m,
+DAW_DEVICE *daw_project_chain_rack(DAW_PROJECT *project, const DAW_MIXER *mixer,
                                    size_t *index) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_DEVICE *d = mixer_in(&p->tracks[i]->chain, m, index);
-    if (d) {
-      return d;
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    DAW_DEVICE *device = mixer_in(&project->tracks[i]->chain, mixer, index);
+    if (device) {
+      return device;
     }
   }
-  return mixer_in(&p->master, m, index);
+
+  return mixer_in(&project->master, mixer, index);
 }
 
 int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id) {
@@ -717,24 +832,26 @@ int daw_rack_holds(const DAW_DEVICE *rack, uint32_t id) {
       return 1;
     }
   }
+
   return 0;
 }
 
 size_t daw_rack_parts(const DAW_DEVICE *rack) {
-  const size_t n = rack->n_chains;
+  const size_t n_chains = rack->n_chains;
   if (strcmp(rack->type->id, DAW_EFFECT_RACK) != 0) {
-    return n; /* nothing coming in to split */
+    return n_chains; /* nothing coming in to split */
   }
+
   switch (rack->split) {
   case DAW_RACK_BANDS:
   case DAW_RACK_BANDS_12:
   case DAW_RACK_BANDS_LINEAR:
-    return n < DAW_RACK_BANDS_MAX ? n : DAW_RACK_BANDS_MAX;
+    return n_chains < DAW_RACK_BANDS_MAX ? n_chains : DAW_RACK_BANDS_MAX;
   case DAW_RACK_MID_SIDE:
   case DAW_RACK_LEFT_RIGHT:
-    return n < 2 ? n : 2;
+    return n_chains < 2 ? n_chains : 2;
   default:
-    return n;
+    return n_chains;
   }
 }
 
@@ -746,211 +863,252 @@ static const DAW_DEVICE *rack_target(DAW_DEVICE *rack, uint32_t id,
                                      uint32_t param, int route, int by_id) {
   const int own =
       !by_id && (route ? daw_rack_own_mod(param) : daw_rack_own(param));
-  DAW_DEVICE *t = id == rack->id && own ? rack : NULL;
-  for (size_t k = 0; k < daw_rack_inner_n(rack) && !t; k++) {
-    t = by_id_in(daw_rack_inner(rack, k), id);
+  DAW_DEVICE *device = id == rack->id && own ? rack : NULL;
+
+  for (size_t k = 0; k < daw_rack_inner_n(rack) && !device; k++) {
+    device = by_id_in(daw_rack_inner(rack, k), id);
   }
-  return t && (by_id ? daw_device_missing(t) : param < t->type->n_params)
-             ? t
+
+  return device && (by_id ? daw_device_missing(device)
+                          : param < device->type->n_params)
+             ? device
              : NULL;
 }
 
 /* a rack's mappings and routes onto devices no longer inside it dropped,
- * in every rack of chain c */
-static void prune_chain(DAW_CHAIN *c) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    DAW_DEVICE *d = c->devices[i];
-    size_t n = 0;
-    for (size_t m = 0; m < d->n_maps; m++) {
-      const DAW_MACRO_MAP *mp = &d->maps[m];
-      const DAW_DEVICE *t = rack_target(d, mp->device, mp->param, 0, mp->by_id);
-      if (t) {
-        d->maps[n++] = *mp;
+ * in every rack of `chain` */
+static void prune_chain(DAW_CHAIN *chain) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    DAW_DEVICE *device = chain->devices[i];
+    size_t count = 0;
+
+    for (size_t total = 0; total < device->n_maps; total++) {
+      const DAW_MACRO_MAP *mapped = &device->maps[total];
+      const DAW_DEVICE *dev =
+          rack_target(device, mapped->device, mapped->param, 0, mapped->by_id);
+
+      if (dev) {
+        device->maps[count++] = *mapped;
       }
     }
-    d->n_maps = n;
-    n = 0;
-    for (size_t m = 0; m < d->n_routes; m++) {
-      const DAW_MOD_ROUTE *r = &d->routes[m];
-      if (r->mod < DAW_RACK_MODS &&
-          rack_target(d, r->device, r->param, 1, r->by_id)) {
-        d->routes[n++] = *r;
+
+    device->n_maps = count;
+    count = 0;
+
+    for (size_t total = 0; total < device->n_routes; total++) {
+      const DAW_MOD_ROUTE *route = &device->routes[total];
+      if (route->mod < DAW_RACK_MODS &&
+          rack_target(device, route->device, route->param, 1, route->by_id)) {
+        device->routes[count++] = *route;
       }
     }
-    d->n_routes = n;
-    for (size_t k = 0; k < daw_rack_inner_n(d); k++) {
-      prune_chain(daw_rack_inner(d, k));
+
+    device->n_routes = count;
+    for (size_t k = 0; k < daw_rack_inner_n(device); k++) {
+      prune_chain(daw_rack_inner(device, k));
     }
   }
 }
 
-void daw_project_prune(DAW_PROJECT *p) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    prune_chain(&p->tracks[i]->chain);
+void daw_project_prune(DAW_PROJECT *project) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    prune_chain(&project->tracks[i]->chain);
   }
-  prune_chain(&p->master);
-  size_t n = 0;
-  for (size_t i = 0; i < p->n_learn; i++) {
-    const DAW_DEVICE *t = daw_project_device(p, p->learn[i].device);
-    if (t && (p->learn[i].by_id ? daw_device_missing(t)
-                                : p->learn[i].param < t->type->n_params)) {
-      p->learn[n++] = p->learn[i];
+
+  prune_chain(&project->master);
+  size_t count = 0;
+
+  for (size_t i = 0; i < project->n_learn; i++) {
+    const DAW_DEVICE *device =
+        daw_project_device(project, project->learn[i].device);
+    if (device && (project->learn[i].by_id
+                       ? daw_device_missing(device)
+                       : project->learn[i].param < device->type->n_params)) {
+      project->learn[count++] = project->learn[i];
     }
   }
-  p->n_learn = n;
+
+  project->n_learn = count;
 }
 
-static DAW_CHAIN *find_in(DAW_CHAIN *c, const DAW_DEVICE *d, size_t *at) {
-  for (size_t i = 0; i < c->n_devices; i++) {
-    if (c->devices[i] == d) {
+static DAW_CHAIN *find_in(DAW_CHAIN *chain, const DAW_DEVICE *device,
+                          size_t *at) {
+  for (size_t i = 0; i < chain->n_devices; i++) {
+    if (chain->devices[i] == device) {
       *at = i;
-      return c;
+      return chain;
     }
-    for (size_t k = 0; k < daw_rack_inner_n(c->devices[i]); k++) {
-      DAW_CHAIN *in = find_in(daw_rack_inner(c->devices[i], k), d, at);
+
+    for (size_t k = 0; k < daw_rack_inner_n(chain->devices[i]); k++) {
+      DAW_CHAIN *in = find_in(daw_rack_inner(chain->devices[i], k), device, at);
       if (in) {
         return in;
       }
     }
   }
+
   return NULL;
 }
 
-DAW_CHAIN *daw_project_find(DAW_PROJECT *p, const DAW_DEVICE *d, size_t *at,
-                            int *track) {
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    DAW_CHAIN *c = find_in(&p->tracks[i]->chain, d, at);
-    if (c) {
+DAW_CHAIN *daw_project_find(DAW_PROJECT *project, const DAW_DEVICE *device,
+                            size_t *at, int *track) {
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    DAW_CHAIN *chain = find_in(&project->tracks[i]->chain, device, at);
+    if (chain) {
       *track = (int)i;
-      return c;
+      return chain;
     }
   }
+
   *track = -1;
-  return find_in(&p->master, d, at);
+  return find_in(&project->master, device, at);
 }
 
-DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *d, const char *name) {
-  if (d->type->role != DAW_ROLE_RACK) {
+DAW_CHAIN *daw_rack_add_chain(DAW_DEVICE *device, const char *name) {
+  if (device->type->role != DAW_ROLE_RACK) {
     return NULL;
   }
-  size_t cap = d->n_chains;
-  DAW_CHAIN *c = malloc(sizeof(*c));
-  if (!c || !grow(&d->chains, &cap, d->n_chains, sizeof(*d->chains))) {
-    free(c);
+
+  size_t cap = device->n_chains;
+  DAW_CHAIN *chain = malloc(sizeof(*chain));
+
+  if (!chain ||
+      !grow(&device->chains, &cap, device->n_chains, sizeof(*device->chains))) {
+    free(chain);
     return NULL;
   }
-  if (!chain_init(c, name)) {
-    chain_fini(c);
-    free(c);
+
+  if (!chain_init(chain, name)) {
+    chain_fini(chain);
+    free(chain);
     return NULL;
   }
-  d->chains[d->n_chains++] = c;
-  return c;
+
+  device->chains[device->n_chains++] = chain;
+  return chain;
 }
 
-DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *d, const char *name, uint8_t note) {
-  DAW_CHAIN *c = daw_rack_add_chain(d, name);
-  if (c) {
-    c->key_lo = c->key_hi = note & 127;
-    c->play_note = 60;
+DAW_CHAIN *daw_rack_add_pad(DAW_DEVICE *device, const char *name,
+                            uint8_t note) {
+  DAW_CHAIN *chain = daw_rack_add_chain(device, name);
+  if (chain) {
+    chain->key_lo = chain->key_hi = note & 127;
+    chain->play_note = 60;
   }
-  return c;
+
+  return chain;
 }
 
-int daw_device_route(DAW_DEVICE *d, uint32_t bus, const DAW_TRACK *from,
+int daw_device_route(DAW_DEVICE *device, uint32_t bus, const DAW_TRACK *from,
                      DAW_TAP tap) {
-  uint32_t n;
-  const DAW_BUS_INFO *in = daw_device_inputs(d->type, &n);
+  uint32_t count;
+  const DAW_BUS_INFO *bus_info = daw_device_inputs(device->type, &count);
+
   /* a placeholder keeps what its plugin was fed, for when it's played
    * (the plan reads only the buses a type has) */
-  if (daw_device_missing(d) ? bus == 0 || bus >= DAW_MAX_BUSES
-                            : bus >= n || in[bus].type != DAW_BUS_AUX) {
+  if (daw_device_missing(device)
+          ? bus == 0 || bus >= DAW_MAX_BUSES
+          : bus >= count || bus_info[bus].type != DAW_BUS_AUX) {
     return 0;
   }
-  d->input[bus] = (DAW_ROUTE){from ? from->id : 0, tap};
+
+  device->input[bus] = (DAW_ROUTE){from ? from->id : 0, tap};
   return 1;
 }
 
-int daw_device_set(DAW_DEVICE *d, const char *param, float v) {
-  for (uint32_t i = 0; i < d->type->n_params; i++) {
-    if (strcmp(d->type->params[i].name, param) == 0) {
-      d->params[i] = daw_param_clamp(&d->type->params[i], v);
+int daw_device_set(DAW_DEVICE *device, const char *param, float value) {
+  for (uint32_t i = 0; i < device->type->n_params; i++) {
+    if (strcmp(device->type->params[i].name, param) == 0) {
+      device->params[i] = daw_param_clamp(&device->type->params[i], value);
       return 1;
     }
   }
+
   return 0;
 }
 
-DAW_CLIP *daw_clip_add(DAW_TRACK *t, int64_t start, int64_t length) {
-  size_t cap = t->n_clips;
-  DAW_CLIP *c = calloc(1, sizeof(*c));
-  if (!c || !grow(&t->clips, &cap, t->n_clips, sizeof(*t->clips))) {
-    free(c);
+DAW_CLIP *daw_clip_add(DAW_TRACK *track, int64_t start, int64_t length) {
+  size_t cap = track->n_clips;
+  DAW_CLIP *clip = calloc(1, sizeof(*clip));
+
+  if (!clip ||
+      !grow(&track->clips, &cap, track->n_clips, sizeof(*track->clips))) {
+    free(clip);
     return NULL;
   }
-  c->start = start;
-  c->length = length;
-  t->clips[t->n_clips++] = c;
-  return c;
+
+  clip->start = start;
+  clip->length = length;
+  track->clips[track->n_clips++] = clip;
+
+  return clip;
 }
 
-int daw_clip_marker_add(DAW_CLIP *c, int64_t tick, int64_t frame) {
+int daw_clip_marker_add(DAW_CLIP *clip, int64_t tick, int64_t frame) {
   size_t at = 0;
-  while (at < c->n_markers && c->markers[at].tick < tick) {
+  while (at < clip->n_markers && clip->markers[at].tick < tick) {
     at++;
   }
-  if (c->n_markers >= DAW_CLIP_MARKERS_MAX ||
-      (at < c->n_markers &&
-       (c->markers[at].tick == tick || c->markers[at].frame <= frame)) ||
-      (at > 0 && c->markers[at - 1].frame >= frame) ||
-      !grow(&c->markers, &c->cap_markers, c->n_markers, sizeof(*c->markers))) {
+
+  if (clip->n_markers >= DAW_CLIP_MARKERS_MAX ||
+      (at < clip->n_markers &&
+       (clip->markers[at].tick == tick || clip->markers[at].frame <= frame)) ||
+      (at > 0 && clip->markers[at - 1].frame >= frame) ||
+      !grow(&clip->markers, &clip->cap_markers, clip->n_markers,
+            sizeof(*clip->markers))) {
     return -1;
   }
-  memmove(c->markers + at + 1, c->markers + at,
-          (c->n_markers - at) * sizeof(*c->markers));
-  c->markers[at] = (DAW_WARP_MARKER){tick, frame};
-  c->n_markers++;
+
+  memmove(clip->markers + at + 1, clip->markers + at,
+          (clip->n_markers - at) * sizeof(*clip->markers));
+  clip->markers[at] = (DAW_WARP_MARKER){tick, frame};
+  clip->n_markers++;
+
   return (int)at;
 }
 
-void daw_clip_marker_remove(DAW_CLIP *c, size_t i) {
-  if (i < c->n_markers) {
-    memmove(c->markers + i, c->markers + i + 1,
-            (c->n_markers - i - 1) * sizeof(*c->markers));
-    c->n_markers--;
+void daw_clip_marker_remove(DAW_CLIP *clip, size_t i) {
+  if (i < clip->n_markers) {
+    memmove(clip->markers + i, clip->markers + i + 1,
+            (clip->n_markers - i - 1) * sizeof(*clip->markers));
+    clip->n_markers--;
   }
 }
 
-DAW_CLIP *daw_clip_add_audio(DAW_TRACK *t, int64_t start, int64_t length,
-                             const DAW_SAMPLE *s, int64_t offset,
+DAW_CLIP *daw_clip_add_audio(DAW_TRACK *track, int64_t start, int64_t length,
+                             const DAW_SAMPLE *sample, int64_t offset,
                              uint32_t rate) {
-  DAW_CLIP *c = daw_clip_add(t, start, length);
-  if (c) {
-    c->sample = s;
-    c->offset = offset;
-    c->fade_in = c->fade_out = (int64_t)rate * DAW_CLIP_FADE_MS / 1000;
+  DAW_CLIP *clip = daw_clip_add(track, start, length);
+  if (clip) {
+    clip->sample = sample;
+    clip->offset = offset;
+    clip->fade_in = clip->fade_out = (int64_t)rate * DAW_CLIP_FADE_MS / 1000;
   }
-  return c;
+
+  return clip;
 }
 
-void daw_peaks_free(DAW_PEAKS *pk) {
-  if (!pk) {
+void daw_peaks_free(DAW_PEAKS *peaks) {
+  if (!peaks) {
     return;
   }
+
   for (int k = 0; k < DAW_PEAK_LEVELS; k++) {
-    free(pk->v[k]);
-    free(pk->e[k]);
+    free(peaks->v[k]);
+    free(peaks->e[k]);
   }
-  free(pk);
+
+  free(peaks);
 }
 
-int daw_clip_note(DAW_CLIP *c, int64_t start, int64_t length, uint8_t pitch,
+int daw_clip_note(DAW_CLIP *clip, int64_t start, int64_t length, uint8_t pitch,
                   float velocity) {
-  if (length <= 0 ||
-      !grow(&c->notes, &c->cap_notes, c->n_notes, sizeof(*c->notes))) {
+  if (length <= 0 || !grow(&clip->notes, &clip->cap_notes, clip->n_notes,
+                           sizeof(*clip->notes))) {
     return 0;
   }
-  c->notes[c->n_notes++] = (DAW_NOTE){start, length, pitch, velocity, 0};
+
+  clip->notes[clip->n_notes++] = (DAW_NOTE){start, length, pitch, velocity, 0};
   return 1;
 }
 
@@ -968,6 +1126,7 @@ const char *daw_clip_ctl_kind_id(uint8_t kind) {
       return CTL_KINDS[i].id;
     }
   }
+
   return NULL;
 }
 
@@ -977,6 +1136,7 @@ int daw_clip_ctl_kind_of(const char *id) {
       return CTL_KINDS[i].kind;
     }
   }
+
   return -1;
 }
 
@@ -999,108 +1159,136 @@ int daw_clip_ctl_lane_ok(uint8_t kind, uint16_t number) {
 }
 
 /* a point's lane against (kind, number): < 0 before it, 0 it, > 0 after */
-static int lane_cmp(const DAW_CLIP_CTL *a, uint8_t kind, uint16_t number) {
-  return a->kind != kind ? (int)a->kind - (int)kind
-                         : (int)a->number - (int)number;
+static int lane_cmp(const DAW_CLIP_CTL *point, uint8_t kind, uint16_t number) {
+  return point->kind != kind ? (int)point->kind - (int)kind
+                             : (int)point->number - (int)number;
 }
 
-size_t daw_clip_ctl_lane(const DAW_CLIP *c, uint8_t kind, uint16_t number,
+size_t daw_clip_ctl_lane(const DAW_CLIP *clip, uint8_t kind, uint16_t number,
                          size_t *first) {
-  size_t lo = 0, hi = c->n_ctls;
+  size_t lo = 0;
+  size_t hi = clip->n_ctls;
+
   while (lo < hi) {
     const size_t mid = (lo + hi) / 2;
-    if (lane_cmp(&c->ctls[mid], kind, number) < 0) {
+    if (lane_cmp(&clip->ctls[mid], kind, number) < 0) {
       lo = mid + 1;
-    } else {
+    }
+
+    else {
       hi = mid;
     }
   }
+
   *first = lo;
-  size_t n = 0;
-  while (lo + n < c->n_ctls && !lane_cmp(&c->ctls[lo + n], kind, number)) {
-    n++;
+  size_t count = 0;
+
+  while (lo + count < clip->n_ctls &&
+         !lane_cmp(&clip->ctls[lo + count], kind, number)) {
+    count++;
   }
-  return n;
+
+  return count;
 }
 
-int daw_clip_ctl_add(DAW_CLIP *c, uint8_t kind, uint16_t number, int64_t tick,
-                     float value) {
+int daw_clip_ctl_add(DAW_CLIP *clip, uint8_t kind, uint16_t number,
+                     int64_t tick, float value) {
   if (!daw_clip_ctl_lane_ok(kind, number)) {
     return -1;
   }
+
   value = value > 0.0f ? (value < 1.0f ? value : 1.0f) : 0.0f;
   size_t first;
-  const size_t n = daw_clip_ctl_lane(c, kind, number, &first);
-  if (n && !c->ctls) {
+  const size_t count = daw_clip_ctl_lane(clip, kind, number, &first);
+
+  if (count && !clip->ctls) {
     return -1; /* never: a lane's points are in the array */
   }
+
   size_t j = 0; /* the lane's points at or before tick */
-  while (j < n && c->ctls[first + j].tick <= tick) {
+  while (j < count && clip->ctls[first + j].tick <= tick) {
     j++;
   }
-  if (j >= 2 && c->ctls[first + j - 1].tick == tick &&
-      c->ctls[first + j - 2].tick == tick) {
-    c->ctls[first + j - 1].value = value; /* a jump's second, replaced */
+
+  if (j >= 2 && clip->ctls[first + j - 1].tick == tick &&
+      clip->ctls[first + j - 2].tick == tick) {
+    clip->ctls[first + j - 1].value = value; /* a jump's second, replaced */
     return (int)(first + j - 1);
   }
+
   const size_t at = first + j;
-  if (!grow(&c->ctls, &c->cap_ctls, c->n_ctls, sizeof(*c->ctls))) {
+  if (!grow(&clip->ctls, &clip->cap_ctls, clip->n_ctls, sizeof(*clip->ctls))) {
     return -1;
   }
-  memmove(c->ctls + at + 1, c->ctls + at, (c->n_ctls - at) * sizeof(*c->ctls));
-  c->ctls[at] = (DAW_CLIP_CTL){kind, number, 0, value, 0.0f, tick};
-  c->n_ctls++;
+
+  memmove(clip->ctls + at + 1, clip->ctls + at,
+          (clip->n_ctls - at) * sizeof(*clip->ctls));
+  clip->ctls[at] = (DAW_CLIP_CTL){kind, number, 0, value, 0.0f, tick};
+  clip->n_ctls++;
+
   return (int)at;
 }
 
-void daw_clip_ctl_remove(DAW_CLIP *c, size_t i) {
-  if (i < c->n_ctls) {
-    memmove(c->ctls + i, c->ctls + i + 1,
-            (c->n_ctls - i - 1) * sizeof(*c->ctls));
-    c->n_ctls--;
+void daw_clip_ctl_remove(DAW_CLIP *clip, size_t i) {
+  if (i < clip->n_ctls) {
+    memmove(clip->ctls + i, clip->ctls + i + 1,
+            (clip->n_ctls - i - 1) * sizeof(*clip->ctls));
+    clip->n_ctls--;
   }
 }
 
-double daw_clip_ctl_at(const DAW_CLIP_CTL *p, size_t n, int64_t tick) {
-  if (!n) {
+double daw_clip_ctl_at(const DAW_CLIP_CTL *point, size_t count, int64_t tick) {
+  if (!count) {
     return -1.0;
   }
-  if (tick < p[0].tick) {
-    return p[0].value;
+
+  if (tick < point[0].tick) {
+    return point[0].value;
   }
-  size_t lo = 0, hi = n; /* the last at or before tick */
+
+  /* the last at or before tick */
+  size_t lo = 0;
+  size_t hi = count;
+
   while (hi - lo > 1) {
     const size_t mid = (lo + hi) / 2;
-    if (p[mid].tick <= tick) {
+    if (point[mid].tick <= tick) {
       lo = mid;
-    } else {
+    }
+
+    else {
       hi = mid;
     }
   }
-  if (lo + 1 >= n || p[lo].kind == DAW_EV_PROGRAM) {
-    return p[lo].value;
+
+  if (lo + 1 >= count || point[lo].kind == DAW_EV_PROGRAM) {
+    return point[lo].value;
   }
-  const double len = (double)(p[lo + 1].tick - p[lo].tick);
-  const double s =
-      daw_env_seg((double)(tick - p[lo].tick) / len, p[lo].curve, p[lo].shape);
-  return p[lo].value + (p[lo + 1].value - p[lo].value) * s;
+
+  const double len = (double)(point[lo + 1].tick - point[lo].tick);
+  const double s = daw_env_seg((double)(tick - point[lo].tick) / len,
+                               point[lo].curve, point[lo].shape);
+  return point[lo].value + (point[lo + 1].value - point[lo].value) * s;
 }
 
 /* a lane's value approaching tick from before it (a jump at tick: its
  * first side) */
-static double ctl_left(const DAW_CLIP_CTL *p, size_t n, int64_t tick) {
-  size_t a = 0;
-  while (a < n && p[a].tick < tick) {
-    a++;
+static double ctl_left(const DAW_CLIP_CTL *point, size_t count, int64_t tick) {
+  size_t at = 0;
+  while (at < count && point[at].tick < tick) {
+    at++;
   }
-  if (a == 0) {
-    return p[0].value;
+
+  if (at == 0) {
+    return point[0].value;
   }
-  const DAW_CLIP_CTL *x = &p[a - 1];
-  if (a >= n || x->kind == DAW_EV_PROGRAM) {
+
+  const DAW_CLIP_CTL *x = &point[at - 1];
+  if (at >= count || x->kind == DAW_EV_PROGRAM) {
     return x->value;
   }
-  const DAW_CLIP_CTL *y = &p[a];
+
+  const DAW_CLIP_CTL *y = &point[at];
   const double s =
       daw_env_seg((double)(tick - x->tick) / (double)(y->tick - x->tick),
                   x->curve, x->shape);
@@ -1109,78 +1297,93 @@ static double ctl_left(const DAW_CLIP_CTL *p, size_t n, int64_t tick) {
 
 /* the point a cut at tick makes: the value there, the shape and curve of
  * the segment it's in */
-static DAW_CLIP_CTL ctl_cut(const DAW_CLIP_CTL *p, size_t n, int64_t tick,
-                            double value) {
-  DAW_CLIP_CTL c = p[0];
-  for (size_t i = 0; i < n && p[i].tick <= tick; i++) {
-    c = p[i];
+static DAW_CLIP_CTL ctl_cut(const DAW_CLIP_CTL *point, size_t count,
+                            int64_t tick, double value) {
+  DAW_CLIP_CTL one_point = point[0];
+  for (size_t i = 0; i < count && point[i].tick <= tick; i++) {
+    one_point = point[i];
   }
-  c.tick = tick;
-  c.value = (float)value;
-  return c;
+
+  one_point.tick = tick;
+  one_point.value = (float)value;
+  return one_point;
 }
 
-static int ctl_put(DAW_CLIP *to, const DAW_CLIP_CTL *k) {
-  const int at = daw_clip_ctl_add(to, k->kind, k->number, k->tick, k->value);
+static int ctl_put(DAW_CLIP *to, const DAW_CLIP_CTL *point) {
+  const int at = daw_clip_ctl_add(to, point->kind, point->number, point->tick,
+                                  point->value);
   if (at < 0) {
     return 0;
   }
-  to->ctls[at].shape = k->shape;
-  to->ctls[at].curve = k->curve;
+
+  to->ctls[at].shape = point->shape;
+  to->ctls[at].curve = point->curve;
   return 1;
 }
 
 int daw_clip_ctl_copy(DAW_CLIP *to, const DAW_CLIP *from, int64_t lo,
                       int64_t hi, int64_t shift) {
   for (size_t i = 0; i < from->n_ctls;) {
-    const DAW_CLIP_CTL *p = from->ctls + i;
-    size_t n = 1;
-    while (i + n < from->n_ctls && p[n].kind == p[0].kind &&
-           p[n].number == p[0].number) {
-      n++;
+    const DAW_CLIP_CTL *point = from->ctls + i;
+    size_t count = 1;
+
+    while (i + count < from->n_ctls && point[count].kind == point[0].kind &&
+           point[count].number == point[0].number) {
+      count++;
     }
-    i += n;
-    const int before = p[0].tick < lo, after = p[n - 1].tick >= hi;
-    DAW_CLIP_CTL k;
+
+    i += count;
+    const int before = point[0].tick < lo;
+    const int after = point[count - 1].tick >= hi;
+    DAW_CLIP_CTL one_point;
+
     if (lo != INT64_MIN && before) {
-      k = ctl_cut(p, n, lo, daw_clip_ctl_at(p, n, lo));
-      k.tick -= shift;
-      if (!ctl_put(to, &k)) {
+      one_point = ctl_cut(point, count, lo, daw_clip_ctl_at(point, count, lo));
+      one_point.tick -= shift;
+
+      if (!ctl_put(to, &one_point)) {
         return 0;
       }
     }
-    for (size_t j = 0; j < n; j++) {
-      if (p[j].tick >= lo && p[j].tick < hi) {
-        k = p[j];
-        k.tick -= shift;
-        if (!ctl_put(to, &k)) {
+
+    for (size_t j = 0; j < count; j++) {
+      if (point[j].tick >= lo && point[j].tick < hi) {
+        one_point = point[j];
+        one_point.tick -= shift;
+
+        if (!ctl_put(to, &one_point)) {
           return 0;
         }
       }
     }
-    if (hi != INT64_MAX && after && (before || p[0].tick < hi)) {
-      k = ctl_cut(p, n, hi, ctl_left(p, n, hi));
-      k.tick -= shift;
-      k.shape = DAW_AUTO_CURVE;
-      k.curve = 0.0f;
-      if (!ctl_put(to, &k)) {
+
+    if (hi != INT64_MAX && after && (before || point[0].tick < hi)) {
+      one_point = ctl_cut(point, count, hi, ctl_left(point, count, hi));
+      one_point.tick -= shift;
+      one_point.shape = DAW_AUTO_CURVE;
+      one_point.curve = 0.0f;
+
+      if (!ctl_put(to, &one_point)) {
         return 0;
       }
     }
   }
+
   return 1;
 }
 
-int daw_clip_ctl_keep_before(DAW_CLIP *c, int64_t tick) {
+int daw_clip_ctl_keep_before(DAW_CLIP *clip, int64_t tick) {
   DAW_CLIP keep = {0};
-  if (!daw_clip_ctl_copy(&keep, c, INT64_MIN, tick, 0)) {
+  if (!daw_clip_ctl_copy(&keep, clip, INT64_MIN, tick, 0)) {
     free(keep.ctls);
     return 0;
   }
-  free(c->ctls);
-  c->ctls = keep.ctls;
-  c->n_ctls = keep.n_ctls;
-  c->cap_ctls = keep.cap_ctls;
+
+  free(clip->ctls);
+  clip->ctls = keep.ctls;
+  clip->n_ctls = keep.n_ctls;
+  clip->cap_ctls = keep.cap_ctls;
+
   return 1;
 }
 
@@ -1191,264 +1394,323 @@ uint32_t daw_clip_ctl_steps(uint8_t kind) {
              : 127;
 }
 
-uint32_t daw_clip_ctl_event(uint8_t kind, uint16_t number, double v,
-                            DAW_CTL_EVENT *ev) {
+uint32_t daw_clip_ctl_event(uint8_t kind, uint16_t number, double value,
+                            DAW_CTL_EVENT *event) {
   const uint32_t steps = daw_clip_ctl_steps(kind);
-  v = v > 0.0 ? (v < 1.0 ? v : 1.0) : 0.0;
-  const uint32_t q = (uint32_t)floor(v * steps + 0.5);
-  *ev = (DAW_CTL_EVENT){.kind = kind, .number = number};
+  value = value > 0.0 ? (value < 1.0 ? value : 1.0) : 0.0;
+  const uint32_t q = (uint32_t)floor(value * steps + 0.5);
+
+  *event = (DAW_CTL_EVENT){.kind = kind, .number = number};
   if (kind == DAW_EV_PROGRAM) {
-    ev->number = (uint16_t)q;
-    ev->id = DAW_EV_NO_BANK;
-  } else if (kind == DAW_EV_BEND) { /* 8192 at rest, either way to its end */
-    ev->value = q >= 8192 ? (float)(q - 8192) / 8191.0f
-                          : (float)((double)q - 8192.0) / 8192.0f;
-  } else {
-    ev->value = (float)q / (float)steps;
+    event->number = (uint16_t)q;
+    event->id = DAW_EV_NO_BANK;
   }
+
+  else if (kind == DAW_EV_BEND) {
+    /* 8192 at rest, either way to its end */
+    event->value = q >= 8192 ? (float)(q - 8192) / 8191.0f
+                             : (float)((double)q - 8192.0) / 8192.0f;
+  }
+
+  else {
+    event->value = (float)q / (float)steps;
+  }
+
   return q;
 }
 
-DAW_SAMPLE *daw_sample_add(DAW_PROJECT *p, const char *path, float *frames,
-                           uint32_t frame_count, uint32_t rate,
+DAW_SAMPLE *daw_sample_add(DAW_PROJECT *project, const char *path,
+                           float *frames, uint32_t frame_count, uint32_t rate,
                            uint32_t channels) {
-  size_t cap = p->n_samples;
-  DAW_SAMPLE *s = calloc(1, sizeof(*s));
-  if (!s || !grow(&p->samples, &cap, p->n_samples, sizeof(*p->samples))) {
-    free(s);
+  size_t cap = project->n_samples;
+  DAW_SAMPLE *sample = calloc(1, sizeof(*sample));
+
+  if (!sample || !grow(&project->samples, &cap, project->n_samples,
+                       sizeof(*project->samples))) {
+    free(sample);
     free(frames);
     return NULL;
   }
-  s->path = dup(path);
-  s->frames = frames;
-  s->frame_count = frame_count;
-  s->rate = rate;
-  s->channels = channels;
+
+  sample->path = dup(path);
+  sample->frames = frames;
+  sample->frame_count = frame_count;
+  sample->rate = rate;
+  sample->channels = channels;
+
   for (uint64_t i = 0; frames && i < (uint64_t)frame_count * channels; i++) {
     const float x = fabsf(frames[i]);
-    s->peak = x > s->peak ? x : s->peak;
+    sample->peak = x > sample->peak ? x : sample->peak;
   }
-  p->samples[p->n_samples++] = s;
-  return s;
+
+  project->samples[project->n_samples++] = sample;
+  return sample;
 }
 
-/* p's own whole sample of s's path and kind, NULL none */
-static DAW_SAMPLE *same_sample(const DAW_PROJECT *p, const DAW_SAMPLE *s) {
-  for (size_t i = 0; i < p->n_samples; i++) {
-    DAW_SAMPLE *o = p->samples[i];
-    if (o->path && s->path && !o->loading &&
-        o->all_channels == s->all_channels && !strcmp(o->path, s->path)) {
-      return o;
+/* `project`'s own whole sample of `sample`'s path and kind, NULL none */
+static DAW_SAMPLE *same_sample(const DAW_PROJECT *project,
+                               const DAW_SAMPLE *sample) {
+  for (size_t i = 0; i < project->n_samples; i++) {
+    DAW_SAMPLE *other_sample = project->samples[i];
+    if (other_sample->path && sample->path && !other_sample->loading &&
+        other_sample->all_channels == sample->all_channels &&
+        !strcmp(other_sample->path, sample->path)) {
+      return other_sample;
     }
   }
+
   return NULL;
 }
 
-int daw_keymap_take(DAW_PROJECT *p, DAW_KEYMAP *into, DAW_PROJECT *from,
-                    DAW_KEYMAP *k) {
-  DAW_SAMPLE **grown = realloc(
-      p->samples, (p->n_samples + from->n_samples + 1) * sizeof(*p->samples));
+int daw_keymap_take(DAW_PROJECT *project, DAW_KEYMAP *into, DAW_PROJECT *from,
+                    DAW_KEYMAP *keymap) {
+  DAW_SAMPLE **grown =
+      realloc(project->samples, (project->n_samples + from->n_samples + 1) *
+                                    sizeof(*project->samples));
   if (!grown) {
     return 0;
   }
-  p->samples = grown;
+
+  project->samples = grown;
   size_t left = 0;
+
   for (size_t i = 0; i < from->n_samples; i++) {
-    DAW_SAMPLE *s = from->samples[i];
+    DAW_SAMPLE *sample = from->samples[i];
     int used = 0;
-    for (size_t r = 0; r < k->n_regions && !used; r++) {
-      used = k->regions[r].sample == s;
+
+    for (size_t r = 0; r < keymap->n_regions && !used; r++) {
+      used = keymap->regions[r].sample == sample;
     }
-    DAW_SAMPLE *own = used ? same_sample(p, s) : NULL;
+
+    DAW_SAMPLE *own = used ? same_sample(project, sample) : NULL;
     if (own) {
-      for (size_t r = 0; r < k->n_regions; r++) {
-        if (k->regions[r].sample == s) {
-          k->regions[r].sample = own;
+      for (size_t r = 0; r < keymap->n_regions; r++) {
+        if (keymap->regions[r].sample == sample) {
+          keymap->regions[r].sample = own;
         }
       }
     }
+
     if (used && !own) {
-      p->samples[p->n_samples++] = s; /* p's now */
-    } else {
-      from->samples[left++] = s; /* freed with from */
+      project->samples[project->n_samples++] = sample; /* `project`'s now */
+    }
+
+    else {
+      from->samples[left++] = sample; /* freed with from */
     }
   }
+
   from->n_samples = left;
   free(into->regions);
-  into->regions = k->regions;
-  into->n_regions = k->n_regions;
-  into->cap_regions = k->cap_regions;
-  k->regions = NULL;
-  k->n_regions = k->cap_regions = 0;
-  into->attack = k->attack;
-  into->decay = k->decay;
-  into->sustain = k->sustain;
-  into->release = k->release;
-  into->source = k->source;
+  into->regions = keymap->regions;
+  into->n_regions = keymap->n_regions;
+  into->cap_regions = keymap->cap_regions;
+  keymap->regions = NULL;
+  keymap->n_regions = keymap->cap_regions = 0;
+  into->attack = keymap->attack;
+  into->decay = keymap->decay;
+  into->sustain = keymap->sustain;
+  into->release = keymap->release;
+  into->source = keymap->source;
   free(into->path);
-  into->path = k->path;
-  k->path = NULL;
+  into->path = keymap->path;
+  keymap->path = NULL;
   into->loading = 0;
+
   return 1;
 }
 
-DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *p, const char *format, const char *name,
-                           const char *vendor, const char *id) {
-  size_t cap = p->n_plugins;
-  DAW_PLUGIN *pl = calloc(1, sizeof(*pl));
-  if (!pl) {
+DAW_PLUGIN *daw_plugin_add(DAW_PROJECT *project, const char *format,
+                           const char *name, const char *vendor,
+                           const char *id) {
+  size_t cap = project->n_plugins;
+  DAW_PLUGIN *plugin = calloc(1, sizeof(*plugin));
+
+  if (!plugin) {
     return NULL;
   }
-  pl->format = dup(format);
-  pl->name = dup(name);
-  pl->vendor = dup(vendor);
-  pl->id = dup(id);
-  if (!pl->format || !pl->name || !pl->vendor || !pl->id ||
-      !grow(&p->plugins, &cap, p->n_plugins, sizeof(*p->plugins))) {
-    free(pl->format);
-    free(pl->name);
-    free(pl->vendor);
-    free(pl->id);
-    free(pl);
+
+  plugin->format = dup(format);
+  plugin->name = dup(name);
+  plugin->vendor = dup(vendor);
+  plugin->id = dup(id);
+
+  if (!plugin->format || !plugin->name || !plugin->vendor || !plugin->id ||
+      !grow(&project->plugins, &cap, project->n_plugins,
+            sizeof(*project->plugins))) {
+    free(plugin->format);
+    free(plugin->name);
+    free(plugin->vendor);
+    free(plugin->id);
+    free(plugin);
+
     return NULL;
   }
-  p->plugins[p->n_plugins++] = pl;
-  return pl;
+
+  project->plugins[project->n_plugins++] = plugin;
+  return plugin;
 }
 
-DAW_BRIDGE_DATA *daw_bridge_data_add(DAW_PROJECT *p, const void *state,
+DAW_BRIDGE_DATA *daw_bridge_data_add(DAW_PROJECT *project, const void *state,
                                      size_t len) {
-  size_t cap = p->n_bridges;
-  DAW_BRIDGE_DATA *d = calloc(1, sizeof(*d));
-  if (!d || !grow(&p->bridges, &cap, p->n_bridges, sizeof(*p->bridges))) {
-    free(d);
+  size_t cap = project->n_bridges;
+  DAW_BRIDGE_DATA *data = calloc(1, sizeof(*data));
+
+  if (!data || !grow(&project->bridges, &cap, project->n_bridges,
+                     sizeof(*project->bridges))) {
+    free(data);
     return NULL;
   }
+
   if (state && len) {
-    d->state = malloc(len);
-    if (!d->state) {
-      free(d);
+    data->state = malloc(len);
+    if (!data->state) {
+      free(data);
       return NULL;
     }
-    memcpy(d->state, state, len);
-    d->state_len = len;
-  } else {
-    d->fresh = 1;
+
+    memcpy(data->state, state, len);
+    data->state_len = len;
   }
-  p->bridges[p->n_bridges++] = d;
-  return d;
+
+  else {
+    data->fresh = 1;
+  }
+
+  project->bridges[project->n_bridges++] = data;
+  return data;
 }
 
-int daw_marker_add(DAW_PROJECT *p, int64_t tick, const char *name) {
-  char *n = dup(name);
-  if (!n ||
-      !grow(&p->markers, &p->cap_markers, p->n_markers, sizeof(*p->markers))) {
-    free(n);
+int daw_marker_add(DAW_PROJECT *project, int64_t tick, const char *name) {
+  char *copy = dup(name);
+  if (!copy || !grow(&project->markers, &project->cap_markers,
+                     project->n_markers, sizeof(*project->markers))) {
+    free(copy);
     return 0;
   }
-  size_t at = p->n_markers;
-  while (at > 0 && p->markers[at - 1].tick > tick) {
+
+  size_t at = project->n_markers;
+  while (at > 0 && project->markers[at - 1].tick > tick) {
     at--;
   }
-  memmove(&p->markers[at + 1], &p->markers[at],
-          (p->n_markers - at) * sizeof(*p->markers));
-  p->markers[at] = (DAW_MARKER){tick, n};
-  p->n_markers++;
+
+  memmove(&project->markers[at + 1], &project->markers[at],
+          (project->n_markers - at) * sizeof(*project->markers));
+  project->markers[at] = (DAW_MARKER){tick, copy};
+  project->n_markers++;
+
   return 1;
 }
 
-DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *p, const char *name) {
-  size_t cap = p->n_keymaps;
-  DAW_KEYMAP *k = calloc(1, sizeof(*k));
-  if (!k || !grow(&p->keymaps, &cap, p->n_keymaps, sizeof(*p->keymaps))) {
-    free(k);
+DAW_KEYMAP *daw_keymap_add(DAW_PROJECT *project, const char *name) {
+  size_t cap = project->n_keymaps;
+  DAW_KEYMAP *keymap = calloc(1, sizeof(*keymap));
+
+  if (!keymap || !grow(&project->keymaps, &cap, project->n_keymaps,
+                       sizeof(*project->keymaps))) {
+    free(keymap);
     return NULL;
   }
-  k->name = dup(name);
-  k->attack = k->decay = k->sustain = k->release = -1.0f;
-  p->keymaps[p->n_keymaps++] = k;
-  return k;
+
+  keymap->name = dup(name);
+  keymap->attack = keymap->decay = keymap->sustain = keymap->release = -1.0f;
+  project->keymaps[project->n_keymaps++] = keymap;
+
+  return keymap;
 }
 
-int daw_keymap_source(DAW_KEYMAP *k, DAW_KEYMAP_SOURCE source,
+int daw_keymap_source(DAW_KEYMAP *keymap, DAW_KEYMAP_SOURCE source,
                       const char *path) {
-  char *d = dup(path);
-  if (!d) {
+  char *copy = dup(path);
+  if (!copy) {
     return 0;
   }
-  free(k->path);
-  k->path = d;
-  k->source = source;
+
+  free(keymap->path);
+  keymap->path = copy;
+  keymap->source = source;
+
   return 1;
 }
 
-DAW_REGION *daw_keymap_region(DAW_KEYMAP *k, const DAW_SAMPLE *s) {
-  if (k->n_regions >= DAW_KEYMAP_MAX ||
-      !grow(&k->regions, &k->cap_regions, k->n_regions, sizeof(DAW_REGION))) {
+DAW_REGION *daw_keymap_region(DAW_KEYMAP *keymap, const DAW_SAMPLE *sample) {
+  if (keymap->n_regions >= DAW_KEYMAP_MAX ||
+      !grow(&keymap->regions, &keymap->cap_regions, keymap->n_regions,
+            sizeof(DAW_REGION))) {
     return NULL;
   }
-  DAW_REGION *r = &k->regions[k->n_regions++];
-  *r = (DAW_REGION){.sample = s,
-                    .lokey = 0,
-                    .hikey = 127,
-                    .lovel = 1,
-                    .hivel = 127,
-                    .root = 60,
-                    .keytrack = 100.0f,
-                    .amp_veltrack = 1.0f,
-                    .seq_length = 1,
-                    .seq_position = 1,
-                    .lorand = 0.0f,
-                    .hirand = 1.0f};
-  return r;
+
+  DAW_REGION *region = &keymap->regions[keymap->n_regions++];
+  *region = (DAW_REGION){.sample = sample,
+                         .lokey = 0,
+                         .hikey = 127,
+                         .lovel = 1,
+                         .hivel = 127,
+                         .root = 60,
+                         .keytrack = 100.0f,
+                         .amp_veltrack = 1.0f,
+                         .seq_length = 1,
+                         .seq_position = 1,
+                         .lorand = 0.0f,
+                         .hirand = 1.0f};
+  return region;
 }
 
-int daw_type_missing(const DAW_DEVICE_TYPE *t) {
-  return !strcmp(t->id, "daw.missing") ||
-         !strcmp(t->id, "daw.missing_instrument");
+int daw_type_missing(const DAW_DEVICE_TYPE *type) {
+  return !strcmp(type->id, "daw.missing") ||
+         !strcmp(type->id, "daw.missing_instrument");
 }
 
-int daw_device_missing(const DAW_DEVICE *d) {
-  return d->data && daw_type_missing(d->type);
+int daw_device_missing(const DAW_DEVICE *device) {
+  return device->data && daw_type_missing(device->type);
 }
 
-uint32_t daw_track_color(const DAW_PROJECT *p, size_t i) {
-  for (size_t n = 0; i < p->n_tracks && n <= p->n_tracks; n++) {
-    const DAW_TRACK *t = p->tracks[i];
-    if (t->color & DAW_COLOR_SET) {
-      return t->color;
+uint32_t daw_track_color(const DAW_PROJECT *project, size_t i) {
+  for (size_t count = 0; i < project->n_tracks && count <= project->n_tracks;
+       count++) {
+    const DAW_TRACK *track = project->tracks[i];
+    if (track->color & DAW_COLOR_SET) {
+      return track->color;
     }
-    if (t->parent < 0) {
+
+    if (track->parent < 0) {
       break;
     }
-    i = (size_t)t->parent;
+
+    i = (size_t)track->parent;
   }
+
   return 0;
 }
 
-uint32_t daw_color_parse(const char *s) {
-  uint32_t v = 0;
-  s += s && *s == '#';
-  for (int i = 0; s && i < 6; i++) {
-    const char c = s[i];
-    const int d = c >= '0' && c <= '9'   ? c - '0'
-                  : c >= 'a' && c <= 'f' ? c - 'a' + 10
-                  : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                         : -1;
-    if (d < 0) {
+uint32_t daw_color_parse(const char *text) {
+  uint32_t value = 0;
+  text += text && *text == '#';
+
+  for (int i = 0; text && i < 6; i++) {
+    const char letter = text[i];
+    const int digit = letter >= '0' && letter <= '9'   ? letter - '0'
+                      : letter >= 'a' && letter <= 'f' ? letter - 'a' + 10
+                      : letter >= 'A' && letter <= 'F' ? letter - 'A' + 10
+                                                       : -1;
+
+    if (digit < 0) {
       return 0;
     }
-    v = v << 4 | (uint32_t)d;
+
+    value = value << 4 | (uint32_t)digit;
   }
-  return s && !s[6] ? v | DAW_COLOR_SET : 0;
+
+  return text && !text[6] ? value | DAW_COLOR_SET : 0;
 }
 
-const char *daw_device_title(const DAW_DEVICE *d, char *buf, size_t cap) {
-  if (!daw_device_missing(d)) {
-    return d->type->name;
+const char *daw_device_title(const DAW_DEVICE *device, char *buf, size_t cap) {
+  if (!daw_device_missing(device)) {
+    return device->type->name;
   }
-  const DAW_PLUGIN *pl = d->data;
-  snprintf(buf, cap, "%s (%s, missing)", pl->name[0] ? pl->name : "a plugin",
-           pl->format);
+
+  const DAW_PLUGIN *plugin = device->data;
+  snprintf(buf, cap, "%s (%s, missing)",
+           plugin->name[0] ? plugin->name : "a plugin", plugin->format);
   return buf;
 }

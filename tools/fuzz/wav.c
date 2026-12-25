@@ -21,23 +21,30 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   const int aiff = size >= 4 && !memcmp(data, "FORM", 4);
   snprintf(path, sizeof path, "/dev/shm/ctui-daw-fuzz-%d.%s", (int)getpid(),
            aiff ? "aiff" : "wav");
-  FILE *f = fopen(path, "wb");
-  if (!f) {
+  FILE *file = fopen(path, "wb");
+
+  if (!file) {
     return 0;
   }
-  fwrite(data, 1, size, f);
-  fclose(f);
-  float *fr;
-  uint64_t n;
+
+  fwrite(data, 1, size, file);
+  fclose(file);
+  float *frame;
+  uint64_t count;
   int complete;
-  DAW_AUDIO_INFO in;
+  DAW_AUDIO_INFO info;
   char err[256];
-  if (daw_audio_load(path, 1 << 20, &fr, &n, &complete, &in, err, sizeof err)) {
-    if (in.channels == 0 || (in.has_loop && in.loop_end < in.loop_start)) {
+
+  if (daw_audio_load(path, 1 << 20, &frame, &count, &complete, &info, err,
+                     sizeof err)) {
+    if (info.channels == 0 ||
+        (info.has_loop && info.loop_end < info.loop_start)) {
       abort();
     }
-    free(fr);
+
+    free(frame);
   }
+
   unlink(path);
   return 0;
 }

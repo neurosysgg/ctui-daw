@@ -124,16 +124,21 @@ typedef struct {
 } CONV;
 
 /* the file's frames [*a, *b) start and end keep (one at least) */
-static void span(const DAW_SAMPLE *s, const float *p, uint64_t *a,
-                 uint64_t *b) {
-  *a = (uint64_t)((double)s->frame_count * (p ? p[CONV_START] : 0) * 0.01);
-  *b = (uint64_t)((double)s->frame_count * (p ? p[CONV_END] : 100) * 0.01);
-  if (*b > s->frame_count) {
-    *b = s->frame_count;
+static void span(const DAW_SAMPLE *sample, const float *params, uint64_t *a,
+                 uint64_t *bits) {
+  *a = (uint64_t)((double)sample->frame_count *
+                  (params ? params[CONV_START] : 0) * 0.01);
+  *bits = (uint64_t)((double)sample->frame_count *
+                     (params ? params[CONV_END] : 100) * 0.01);
+
+  if (*bits > sample->frame_count) {
+    *bits = sample->frame_count;
   }
-  if (*a >= *b) { /* an end before the start: its one frame */
-    *a = *b ? *b - 1 : 0;
-    *b = *a + 1;
+
+  if (*a >= *bits) {
+    /* an end before the start: its one frame */
+    *a = *bits ? *bits - 1 : 0;
+    *bits = *a + 1;
   }
 }
 
@@ -144,157 +149,179 @@ static void span(const DAW_SAMPLE *s, const float *p, uint64_t *a,
  * H / (1 - g H z^-(predelay + 65)), g the knob over |H|'s peak, to -97 dB;
  * at 48 kHz, taken as frames at any rate) */
 #define FB_BLOCK 65
-static float fb_gain(const float *p) {
-  const float g = p[CONV_FEEDBACK] * 0.01f;
-  return g > 0.999f ? 0.999f : g < -0.999f ? -0.999f : g;
+static float fb_gain(const float *params) {
+  const float gain = params[CONV_FEEDBACK] * 0.01f;
+  return gain > 0.999f ? 0.999f : gain < -0.999f ? -0.999f : gain;
 }
 
-static size_t fb_delay(const float *p, uint32_t rate) {
-  return (size_t)(p[CONV_PREDELAY] * 0.001 * rate + 0.5) + FB_BLOCK;
+static size_t fb_delay(const float *params, uint32_t rate) {
+  return (size_t)(params[CONV_PREDELAY] * 0.001 * rate + 0.5) + FB_BLOCK;
 }
 
-/* the frames a response can be at most at rate: the file's span,
- * stretched (by p's stretch, without p the largest), fed back (by p's
- * feedback through p's predelay, without p to the cap), capped */
-static size_t frames_max(const DAW_SAMPLE *s, uint32_t rate, const float *p) {
-  if (!s || !s->frame_count || !s->rate || !s->channels ||
-      s->channels > MAX_CHANNELS) {
+/* the frames a response can be at most at rate: the file's span, stretched
+ * (by `params`'s stretch, without `params` the largest), fed back (by
+ * `params`'s feedback through `params`'s predelay, without `params` to the
+ * cap), capped */
+static size_t frames_max(const DAW_SAMPLE *sample, uint32_t rate,
+                         const float *params) {
+  if (!sample || !sample->frame_count || !sample->rate || !sample->channels ||
+      sample->channels > MAX_CHANNELS) {
     return 0;
   }
-  uint64_t a, b;
-  span(s, p, &a, &b);
-  const double st = p ? p[CONV_STRETCH] : STRETCH_MAX_PCT;
-  double n = (double)(b - a) * rate / s->rate * st / 100.0;
+
+  uint64_t a;
+  uint64_t b;
+  span(sample, params, &a, &b);
+
+  const double st = params ? params[CONV_STRETCH] : STRETCH_MAX_PCT;
+  double n = (double)(b - a) * rate / sample->rate * st / 100.0;
   const double cap = (double)rate * CONV_MAX_SECONDS;
   /* a pitch's stretch rounds its frames: a few more read */
   size_t len = (size_t)(n < cap ? n : cap) + 16;
-  if (!p || p[CONV_TONE] != 0.0f) {
+
+  if (!params || params[CONV_TONE] != 0.0f) {
     len += (size_t)rate * TONE_TAIL_MS / 1000;
   }
-  if (p && p[CONV_FEEDBACK] == 0.0f) {
+
+  if (params && params[CONV_FEEDBACK] == 0.0f) {
     return len;
   }
-  return p ? udsp_irfb_frames(len, fb_delay(p, rate), fb_gain(p),
-                              (size_t)cap + 16)
-           : (size_t)cap + 16;
+
+  return params ? udsp_irfb_frames(len, fb_delay(params, rate), fb_gain(params),
+                                   (size_t)cap + 16)
+                : (size_t)cap + 16;
 }
 
 /* a stage's share of a response of frames frames: its partitions */
-static size_t stage_parts(uint32_t s, size_t frames) {
-  const size_t off = BLOCK[s];
-  size_t end = s + 1 < STAGES ? BLOCK[s + 1] : frames;
+static size_t stage_parts(uint32_t stage_at, size_t frames) {
+  const size_t off = BLOCK[stage_at];
+  size_t end = stage_at + 1 < STAGES ? BLOCK[stage_at + 1] : frames;
+
   end = end < frames ? end : frames;
-  return end > off ? udsp_conv_parts(end - off, BLOCK[s]) : 0;
+  return end > off ? udsp_conv_parts(end - off, BLOCK[stage_at]) : 0;
 }
 
 static uint32_t line_floats(uint32_t rate) {
   return udsp_line_size(rate * PREDELAY_MAX_MS / 1000 + 4);
 }
 
-/* the floats past the struct, and (with c) where each part goes */
-static size_t layout_mem(CONV *c, const DAW_SAMPLE *s, uint32_t rate,
-                         const float *p) {
-  const size_t fmax = frames_max(s, rate, p);
-  const uint32_t ch = fmax ? s->channels : 0;
+/* the floats past the struct, and (with `conv`) where each part goes */
+static size_t layout_mem(CONV *conv, const DAW_SAMPLE *sample, uint32_t rate,
+                         const float *params) {
+  const size_t fmax = frames_max(sample, rate, params);
+  const uint32_t ch = fmax ? sample->channels : 0;
   const size_t n_ir = ch == 1 ? 1 : ch >= 4 ? 4 : ch ? 2 : 0;
   size_t used = 0;
-#define TAKE(ptr, n)                                                           \
+#define TAKE(ptr, count)                                                       \
   do {                                                                         \
-    if (c) {                                                                   \
-      (ptr) = c->mem + used;                                                   \
+    if (conv) {                                                                \
+      (ptr) = conv->mem + used;                                                \
     }                                                                          \
-    used += (n);                                                               \
+    used += (count);                                                           \
   } while (0)
-  TAKE(c->vsinc, udsp_vsinc_floats(UDSP_VSINC_ZEROS));
-  TAKE(c->pre[0], line_floats(rate));
-  TAKE(c->pre[1], line_floats(rate));
-  TAKE(c->resp, fmax * ch);
+  TAKE(conv->vsinc, udsp_vsinc_floats(UDSP_VSINC_ZEROS));
+  TAKE(conv->pre[0], line_floats(rate));
+  TAKE(conv->pre[1], line_floats(rate));
+  TAKE(conv->resp, fmax * ch);
+
   for (uint32_t k = 0; k < STAGES; k++) {
     const uint32_t b = BLOCK[k];
     const size_t parts = fmax ? stage_parts(k, fmax) : 0;
     const size_t spec = UDSP_CONV_SPECTRUM(b);
-    STAGE *g = c ? &c->st[k] : NULL;
-    if (g) {
-      g->block = b;
-      g->parts_max = parts;
+    STAGE *stage = conv ? &conv->st[k] : NULL;
+
+    if (stage) {
+      stage->block = b;
+      stage->parts_max = parts;
     }
+
     if (!parts) {
       continue;
     }
-    TAKE(g->table, UDSP_FFT_TABLE_FLOATS(2 * b));
-    TAKE(g->spectra, n_ir * parts * spec);
-    TAKE(g->lines, 2 * parts * spec);
-    TAKE(g->frames, 2 * 2 * b);
-    TAKE(g->acc, spec);
-    TAKE(g->scratch, 2 * b);
-    TAKE(g->out, 2 * b);
-    TAKE(g->next, 2 * spec);
+
+    TAKE(stage->table, UDSP_FFT_TABLE_FLOATS(2 * b));
+    TAKE(stage->spectra, n_ir * parts * spec);
+    TAKE(stage->lines, 2 * parts * spec);
+    TAKE(stage->frames, 2 * 2 * b);
+    TAKE(stage->acc, spec);
+    TAKE(stage->scratch, 2 * b);
+    TAKE(stage->out, 2 * b);
+    TAKE(stage->next, 2 * spec);
   }
 #undef TAKE
-  if (c) {
-    c->frames_max = fmax;
-    c->channels = ch;
+  if (conv) {
+    conv->frames_max = fmax;
+    conv->channels = ch;
   }
+
   return used;
 }
 
-static size_t conv_size(const DAW_SETUP *s) {
+static size_t conv_size(const DAW_SETUP *setup) {
   return sizeof(CONV) +
-         layout_mem(NULL, s->data, s->rate, s->params) * sizeof(float);
+         layout_mem(NULL, setup->data, setup->rate, setup->params) *
+             sizeof(float);
 }
 
-static void conv_init(void *st, const DAW_SETUP *s, const void *data) {
-  CONV *c = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  c->rate = s->rate;
-  c->ir = data;
-  layout_mem(c, data, s->rate, s->params);
+static void conv_init(void *state, const DAW_SETUP *setup, const void *data) {
+  CONV *conv = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  conv->rate = setup->rate;
+  conv->ir = data;
+  layout_mem(conv, data, setup->rate, setup->params);
+
   for (uint32_t k = 0; k < STAGES; k++) {
-    if (c->st[k].parts_max) {
-      udsp_fft_table(c->st[k].table, 2 * BLOCK[k]);
+    if (conv->st[k].parts_max) {
+      udsp_fft_table(conv->st[k].table, 2 * BLOCK[k]);
     }
   }
-  udsp_vsinc_init(&c->vsinc_k, UDSP_VSINC_ZEROS, c->vsinc);
+
+  udsp_vsinc_init(&conv->vsinc_k, UDSP_VSINC_ZEROS, conv->vsinc);
   for (int k = 0; k < 2; k++) {
-    udsp_line_init(&c->line[k], c->pre[k], line_floats(s->rate));
+    udsp_line_init(&conv->line[k], conv->pre[k], line_floats(setup->rate));
   }
-  udsp_smooth_init(&c->predelay, 0.0f, f);
-  udsp_smooth_init(&c->width, 1.0f, f);
-  udsp_smooth_init(&c->gain, 1.0f, f);
-  udsp_smooth_init(&c->mix, 0.3f, f);
-  udsp_eq_reset(&c->lo);
-  udsp_eq_reset(&c->hi);
+
+  udsp_smooth_init(&conv->predelay, 0.0f, frames);
+  udsp_smooth_init(&conv->width, 1.0f, frames);
+  udsp_smooth_init(&conv->gain, 1.0f, frames);
+  udsp_smooth_init(&conv->mix, 0.3f, frames);
+  udsp_eq_reset(&conv->lo);
+  udsp_eq_reset(&conv->hi);
 }
 
-static void conv_set(void *st, uint32_t i, float x) {
-  CONV *c = st;
-  c->p[i] = x;
+static void conv_set(void *state, uint32_t i, float x) {
+  CONV *conv = state;
+  conv->p[i] = x;
+
   switch (i) {
   case CONV_PREDELAY:
-    daw_fx_glide(&c->predelay, x * 0.001f * (float)c->rate, c->live);
+    daw_fx_glide(&conv->predelay, x * 0.001f * (float)conv->rate, conv->live);
     break;
   case CONV_WIDTH:
-    daw_fx_glide(&c->width, x * 0.01f, c->live);
+    daw_fx_glide(&conv->width, x * 0.01f, conv->live);
     break;
   case CONV_LOW_CUT:
-    if (!c->lo_on) {
-      udsp_eq_reset(&c->lo);
+    if (!conv->lo_on) {
+      udsp_eq_reset(&conv->lo);
     }
-    c->lo_on = x > INFO[i].min;
-    udsp_eq_set(&c->lo, UDSP_EQ_LOW_CUT_12, x, 0.7071f, 0.0f, c->rate);
+
+    conv->lo_on = x > INFO[i].min;
+    udsp_eq_set(&conv->lo, UDSP_EQ_LOW_CUT_12, x, 0.7071f, 0.0f, conv->rate);
     break;
   case CONV_HIGH_CUT:
-    if (!c->hi_on) {
-      udsp_eq_reset(&c->hi);
+    if (!conv->hi_on) {
+      udsp_eq_reset(&conv->hi);
     }
-    c->hi_on = x < INFO[i].max;
-    udsp_eq_set(&c->hi, UDSP_EQ_HIGH_CUT_12, x, 0.7071f, 0.0f, c->rate);
+
+    conv->hi_on = x < INFO[i].max;
+    udsp_eq_set(&conv->hi, UDSP_EQ_HIGH_CUT_12, x, 0.7071f, 0.0f, conv->rate);
     break;
   case CONV_GAIN:
-    daw_fx_glide(&c->gain, daw_fx_db(x), c->live);
+    daw_fx_glide(&conv->gain, daw_fx_db(x), conv->live);
     break;
   case CONV_MIX:
-    daw_fx_glide(&c->mix, x * 0.01f, c->live);
+    daw_fx_glide(&conv->mix, x * 0.01f, conv->live);
     break;
   default: /* the response's: prepare() reads them */
     break;
@@ -304,133 +331,161 @@ static void conv_set(void *st, uint32_t i, float x) {
 /* --- the response ------------------------------------------------------ */
 
 /* the file's [start, end) read at the project's rate, stretched, its
- * pitch moved, into c->resp (the file's channels interleaved); its
+ * pitch moved, into conv->resp (the file's channels interleaved); its
  * frames. A pitch is c-µdsp's phase vocoder stretching the span by the
  * pitch's ratio, then the one varispeed pass reading it that much faster
  * (stretch alone is that pass: longer and lower, a tape's) */
-static uint32_t resample(CONV *c) {
-  const DAW_SAMPLE *s = c->ir;
-  const uint32_t ch = c->channels;
-  uint64_t a, b;
-  span(s, c->p, &a, &b);
-  const float *src = s->frames + a * ch;
+static uint32_t resample(CONV *conv) {
+  const DAW_SAMPLE *sample = conv->ir;
+  const uint32_t ch = conv->channels;
+  uint64_t a;
+  uint64_t b;
+  span(sample, conv->p, &a, &b);
+
+  const float *src = sample->frames + a * ch;
   size_t len = (size_t)(b - a);
   double ratio = 1.0;
   float *pv = NULL;
-  if (c->p[CONV_PITCH] != 0.0f) {
+
+  if (conv->p[CONV_PITCH] != 0.0f) {
     /* the UI side's (prepare): a buffer for the while */
-    ratio = udsp_exp2(c->p[CONV_PITCH] / 12.0);
-    const size_t win = udsp_stretch_window(s->rate);
-    const size_t m = udsp_stretch_frames(len, ratio);
+    ratio = udsp_exp2(conv->p[CONV_PITCH] / 12.0);
+    const size_t win = udsp_stretch_window(sample->rate);
+    const size_t frames = udsp_stretch_frames(len, ratio);
     float *scratch = malloc(udsp_stretch_scratch(win) * sizeof(float));
-    pv = scratch ? malloc(m * ch * sizeof(float)) : NULL;
+
+    pv = scratch ? malloc(frames * ch * sizeof(float)) : NULL;
     if (pv) {
       for (uint32_t k = 0; k < ch; k++) {
         udsp_stretch(src + k, len, ch, ratio, win, pv + k, ch, scratch);
       }
+
       src = pv;
-      len = m;
-    } else {
+      len = frames;
+    }
+
+    else {
       ratio = 1.0;
     }
+
     free(scratch);
   }
-  const double speed =
-      (double)s->rate / c->rate * ratio / (c->p[CONV_STRETCH] * 0.01);
+
+  const double speed = (double)sample->rate / conv->rate * ratio /
+                       (conv->p[CONV_STRETCH] * 0.01);
   const uint64_t step = (uint64_t)(speed * (double)UDSP_VSINC_ONE + 0.5);
   /* the span's length stretched: the same whatever the pitch */
-  double out = (double)(b - a) * c->rate / s->rate * c->p[CONV_STRETCH] * 0.01;
-  if (out > (double)c->frames_max) {
-    out = (double)c->frames_max;
+  double out = (double)(b - a) * conv->rate / sample->rate *
+               conv->p[CONV_STRETCH] * 0.01;
+
+  if (out > (double)conv->frames_max) {
+    out = (double)conv->frames_max;
   }
-  const uint32_t n = out < 1.0 ? 1u : (uint32_t)out;
-  udsp_vsinc_run(&c->vsinc_k, src, ch, 0, len, 0, 0, step, c->resp, ch, n);
+
+  const uint32_t count = out < 1.0 ? 1u : (uint32_t)out;
+  udsp_vsinc_run(&conv->vsinc_k, src, ch, 0, len, 0, 0, step, conv->resp, ch,
+                 count);
   free(pv);
-  return n;
+
+  return count;
 }
 
-static void shape(CONV *c, uint32_t n) {
-  const uint32_t ch = c->channels;
-  if (c->p[CONV_REVERSE] >= 0.5f) {
-    for (uint32_t i = 0, j = n - 1; i < j; i++, j--) {
+static void shape(CONV *conv, uint32_t count) {
+  const uint32_t ch = conv->channels;
+  if (conv->p[CONV_REVERSE] >= 0.5f) {
+    for (uint32_t i = 0, j = count - 1; i < j; i++, j--) {
       for (uint32_t k = 0; k < ch; k++) {
-        float t = c->resp[i * ch + k];
-        c->resp[i * ch + k] = c->resp[j * ch + k];
-        c->resp[j * ch + k] = t;
+        float t = conv->resp[i * ch + k];
+        conv->resp[i * ch + k] = conv->resp[j * ch + k];
+        conv->resp[j * ch + k] = t;
       }
     }
   }
+
   /* decay: -60 dB at the end at 50 %, none at 100 %, an exponential */
-  const double d = c->p[CONV_DECAY] * 0.01;
-  const double per =
-      d < 1.0 ? -(60.0 / 6.020599913279624) / n * (1.0 / d - 1.0) : 0.0;
+  const double d = conv->p[CONV_DECAY] * 0.01;
+  const double period =
+      d < 1.0 ? -(60.0 / 6.020599913279624) / count * (1.0 / d - 1.0) : 0.0;
   /* the attack a quarter sine, the fade out the last share of it down to
    * 0 at its end as exp(-5.36 u^1.657) (1 - u)^0.069 (Kilohearts'
    * Convolver's fade in and fade out, measured through the plugin: within
    * 0.007 of its curve) */
-  const double att = c->p[CONV_ATTACK] * 0.001 * c->rate;
-  const double fo = c->p[CONV_FADE_OUT] * 0.01 * n, fo_at = n - fo;
-  if (per == 0.0 && att < 1.0 && fo < 1.0) {
+  const double attack = conv->p[CONV_ATTACK] * 0.001 * conv->rate;
+  const double fo = conv->p[CONV_FADE_OUT] * 0.01 * count;
+  const double fo_at = count - fo;
+
+  if (period == 0.0 && attack < 1.0 && fo < 1.0) {
     return;
   }
+
   /* each made up for on its own, by the energy it took (the channels
    * summed): the plugin's -- two fades together lose more than either,
    * and it doesn't make that up (measured) */
-  double e[4] = {0.0, 0.0, 0.0, 0.0}; /* as it came, decayed, attack, fade */
+  double env[4] = {0.0, 0.0, 0.0, 0.0}; /* as it came, decayed, attack, fade */
   for (int pass = 0; pass < 2; pass++) {
-    const double up =
-        pass && e[1] > 0.0 && e[2] > 0.0 && e[3] > 0.0
-            ? sqrt(e[0] / e[1]) * sqrt(e[0] / e[2]) * sqrt(e[0] / e[3])
-            : 1.0;
-    for (uint32_t i = 0; i < n; i++) {
-      const double wd = per != 0.0 ? udsp_exp2(per * i) : 1.0;
-      const double wa = i < att ? sin(1.5707963267948966 * i / att) : 1.0;
+    const double up = pass && env[1] > 0.0 && env[2] > 0.0 && env[3] > 0.0
+                          ? sqrt(env[0] / env[1]) * sqrt(env[0] / env[2]) *
+                                sqrt(env[0] / env[3])
+                          : 1.0;
+    for (uint32_t i = 0; i < count; i++) {
+      const double wd = period != 0.0 ? udsp_exp2(period * i) : 1.0;
+      const double wa = i < attack ? sin(1.5707963267948966 * i / attack) : 1.0;
       double wo = 1.0;
+
       if (fo >= 1.0 && i >= fo_at) {
         const double u = (i - fo_at) / fo;
         wo = exp(-5.36 * pow(u, 1.657)) * pow(1.0 - u, 0.069);
       }
+
       if (!pass) {
         double x2 = 0.0;
-        for (uint32_t k = 0; k < c->layout; k++) {
-          x2 += (double)c->resp[i * ch + k] * c->resp[i * ch + k];
+        for (uint32_t k = 0; k < conv->layout; k++) {
+          x2 += (double)conv->resp[i * ch + k] * conv->resp[i * ch + k];
         }
-        e[0] += x2;
-        e[1] += x2 * wd * wd;
-        e[2] += x2 * wa * wa;
-        e[3] += x2 * wo * wo;
+
+        env[0] += x2;
+        env[1] += x2 * wd * wd;
+        env[2] += x2 * wa * wa;
+        env[3] += x2 * wo * wo;
         continue;
       }
-      const float g = (float)(wd * wa * wo * up);
+
+      const float gain = (float)(wd * wa * wo * up);
       for (uint32_t k = 0; k < ch; k++) {
-        c->resp[i * ch + k] *= g;
+        conv->resp[i * ch + k] *= gain;
       }
     }
   }
 }
 
-/* tone: the responses (n frames) tilted, each through one transform of
+/* tone: the responses (`count` frames) tilted, each through one transform of
  * twice their length (the tilt's minimum phase from its cepstrum, folded),
- * with their ringing after; its frames now (n where there's no memory for
+ * with their ringing after; its frames now (`count` where there's no memory for
  * the transform) */
-static uint32_t tilt(CONV *c, uint32_t n) {
-  const double t = c->p[CONV_TONE] * 0.01;
+static uint32_t tilt(CONV *conv, uint32_t count) {
+  const double t = conv->p[CONV_TONE] * 0.01;
   if (t == 0.0) {
-    return n;
+    return count;
   }
-  const uint32_t ch = c->channels;
-  size_t to = n + (size_t)c->rate * TONE_TAIL_MS / 1000;
-  to = to < c->frames_max ? to : c->frames_max;
-  size_t m = 4096;
-  while (m < 2 * to) {
-    m *= 2;
+
+  const uint32_t ch = conv->channels;
+  size_t to = count + (size_t)conv->rate * TONE_TAIL_MS / 1000;
+  to = to < conv->frames_max ? to : conv->frames_max;
+  size_t total = 4096;
+
+  while (total < 2 * to) {
+    total *= 2;
   }
-  const size_t bins = m / 2 + 1;
+
+  const size_t bins = total / 2 + 1;
   /* the UI side's (prepare): the transform's buffers for the while */
-  float *table = malloc(UDSP_FFT_TABLE_FLOATS(m) * sizeof(float));
-  float *buf = malloc(m * sizeof(float));
-  float *re = malloc(bins * sizeof(float)), *im = malloc(bins * sizeof(float));
-  float *gr = malloc(bins * sizeof(float)), *gi = malloc(bins * sizeof(float));
+  float *table = malloc(UDSP_FFT_TABLE_FLOATS(total) * sizeof(float));
+  float *buf = malloc(total * sizeof(float));
+  float *re = malloc(bins * sizeof(float));
+  float *im = malloc(bins * sizeof(float));
+  float *gr = malloc(bins * sizeof(float));
+  float *gi = malloc(bins * sizeof(float));
+
   if (!table || !buf || !re || !im || !gr || !gi) {
     free(table);
     free(buf);
@@ -438,170 +493,213 @@ static uint32_t tilt(CONV *c, uint32_t n) {
     free(im);
     free(gr);
     free(gi);
-    return n;
+
+    return count;
   }
-  udsp_fft_table(table, m);
+
+  udsp_fft_table(table, total);
   /* the tilt's log magnitude, its cepstrum folded onto the causal side,
    * back: the minimum phase's log spectrum (gr + i gi), then exp'd */
-  const double per = t * TONE_DB / 20.0 * log(10.0);
+  const double period = t * TONE_DB / 20.0 * log(10.0);
+
   for (size_t k = 0; k < bins; k++) {
-    const double f = (double)k * c->rate / (double)m;
-    re[k] =
-        (float)(per * log2((f > TONE_FLOOR_HZ ? f : TONE_FLOOR_HZ) / TONE_HZ));
+    const double f = (double)k * conv->rate / (double)total;
+    re[k] = (float)(period *
+                    log2((f > TONE_FLOOR_HZ ? f : TONE_FLOOR_HZ) / TONE_HZ));
     im[k] = 0.0f;
   }
-  udsp_fft_real_inverse(re, im, buf, m, table);
-  for (size_t i = 1; i < m / 2; i++) {
+
+  udsp_fft_real_inverse(re, im, buf, total, table);
+  for (size_t i = 1; i < total / 2; i++) {
     buf[i] *= 2.0f;
   }
-  memset(buf + m / 2 + 1, 0, (m / 2 - 1) * sizeof(float));
-  udsp_fft_real(buf, gr, gi, m, table);
+
+  memset(buf + total / 2 + 1, 0, (total / 2 - 1) * sizeof(float));
+  udsp_fft_real(buf, gr, gi, total, table);
+
   for (size_t k = 0; k < bins; k++) {
     /* 1/m for the inverse before, 1/m for the response's after */
-    const double mag = exp(gr[k] / (double)m) / (double)m,
-                 ph = gi[k] / (double)m;
-    gr[k] = (float)(mag * cos(ph));
-    gi[k] = (float)(mag * sin(ph));
+    const double mag = exp(gr[k] / (double)total) / (double)total;
+    const double phase = gi[k] / (double)total;
+
+    gr[k] = (float)(mag * cos(phase));
+    gi[k] = (float)(mag * sin(phase));
   }
-  for (uint32_t k = 0; k < c->layout; k++) {
-    for (size_t i = 0; i < m; i++) {
-      buf[i] = i < n ? c->resp[i * ch + k] : 0.0f;
+
+  for (uint32_t k = 0; k < conv->layout; k++) {
+    for (size_t i = 0; i < total; i++) {
+      buf[i] = i < count ? conv->resp[i * ch + k] : 0.0f;
     }
-    udsp_fft_real(buf, re, im, m, table);
+
+    udsp_fft_real(buf, re, im, total, table);
     for (size_t b = 0; b < bins; b++) {
       const float x = re[b] * gr[b] - im[b] * gi[b];
       im[b] = re[b] * gi[b] + im[b] * gr[b];
       re[b] = x;
     }
-    udsp_fft_real_inverse(re, im, buf, m, table);
+
+    udsp_fft_real_inverse(re, im, buf, total, table);
     for (size_t i = 0; i < to; i++) {
-      c->resp[i * ch + k] = buf[i];
+      conv->resp[i * ch + k] = buf[i];
     }
   }
+
   free(table);
   free(buf);
   free(re);
   free(im);
   free(gr);
   free(gi);
+
   return (uint32_t)to;
 }
 
-/* the response (n frames) fed back through itself and the predelay
+/* the response (`count` frames) fed back through itself and the predelay
  * (c-µdsp's irfb, each channel alone), its loop gain the knob over the
- * loudest |H| of them; its frames now (n where there's none, or no
+ * loudest |H| of them; its frames now (`count` where there's none, or no
  * memory for the transform) */
-static uint32_t feed_back(CONV *c, uint32_t n) {
-  const float r = fb_gain(c->p);
+static uint32_t feed_back(CONV *conv, uint32_t count) {
+  const float r = fb_gain(conv->p);
   if (r == 0.0f) {
-    return n;
+    return count;
   }
-  const size_t d = fb_delay(c->p, c->rate);
-  size_t m = udsp_irfb_frames(n, d, r, c->frames_max);
-  const size_t fft = udsp_irfb_size(m);
+
+  const size_t d = fb_delay(conv->p, conv->rate);
+  size_t frames = udsp_irfb_frames(count, d, r, conv->frames_max);
+  const size_t fft = udsp_irfb_size(frames);
   /* the UI side's (prepare): the transform's buffers for the while */
   float *table = malloc(UDSP_FFT_TABLE_FLOATS(fft) * sizeof(float));
   float *scratch =
       table ? malloc(UDSP_IRFB_SCRATCH(fft) * sizeof(float)) : NULL;
+
   if (!scratch) {
     free(table);
-    return n;
+    return count;
   }
+
   udsp_fft_table(table, fft);
-  const uint32_t ch = c->channels;
+  const uint32_t ch = conv->channels;
   float peak = 0.0f;
-  for (uint32_t k = 0; k < c->layout; k++) {
-    const float pk = udsp_irfb_peak(c->resp + k, n, ch, fft, table, scratch);
+
+  for (uint32_t k = 0; k < conv->layout; k++) {
+    const float pk =
+        udsp_irfb_peak(conv->resp + k, count, ch, fft, table, scratch);
     peak = pk > peak ? pk : peak;
   }
+
   if (peak > 0.0f) {
-    for (uint32_t k = 0; k < c->layout; k++) {
-      udsp_irfb(c->resp + k, n, ch, r / peak, d, c->resp + k, m, ch, fft, table,
-                scratch);
+    for (uint32_t k = 0; k < conv->layout; k++) {
+      udsp_irfb(conv->resp + k, count, ch, r / peak, d, conv->resp + k, frames,
+                ch, fft, table, scratch);
     }
-  } else {
-    m = n;
   }
+
+  else {
+    frames = count;
+  }
+
   free(table);
   free(scratch);
-  return (uint32_t)m;
+  return (uint32_t)frames;
 }
 
 /* the responses' channels: which output each feeds (true stereo's
  * left to left, left to right, right to left, right to right) */
-static void normalise(CONV *c, uint32_t n) {
-  const uint32_t ch = c->channels;
-  double e[2] = {0.0, 0.0};
-  for (uint32_t i = 0; i < n; i++) {
-    for (uint32_t k = 0; k < c->layout; k++) {
-      const double x = c->resp[i * ch + k];
+static void normalise(CONV *conv, uint32_t count) {
+  const uint32_t ch = conv->channels;
+  double env[2] = {0.0, 0.0};
+
+  for (uint32_t i = 0; i < count; i++) {
+    for (uint32_t k = 0; k < conv->layout; k++) {
+      const double x = conv->resp[i * ch + k];
       /* mono feeds both; stereo k feeds k; true stereo k feeds k & 1 */
-      e[c->layout == 4 ? k & 1 : c->layout == 2 ? k : 0] += x * x;
+      env[conv->layout == 4 ? k & 1 : conv->layout == 2 ? k : 0] += x * x;
     }
   }
-  const double top = e[0] > e[1] ? e[0] : e[1];
+
+  const double top = env[0] > env[1] ? env[0] : env[1];
   if (top <= 0.0) {
     return;
   }
-  const float g = (float)(1.0 / sqrt(top));
-  for (uint32_t i = 0; i < n * ch; i++) {
-    c->resp[i] *= g;
+
+  const float gain = (float)(1.0 / sqrt(top));
+  for (uint32_t i = 0; i < count * ch; i++) {
+    conv->resp[i] *= gain;
   }
 }
 
-static void conv_prepare(void *st) {
-  CONV *c = st;
-  c->frames = 0;
-  c->layout = c->channels == 1 ? 1 : c->channels >= 4 ? 4 : c->channels ? 2 : 0;
-  if (!c->layout) {
+static void conv_prepare(void *state) {
+  CONV *conv = state;
+  conv->frames = 0;
+  conv->layout = conv->channels == 1   ? 1
+                 : conv->channels >= 4 ? 4
+                 : conv->channels      ? 2
+                                       : 0;
+
+  if (!conv->layout) {
     return;
   }
-  c->routes = c->layout == 1 ? MONO : c->layout == 2 ? STEREO : TRUE_STEREO;
-  c->n_routes = c->layout == 4 ? 4 : 2;
-  uint32_t n = resample(c);
+
+  conv->routes = conv->layout == 1   ? MONO
+                 : conv->layout == 2 ? STEREO
+                                     : TRUE_STEREO;
+  conv->n_routes = conv->layout == 4 ? 4 : 2;
+  uint32_t count = resample(conv);
+
   /* loud as it came before the fades, the feedback and the tone, the
    * tone outside the loop: the plugin's (measured: its fades made up for
    * one by one, its tone a tilt round 700 Hz, not one loudness, its
    * feedback's resonances untilted) */
-  normalise(c, n);
-  shape(c, n);
-  n = feed_back(c, n);
-  n = tilt(c, n);
-  c->frames = n;
-  for (uint32_t k = 0; k < c->layout; k++) {
-    udsp_conv_head(c->resp + k, n, c->channels, HEAD, c->head[k]);
+  normalise(conv, count);
+  shape(conv, count);
+  count = feed_back(conv, count);
+  count = tilt(conv, count);
+  conv->frames = count;
+
+  for (uint32_t k = 0; k < conv->layout; k++) {
+    udsp_conv_head(conv->resp + k, count, conv->channels, HEAD, conv->head[k]);
   }
-  for (uint32_t s = 0; s < STAGES; s++) {
-    STAGE *g = &c->st[s];
-    const size_t spec = UDSP_CONV_SPECTRUM(g->block);
-    g->parts = stage_parts(s, n);
-    if (!g->parts) {
+
+  for (uint32_t stage_at = 0; stage_at < STAGES; stage_at++) {
+    STAGE *stage = &conv->st[stage_at];
+    const size_t spec = UDSP_CONV_SPECTRUM(stage->block);
+
+    stage->parts = stage_parts(stage_at, count);
+    if (!stage->parts) {
       continue;
     }
-    const size_t off = g->block;
-    const size_t seg =
-        (s + 1 < STAGES && BLOCK[s + 1] < n ? BLOCK[s + 1] : n) - off;
-    for (uint32_t k = 0; k < c->layout; k++) {
-      udsp_conv_ir(c->resp + off * c->channels + k, seg, c->channels, g->block,
-                   g->spectra + k * g->parts * spec, g->table, g->scratch);
+
+    const size_t off = stage->block;
+    const size_t seg = (stage_at + 1 < STAGES && BLOCK[stage_at + 1] < count
+                            ? BLOCK[stage_at + 1]
+                            : count) -
+                       off;
+
+    for (uint32_t k = 0; k < conv->layout; k++) {
+      udsp_conv_ir(conv->resp + off * conv->channels + k, seg, conv->channels,
+                   stage->block, stage->spectra + k * stage->parts * spec,
+                   stage->table, stage->scratch);
     }
+
     for (int k = 0; k < 2; k++) {
-      udsp_conv_in_init(&g->in[k], g->block, g->parts,
-                        g->lines + k * g->parts * spec,
-                        g->frames + k * 2 * g->block);
+      udsp_conv_in_init(&stage->in[k], stage->block, stage->parts,
+                        stage->lines + k * stage->parts * spec,
+                        stage->frames + k * 2 * stage->block);
     }
-    memset(g->out, 0, 2 * g->block * sizeof(float));
-    memset(g->next, 0, 2 * spec * sizeof(float));
-    g->done = 1;
+
+    memset(stage->out, 0, 2 * stage->block * sizeof(float));
+    memset(stage->next, 0, 2 * spec * sizeof(float));
+    stage->done = 1;
   }
 }
 
-uint32_t daw_convolver_frames(const void *st, uint32_t *layout) {
-  const CONV *c = st;
+uint32_t daw_convolver_frames(const void *state, uint32_t *layout) {
+  const CONV *conv = state;
   if (layout) {
-    *layout = c->frames ? c->layout : 0;
+    *layout = conv->frames ? conv->layout : 0;
   }
-  return c->frames;
+
+  return conv->frames;
 }
 
 /* --- processing -------------------------------------------------------- */
@@ -610,162 +708,198 @@ uint32_t daw_convolver_frames(const void *st, uint32_t *layout) {
  * same work every head block, so its boundary has only the newest
  * partition and the transforms left (by pos: the same bits at any block
  * size) */
-static void stage_slice(CONV *c) {
-  STAGE *g = &c->st[STAGES - 1];
-  if (g->parts < 2) {
+static void stage_slice(CONV *conv) {
+  STAGE *stage = &conv->st[STAGES - 1];
+  if (stage->parts < 2) {
     return;
   }
-  const size_t spec = UDSP_CONV_SPECTRUM(g->block);
-  const size_t to = 1 + (g->parts - 1) * c->pos / g->block;
-  if (to <= g->done) {
+
+  const size_t spec = UDSP_CONV_SPECTRUM(stage->block);
+  const size_t to = 1 + (stage->parts - 1) * conv->pos / stage->block;
+
+  if (to <= stage->done) {
     return;
   }
-  for (uint32_t r = 0; r < c->n_routes; r++) {
-    const ROUTE *rt = &c->routes[r];
-    udsp_conv_mac_range(&g->in[rt->in], g->spectra + rt->ir * g->parts * spec,
-                        g->done, to, 1, g->next + rt->out * spec);
+
+  for (uint32_t r = 0; r < conv->n_routes; r++) {
+    const ROUTE *route = &conv->routes[r];
+    udsp_conv_mac_range(&stage->in[route->in],
+                        stage->spectra + route->ir * stage->parts * spec,
+                        stage->done, to, 1, stage->next + route->out * spec);
   }
-  g->done = to;
+
+  stage->done = to;
 }
 
-/* stage s at its boundary: its last block in, the next block's wet out */
-static void stage_run(CONV *c, uint32_t s) {
-  STAGE *g = &c->st[s];
-  if (!g->parts) {
+/* stage `stage_at` at its boundary: its last block in, the next block's wet
+ * out */
+static void stage_run(CONV *conv, uint32_t stage_at) {
+  STAGE *stage = &conv->st[stage_at];
+  if (!stage->parts) {
     return;
   }
-  const uint32_t b = g->block;
-  const size_t spec = UDSP_CONV_SPECTRUM(b);
-  const int sliced = s == STAGES - 1;
+
+  const uint32_t block = stage->block;
+  const size_t spec = UDSP_CONV_SPECTRUM(block);
+  const int sliced = stage_at == STAGES - 1;
+
   for (int k = 0; k < 2; k++) {
-    udsp_conv_in_push(&g->in[k], c->cin[k] + HEAD - 1 + c->pos - b, 1,
-                      g->table);
+    udsp_conv_in_push(&stage->in[k],
+                      conv->cin[k] + HEAD - 1 + conv->pos - block, 1,
+                      stage->table);
   }
-  for (uint32_t o = 0; o < 2; o++) {
-    float *acc = sliced ? g->next + o * spec : g->acc;
+
+  for (uint32_t off = 0; off < 2; off++) {
+    float *acc = sliced ? stage->next + off * spec : stage->acc;
     if (!sliced) {
       memset(acc, 0, spec * sizeof(float));
     }
-    for (uint32_t r = 0; r < c->n_routes; r++) {
-      const ROUTE *rt = &c->routes[r];
-      if (rt->out == o) {
-        udsp_conv_mac_range(&g->in[rt->in],
-                            g->spectra + rt->ir * g->parts * spec, 0,
-                            sliced ? 1 : g->parts, 0, acc);
+
+    for (uint32_t r = 0; r < conv->n_routes; r++) {
+      const ROUTE *route = &conv->routes[r];
+      if (route->out == off) {
+        udsp_conv_mac_range(&stage->in[route->in],
+                            stage->spectra + route->ir * stage->parts * spec, 0,
+                            sliced ? 1 : stage->parts, 0, acc);
       }
     }
-    udsp_conv_out(acc, b, g->out + o * b, 1, g->table, g->scratch);
+
+    udsp_conv_out(acc, block, stage->out + off * block, 1, stage->table,
+                  stage->scratch);
     if (sliced) {
       memset(acc, 0, spec * sizeof(float));
     }
   }
+
   if (sliced) {
-    g->done = 1;
+    stage->done = 1;
   }
 }
 
-/* the wet of the k frames just in (at pos): the head direct, the stages'
+/* the wet of the `count` frames just in (at pos): the head direct, the stages'
  * blocks made before */
-static void wet(CONV *c, uint32_t k) {
-  memset(c->wet, 0, sizeof c->wet);
-  if (!c->frames) {
+static void wet(CONV *conv, uint32_t count) {
+  memset(conv->wet, 0, sizeof conv->wet);
+  if (!conv->frames) {
     return;
   }
-  for (uint32_t r = 0; r < c->n_routes; r++) {
-    const ROUTE *rt = &c->routes[r];
-    udsp_conv_direct(c->head[rt->ir], HEAD, c->cin[rt->in] + HEAD - 1 + c->pos,
-                     c->wet[rt->out], k);
+
+  for (uint32_t r = 0; r < conv->n_routes; r++) {
+    const ROUTE *route = &conv->routes[r];
+    udsp_conv_direct(conv->head[route->ir], HEAD,
+                     conv->cin[route->in] + HEAD - 1 + conv->pos,
+                     conv->wet[route->out], count);
   }
-  for (uint32_t s = 0; s < STAGES; s++) {
-    const STAGE *g = &c->st[s];
-    if (!g->parts) {
+
+  for (uint32_t stage_at = 0; stage_at < STAGES; stage_at++) {
+    const STAGE *stage = &conv->st[stage_at];
+    if (!stage->parts) {
       continue;
     }
-    const uint32_t at = c->pos % g->block;
-    for (uint32_t o = 0; o < 2; o++) {
-      const float *from = g->out + o * g->block + at;
-      for (uint32_t i = 0; i < k; i++) {
-        c->wet[o][i] += from[i];
+
+    const uint32_t at = conv->pos % stage->block;
+    for (uint32_t off = 0; off < 2; off++) {
+      const float *from = stage->out + off * stage->block + at;
+      for (uint32_t i = 0; i < count; i++) {
+        conv->wet[off][i] += from[i];
       }
     }
   }
 }
 
-/* the predelay's line at d frames (0: the frame just pushed) */
-static float delayed(const UDSP_LINE *l, float d) {
-  if (d < 1.0f) {
-    return udsp_line_tap(l, 1) * (1.0f - d) + udsp_line_tap(l, 2) * d;
+/* the predelay's line at `depth` frames (0: the frame just pushed) */
+static float delayed(const UDSP_LINE *line, float depth) {
+  if (depth < 1.0f) {
+    return udsp_line_tap(line, 1) * (1.0f - depth) +
+           udsp_line_tap(line, 2) * depth;
   }
-  return udsp_line_read(l, d + 1.0f);
+
+  return udsp_line_read(line, depth + 1.0f);
 }
 
-static void conv_render(void *st, float *io, uint32_t frames) {
-  CONV *c = st;
+static void conv_render(void *state, float *io, uint32_t frames) {
+  CONV *conv = state;
   while (frames) {
-    const uint32_t left = HEAD - c->pos % HEAD;
-    const uint32_t k = left < frames ? left : frames;
-    float *xl = c->cin[0] + HEAD - 1 + c->pos;
-    float *xr = c->cin[1] + HEAD - 1 + c->pos;
-    for (uint32_t i = 0; i < k; i++) {
-      const float d = udsp_smooth_next(&c->predelay);
-      udsp_line_push(&c->line[0], io[2 * i]);
-      udsp_line_push(&c->line[1], io[2 * i + 1]);
-      xl[i] = delayed(&c->line[0], d);
-      xr[i] = delayed(&c->line[1], d);
+    const uint32_t left = HEAD - conv->pos % HEAD;
+    const uint32_t part = left < frames ? left : frames;
+    float *xl = conv->cin[0] + HEAD - 1 + conv->pos;
+    float *xr = conv->cin[1] + HEAD - 1 + conv->pos;
+
+    for (uint32_t i = 0; i < part; i++) {
+      const float depth = udsp_smooth_next(&conv->predelay);
+      udsp_line_push(&conv->line[0], io[2 * i]);
+      udsp_line_push(&conv->line[1], io[2 * i + 1]);
+      xl[i] = delayed(&conv->line[0], depth);
+      xr[i] = delayed(&conv->line[1], depth);
     }
-    wet(c, k);
-    float *w = c->tmp;
-    for (uint32_t i = 0; i < k; i++) {
+
+    wet(conv, part);
+    float *w = conv->tmp;
+
+    for (uint32_t i = 0; i < part; i++) {
       /* the wet's width, mid / side */
-      const float m = 0.5f * (c->wet[0][i] + c->wet[1][i]);
-      const float s =
-          0.5f * (c->wet[0][i] - c->wet[1][i]) * udsp_smooth_next(&c->width);
-      w[2 * i] = m + s;
-      w[2 * i + 1] = m - s;
+      const float mid = 0.5f * (conv->wet[0][i] + conv->wet[1][i]);
+      const float s = 0.5f * (conv->wet[0][i] - conv->wet[1][i]) *
+                      udsp_smooth_next(&conv->width);
+
+      w[2 * i] = mid + s;
+      w[2 * i + 1] = mid - s;
     }
-    if (c->lo_on) {
-      udsp_eq_stereo(&c->lo, w, k);
+
+    if (conv->lo_on) {
+      udsp_eq_stereo(&conv->lo, w, part);
     }
-    if (c->hi_on) {
-      udsp_eq_stereo(&c->hi, w, k);
+
+    if (conv->hi_on) {
+      udsp_eq_stereo(&conv->hi, w, part);
     }
-    for (uint32_t i = 0; i < k; i++) {
-      const float g = udsp_smooth_next(&c->gain), m = udsp_smooth_next(&c->mix);
+
+    for (uint32_t i = 0; i < part; i++) {
+      const float gain = udsp_smooth_next(&conv->gain);
+      const float mid = udsp_smooth_next(&conv->mix);
+
       for (int ch = 0; ch < 2; ch++) {
-        io[2 * i + ch] = io[2 * i + ch] * (1.0f - m) + w[2 * i + ch] * g * m;
+        io[2 * i + ch] =
+            io[2 * i + ch] * (1.0f - mid) + w[2 * i + ch] * gain * mid;
       }
     }
-    io += 2 * k;
-    frames -= k;
-    c->pos += k;
-    if (c->pos % HEAD == 0) {
-      stage_slice(c); /* at B: what's left of it, before the boundary's */
+
+    io += 2 * part;
+    frames -= part;
+    conv->pos += part;
+
+    if (conv->pos % HEAD == 0) {
+      stage_slice(conv); /* at B: what's left of it, before the boundary's */
     }
-    for (uint32_t s = 0; s < STAGES; s++) {
-      if (c->pos % BLOCK[s] == 0) {
-        stage_run(c, s);
+
+    for (uint32_t stage_at = 0; stage_at < STAGES; stage_at++) {
+      if (conv->pos % BLOCK[stage_at] == 0) {
+        stage_run(conv, stage_at);
       }
     }
-    if (c->pos == B) {
+
+    if (conv->pos == B) {
       for (int ch = 0; ch < 2; ch++) {
-        memmove(c->cin[ch], c->cin[ch] + B, (HEAD - 1) * sizeof(float));
+        memmove(conv->cin[ch], conv->cin[ch] + B, (HEAD - 1) * sizeof(float));
       }
-      c->pos = 0;
+
+      conv->pos = 0;
     }
   }
 }
 
 static const DAW_SPLIT SPLIT = {conv_set, NULL, conv_render, NULL};
 
-static void conv_process(void *st, const DAW_PROCESS *p) {
-  ((CONV *)st)->live = 1;
-  daw_process_split(st, p, &SPLIT);
+static void conv_process(void *state, const DAW_PROCESS *proc) {
+  ((CONV *)state)->live = 1;
+  daw_process_split(state, proc, &SPLIT);
 }
 
 /* the response and the predelay */
-static uint32_t conv_tail(const void *st) {
-  const CONV *c = st;
-  return c->frames + (uint32_t)(c->p[CONV_PREDELAY] * 0.001f * (float)c->rate);
+static uint32_t conv_tail(const void *state) {
+  const CONV *conv = state;
+  return conv->frames +
+         (uint32_t)(conv->p[CONV_PREDELAY] * 0.001f * (float)conv->rate);
 }
 
 /* the response, drawn as heard, opening the Impulses when clicked */

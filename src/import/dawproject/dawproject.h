@@ -33,21 +33,21 @@
 /* the files a project.xml names. path is as written: inside the zip, or
  * on disk when external (relative to the .dawproject's folder). */
 typedef struct {
-  /* an audio file as a clip's sample in p (at p's rate); NULL with the
+  /* an audio file as a clip's sample in `project` (at its rate); NULL with the
    * reason in err */
-  DAW_SAMPLE *(*sample)(void *user, DAW_PROJECT *p, const char *path,
+  DAW_SAMPLE *(*sample)(void *user, DAW_PROJECT *project, const char *path,
                         int external, char *err, size_t errlen);
   /* a plugin's state as a file to keep (a malloc'd path), NULL none */
   char *(*state)(void *user, const char *path, int external);
   void *user;
 } DAW_DP_FILES;
 
-/* project.xml's text (n bytes) as a new project at rate; what didn't
- * come across in *report (malloc'd lines, "" for nothing). NULL with
+/* project.xml's text (`len` bytes) as a new project at rate; what didn't
+ * come across in *report_out (malloc'd lines, "" for nothing). NULL with
  * the reason in err: not a project, out of memory. files NULL: no audio
  * and no states (the fuzzer's). */
-DAW_PROJECT *daw_dawproject_parse(const char *xml, size_t n, uint32_t rate,
-                                  const DAW_DP_FILES *files, char **report,
+DAW_PROJECT *daw_dawproject_parse(const char *xml, size_t len, uint32_t rate,
+                                  const DAW_DP_FILES *files, char **report_out,
                                   char *err, size_t errlen);
 
 /* the .dawproject at path as a new project at rate: its audio and
@@ -70,6 +70,6 @@ int daw_dawproject_work_dir(const char *path, char *buf, size_t cap);
 /* metadata.xml (MetaData.xsd: Title, Artist, Album, Genre, Year, Comment,
  * Copyright, Website; the rest left) as p's info, over what it had; a
  * document that isn't one changes nothing. 0 out of memory. */
-int daw_dawproject_metadata(DAW_PROJECT *p, const char *xml, size_t n);
+int daw_dawproject_metadata(DAW_PROJECT *project, const char *xml, size_t len);
 
 #endif

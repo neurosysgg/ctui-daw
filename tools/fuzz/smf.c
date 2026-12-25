@@ -17,90 +17,113 @@
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
-/* p's notes and SysEx, all its clips' */
-static size_t count(const DAW_PROJECT *p, size_t *sysex) {
-  size_t n = 0;
+/* `project`'s notes and SysEx, all its clips' */
+static size_t count(const DAW_PROJECT *project, size_t *sysex) {
+  size_t len = 0;
   *sysex = 0;
-  for (size_t t = 0; t < p->n_tracks; t++) {
-    for (size_t c = 0; c < p->tracks[t]->n_clips; c++) {
-      n += p->tracks[t]->clips[c]->n_notes;
-      *sysex += p->tracks[t]->clips[c]->n_sysex;
+
+  for (size_t track_index = 0; track_index < project->n_tracks; track_index++) {
+    for (size_t c = 0; c < project->tracks[track_index]->n_clips; c++) {
+      len += project->tracks[track_index]->clips[c]->n_notes;
+      *sysex += project->tracks[track_index]->clips[c]->n_sysex;
     }
   }
-  return n;
+
+  return len;
 }
 
-/* p as a MIDI file, read back */
-static void out_and_back(const DAW_PROJECT *p) {
-  uint8_t *b;
-  size_t n;
+/* `project` as a MIDI file, read back */
+static void out_and_back(const DAW_PROJECT *project) {
+  uint8_t *bytes;
+  size_t len;
   char err[256];
-  if (!daw_smf_write(p, NULL, &b, &n, err, sizeof err, NULL, 0)) {
+
+  if (!daw_smf_write(project, NULL, &bytes, &len, err, sizeof err, NULL, 0)) {
     return; /* nothing in it plays (a mode message alone), out of memory */
   }
-  DAW_SMF s;
-  if (!daw_smf_parse(b, n, &s, err, sizeof err) || s.skipped || s.cut ||
-      s.format != 1) {
+
+  DAW_SMF smf;
+  if (!daw_smf_parse(bytes, len, &smf, err, sizeof err) || smf.skipped ||
+      smf.cut || smf.format != 1) {
     abort();
   }
-  DAW_PROJECT *q = daw_smf_project(&s, 48000, err, sizeof err, NULL, 0);
-  size_t sa, sb;
-  if (!q || count(q, &sb) != count(p, &sa) || sa != sb) {
+
+  DAW_PROJECT *other = daw_smf_project(&smf, 48000, err, sizeof err, NULL, 0);
+  size_t sa;
+  size_t sb;
+
+  if (!other || count(other, &sb) != count(project, &sa) || sa != sb) {
     abort();
   }
-  daw_project_free(q);
-  daw_smf_free(&s);
-  free(b);
+
+  daw_project_free(other);
+  daw_smf_free(&smf);
+  free(bytes);
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-  DAW_SMF s;
-  char err[256], warn[1024];
-  if (!daw_smf_parse(data, size, &s, err, sizeof err)) {
+  DAW_SMF smf;
+  char err[256];
+  char warn[1024];
+
+  if (!daw_smf_parse(data, size, &smf, err, sizeof err)) {
     return 0;
   }
-  for (size_t t = 0; t < s.n_tracks; t++) {
+
+  for (size_t track_index = 0; track_index < smf.n_tracks; track_index++) {
     int64_t last = 0;
-    for (size_t i = 0; i < s.tracks[t].n; i++) {
-      const DAW_SMF_EVENT *e = &s.tracks[t].ev[i];
-      if (e->tick < last || e->at + e->len > s.n_bytes ||
-          (e->status < 0xf0 && e->status < 0x80)) {
+    for (size_t i = 0; i < smf.tracks[track_index].n; i++) {
+      const DAW_SMF_EVENT *event = &smf.tracks[track_index].ev[i];
+      if (event->tick < last || event->at + event->len > smf.n_bytes ||
+          (event->status < 0xf0 && event->status < 0x80)) {
         abort();
       }
-      last = e->tick;
+
+      last = event->tick;
     }
   }
-  DAW_PROJECT *p =
-      daw_smf_project(&s, 48000, err, sizeof err, warn, sizeof warn);
-  daw_smf_free(&s);
-  if (!p) {
+
+  DAW_PROJECT *project =
+      daw_smf_project(&smf, 48000, err, sizeof err, warn, sizeof warn);
+  daw_smf_free(&smf);
+
+  if (!project) {
     return 0;
   }
-  for (size_t t = 0; t < p->n_tracks; t++) {
-    for (size_t c = 0; c < p->tracks[t]->n_clips; c++) {
-      const DAW_CLIP *cl = p->tracks[t]->clips[c];
-      for (size_t k = 0; k < cl->n_sysex; k++) {
-        if (!daw_midi_sysex_ok(daw_clip_sysex_bytes(cl, k), cl->sysex[k].len)) {
+
+  for (size_t track_index = 0; track_index < project->n_tracks; track_index++) {
+    for (size_t c = 0; c < project->tracks[track_index]->n_clips; c++) {
+      const DAW_CLIP *clip = project->tracks[track_index]->clips[c];
+      for (size_t k = 0; k < clip->n_sysex; k++) {
+        if (!daw_midi_sysex_ok(daw_clip_sysex_bytes(clip, k),
+                               clip->sysex[k].len)) {
           abort();
         }
       }
-      if (cl->length <= 0) {
+
+      if (clip->length <= 0) {
         abort();
       }
     }
   }
-  char *text = daw_project_text(p, NULL, err, sizeof err);
-  DAW_PROJECT *q = text ? daw_project_parse(text, NULL, 0, err, sizeof err,
-                                            warn, sizeof warn)
-                        : NULL;
-  char *again = q ? daw_project_text(q, NULL, err, sizeof err) : NULL;
+
+  char *text = daw_project_text(project, NULL, err, sizeof err);
+  DAW_PROJECT *reloaded =
+      text
+          ? daw_project_parse(text, NULL, 0, err, sizeof err, warn, sizeof warn)
+          : NULL;
+  char *again =
+      reloaded ? daw_project_text(reloaded, NULL, err, sizeof err) : NULL;
+
   if (text && again && strcmp(text, again)) {
     abort();
   }
+
   free(again);
   free(text);
-  daw_project_free(q);
-  out_and_back(p);
-  daw_project_free(p);
+  daw_project_free(reloaded);
+  out_and_back(project);
+  daw_project_free(project);
+
   return 0;
 }

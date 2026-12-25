@@ -12,103 +12,113 @@ typedef struct {
   DAW_MON_RING ring;
 } TAP;
 
-static size_t tap_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t tap_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(TAP);
 }
 
-static void tap_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)st;
-  (void)s;
+static void tap_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)state;
+  (void)setup;
   (void)data;
 }
 
-static void no_param(void *st, uint32_t index, float value) {
-  (void)st;
+static void no_param(void *state, uint32_t index, float value) {
+  (void)state;
   (void)index;
   (void)value;
 }
 
-static inline uint32_t bits_of(float v) {
+static inline uint32_t bits_of(float value) {
   uint32_t b;
-  memcpy(&b, &v, sizeof b);
+  memcpy(&b, &value, sizeof b);
   return b;
 }
 
 static inline float float_of(uint32_t b) {
-  float v;
-  memcpy(&v, &b, sizeof v);
-  return v;
+  float value;
+  memcpy(&value, &b, sizeof value);
+  return value;
 }
 
-static void tap_process(void *st, const DAW_PROCESS *p) {
-  TAP *t = st;
-  DAW_MON_RING *r = &t->ring;
-  const uint64_t w = atomic_load_explicit(&r->written, memory_order_relaxed);
+static void tap_process(void *state, const DAW_PROCESS *proc) {
+  TAP *tap = state;
+  DAW_MON_RING *ring = &tap->ring;
+  const uint64_t w = atomic_load_explicit(&ring->written, memory_order_relaxed);
   uint32_t at = 2 * (uint32_t)(w % DAW_MON_RING_FRAMES);
-  const uint32_t n = 2 * p->frames;
-  for (uint32_t i = 0; i < n; i++) {
-    atomic_store_explicit(&r->data[at], bits_of(p->io[i]),
+  const uint32_t samples = 2 * proc->frames;
+
+  for (uint32_t i = 0; i < samples; i++) {
+    atomic_store_explicit(&ring->data[at], bits_of(proc->io[i]),
                           memory_order_relaxed);
     at = at + 1 == 2 * DAW_MON_RING_FRAMES ? 0 : at + 1;
   }
-  atomic_store_explicit(&r->written, w + p->frames, memory_order_release);
+
+  atomic_store_explicit(&ring->written, w + proc->frames, memory_order_release);
 }
 
-uint64_t daw_mon_ring_written(const DAW_MON_RING *r) {
-  return atomic_load_explicit(&r->written, memory_order_acquire);
+uint64_t daw_mon_ring_written(const DAW_MON_RING *ring) {
+  return atomic_load_explicit(&ring->written, memory_order_acquire);
 }
 
-uint64_t daw_mon_ring_read(const DAW_MON_RING *r, float *out, uint32_t frames) {
-  const uint64_t w = daw_mon_ring_written(r);
+uint64_t daw_mon_ring_read(const DAW_MON_RING *ring, float *out,
+                           uint32_t frames) {
+  const uint64_t w = daw_mon_ring_written(ring);
   const uint32_t have =
       (uint32_t)(w < frames ? w : frames); /* frames <= the ring's */
   const uint32_t none = frames - have;
   memset(out, 0, (size_t)none * 2 * sizeof *out);
   uint32_t at = 2 * (uint32_t)((w - have) % DAW_MON_RING_FRAMES);
+
   for (uint32_t i = 0; i < 2 * have; i++) {
     out[2 * none + i] =
-        float_of(atomic_load_explicit(&r->data[at], memory_order_relaxed));
+        float_of(atomic_load_explicit(&ring->data[at], memory_order_relaxed));
     at = at + 1 == 2 * DAW_MON_RING_FRAMES ? 0 : at + 1;
   }
+
   return w;
 }
 
 /* --- a device's small tap ------------------------------------------------- */
 
-void daw_mon_tap_write(DAW_MON_TAP *t, const float *io, uint32_t frames) {
-  const uint32_t want = atomic_load_explicit(&t->watch, memory_order_relaxed);
+void daw_mon_tap_write(DAW_MON_TAP *tap, const float *io, uint32_t frames) {
+  const uint32_t want = atomic_load_explicit(&tap->watch, memory_order_relaxed);
   if (!want) {
     return;
   }
-  atomic_store_explicit(&t->watch, want > frames ? want - frames : 0,
+
+  atomic_store_explicit(&tap->watch, want > frames ? want - frames : 0,
                         memory_order_relaxed);
-  const uint64_t w = atomic_load_explicit(&t->written, memory_order_relaxed);
+  const uint64_t w = atomic_load_explicit(&tap->written, memory_order_relaxed);
   uint32_t at = 2 * (uint32_t)(w % DAW_MON_TAP_FRAMES);
+
   for (uint32_t i = 0; i < 2 * frames; i++) {
-    atomic_store_explicit(&t->data[at], bits_of(io[i]), memory_order_relaxed);
+    atomic_store_explicit(&tap->data[at], bits_of(io[i]), memory_order_relaxed);
     at = at + 1 == 2 * DAW_MON_TAP_FRAMES ? 0 : at + 1;
   }
-  atomic_store_explicit(&t->written, w + frames, memory_order_release);
+
+  atomic_store_explicit(&tap->written, w + frames, memory_order_release);
 }
 
-void daw_mon_tap_watch(DAW_MON_TAP *t, uint32_t frames) {
-  atomic_store_explicit(&t->watch, frames, memory_order_relaxed);
+void daw_mon_tap_watch(DAW_MON_TAP *tap, uint32_t frames) {
+  atomic_store_explicit(&tap->watch, frames, memory_order_relaxed);
 }
 
-uint64_t daw_mon_tap_read(const DAW_MON_TAP *t, float *out, uint32_t frames) {
+uint64_t daw_mon_tap_read(const DAW_MON_TAP *tap, float *out, uint32_t frames) {
   frames = frames > DAW_MON_TAP_FRAMES ? DAW_MON_TAP_FRAMES : frames;
-  const uint64_t w = atomic_load_explicit((_Atomic uint64_t *)&t->written,
+  const uint64_t w = atomic_load_explicit((_Atomic uint64_t *)&tap->written,
                                           memory_order_acquire);
   const uint32_t have = (uint32_t)(w < frames ? w : frames);
   const uint32_t none = frames - have;
   memset(out, 0, (size_t)none * 2 * sizeof *out);
   uint32_t at = 2 * (uint32_t)((w - have) % DAW_MON_TAP_FRAMES);
+
   for (uint32_t i = 0; i < 2 * have; i++) {
     out[2 * none + i] = float_of(atomic_load_explicit(
-        (_Atomic uint32_t *)&t->data[at], memory_order_relaxed));
+        (_Atomic uint32_t *)&tap->data[at], memory_order_relaxed));
     at = at + 1 == 2 * DAW_MON_TAP_FRAMES ? 0 : at + 1;
   }
+
   return w;
 }
 
@@ -127,97 +137,114 @@ typedef struct {
   _Atomic uint32_t shown[7]; /* DAW_MON_LOUDNESS's floats, in order */
 } LOUD;
 
-static size_t loud_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t loud_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(LOUD);
 }
 
 /* M and S every tick (a display frame's), the program's figures every hop */
-static void publish(LOUD *l) {
-  if (l->meter.r.hops != l->hops) {
-    l->hops = l->meter.r.hops;
-    l->integrated = (float)udsp_r128_integrated(&l->meter.program);
-    l->range = (float)udsp_r128_range(&l->meter.range);
+static void publish(LOUD *loud) {
+  if (loud->meter.r.hops != loud->hops) {
+    loud->hops = loud->meter.r.hops;
+    loud->integrated = (float)udsp_r128_integrated(&loud->meter.program);
+    loud->range = (float)udsp_r128_range(&loud->meter.range);
   }
-  l->ticks = l->meter.ticks;
-  const float m = (float)udsp_r128_meter_momentary(&l->meter);
-  const float s = (float)udsp_r128_meter_short(&l->meter);
-  l->max_m = m > l->max_m ? m : l->max_m;
-  l->max_s = s > l->max_s ? s : l->max_s;
+
+  loud->ticks = loud->meter.ticks;
+  const float momentary = (float)udsp_r128_meter_momentary(&loud->meter);
+  const float s = (float)udsp_r128_meter_short(&loud->meter);
+
+  loud->max_m = momentary > loud->max_m ? momentary : loud->max_m;
+  loud->max_s = s > loud->max_s ? s : loud->max_s;
   const float tp =
-      l->peak.peak > 0.0f ? 20.0f * log10f(l->peak.peak) : -INFINITY;
-  const float v[7] = {m, s, l->integrated, l->range, tp, l->max_m, l->max_s};
+      loud->peak.peak > 0.0f ? 20.0f * log10f(loud->peak.peak) : -INFINITY;
+  const float values[7] = {momentary,   s,  loud->integrated,
+                           loud->range, tp, loud->max_m,
+                           loud->max_s};
+
   for (int i = 0; i < 7; i++) {
-    atomic_store_explicit(&l->shown[i], bits_of(v[i]), memory_order_relaxed);
+    atomic_store_explicit(&loud->shown[i], bits_of(values[i]),
+                          memory_order_relaxed);
   }
 }
 
-static void loud_forget(LOUD *l) {
-  udsp_r128_meter_reset(&l->meter);
-  l->peak.peak = 0.0f;
-  l->max_m = l->max_s = -INFINITY;
-  l->hops = UINT64_MAX; /* the program's figures read again */
+static void loud_forget(LOUD *loud) {
+  udsp_r128_meter_reset(&loud->meter);
+  loud->peak.peak = 0.0f;
+  loud->max_m = loud->max_s = -INFINITY;
+  loud->hops = UINT64_MAX; /* the program's figures read again */
 }
 
-static void loud_init(void *st, const DAW_SETUP *s, const void *data) {
+static void loud_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  LOUD *l = st;
-  udsp_r128_meter_init(&l->meter, (int)s->rate, 2);
-  udsp_truepeak_init(&l->peak, 2);
-  loud_forget(l);
-  publish(l);
+  LOUD *loud = state;
+
+  udsp_r128_meter_init(&loud->meter, (int)setup->rate, 2);
+  udsp_truepeak_init(&loud->peak, 2);
+  loud_forget(loud);
+  publish(loud);
 }
 
-static void loud_param(void *st, uint32_t index, float value) {
-  LOUD *l = st;
+static void loud_param(void *state, uint32_t index, float value) {
+  LOUD *loud = state;
   if (index < LM_PARAMS) {
-    l->params[index] = value;
+    loud->params[index] = value;
   }
 }
 
-static void loud_process(void *st, const DAW_PROCESS *p) {
-  LOUD *l = st;
-  for (uint32_t i = 0; i < p->n_params; i++) {
-    loud_param(l, p->params[i].index, p->params[i].value);
+static void loud_process(void *state, const DAW_PROCESS *proc) {
+  LOUD *loud = state;
+  for (uint32_t i = 0; i < proc->n_params; i++) {
+    loud_param(loud, proc->params[i].index, proc->params[i].value);
   }
-  const int playing = !p->transport || p->transport->playing;
+
+  const int playing = !proc->transport || proc->transport->playing;
   const uint32_t want =
-      atomic_load_explicit(&l->want_reset, memory_order_relaxed);
-  if (want != l->resets ||
-      (playing && !l->was_playing && l->params[LM_RESET_PLAY] > 0.5f)) {
-    l->resets = want;
-    loud_forget(l);
+      atomic_load_explicit(&loud->want_reset, memory_order_relaxed);
+
+  if (want != loud->resets ||
+      (playing && !loud->was_playing && loud->params[LM_RESET_PLAY] > 0.5f)) {
+    loud->resets = want;
+    loud_forget(loud);
   }
-  l->was_playing = playing;
-  l->meter.hold = !playing && l->params[LM_RUN] < 0.5f;
-  udsp_r128_meter_add(&l->meter, p->io, p->frames);
-  if (!l->meter.hold) {
-    udsp_truepeak_add(&l->peak, p->io, p->frames);
+
+  loud->was_playing = playing;
+  loud->meter.hold = !playing && loud->params[LM_RUN] < 0.5f;
+  udsp_r128_meter_add(&loud->meter, proc->io, proc->frames);
+
+  if (!loud->meter.hold) {
+    udsp_truepeak_add(&loud->peak, proc->io, proc->frames);
   }
-  if (l->meter.ticks != l->ticks) {
-    publish(l);
+
+  if (loud->meter.ticks != loud->ticks) {
+    publish(loud);
   }
 }
 
 void daw_mon_loudness_read(const void *state, DAW_MON_LOUDNESS *out) {
-  const LOUD *l = state;
-  float v[7];
+  const LOUD *loud = state;
+  float values[7];
+
   for (int i = 0; i < 7; i++) {
-    v[i] = float_of(atomic_load_explicit(&l->shown[i], memory_order_relaxed));
+    values[i] =
+        float_of(atomic_load_explicit(&loud->shown[i], memory_order_relaxed));
   }
-  *out = (DAW_MON_LOUDNESS){v[0], v[1], v[2], v[3], v[4], v[5], v[6]};
+
+  *out = (DAW_MON_LOUDNESS){values[0], values[1], values[2], values[3],
+                            values[4], values[5], values[6]};
 }
 
 void daw_mon_loudness_reset(const void *state) {
   /* (the only part of the state that's the UI side's to write) */
-  LOUD *l = (LOUD *)state;
-  atomic_fetch_add_explicit(&l->want_reset, 1, memory_order_relaxed);
+  LOUD *loud = (LOUD *)state;
+  atomic_fetch_add_explicit(&loud->want_reset, 1, memory_order_relaxed);
 }
 
 /* --- the types ----------------------------------------------------------- */
 
-const DAW_MON_RING *daw_mon_ring(const DAW_DEVICE_TYPE *t, const void *state) {
-  return state && t->monitor && t != &daw_mon_loudness_type
+const DAW_MON_RING *daw_mon_ring(const DAW_DEVICE_TYPE *type,
+                                 const void *state) {
+  return state && type->monitor && type != &daw_mon_loudness_type
              ? &((const TAP *)state)->ring
              : NULL;
 }

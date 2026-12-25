@@ -33,14 +33,14 @@ int daw_theme_list(DAW_THEME_ENTRY *out, int cap);
 /* the user's themes' folder (made or not): 1, 0 with no home */
 int daw_theme_dir(char *out, size_t cap);
 
-/* theme name into pal (over the default palette) and *look (a copy of its
+/* theme name into `palette` (over the default palette) and *look (a copy of its
  * "look", NULL when it has none; ctui_json_free() it): 1, or 0 with why in
- * err (pal and *look untouched) */
-int daw_theme_load(const char *name, DAW_UI_PALETTE *pal, CTUI_JSON **look,
+ * err (`palette` and *look untouched) */
+int daw_theme_load(const char *name, DAW_UI_PALETTE *palette, CTUI_JSON **look,
                    char *err, size_t cap);
 /* a theme's text parsed the same way (what daw_theme_load does with the
  * file's) */
-int daw_theme_parse(const char *text, DAW_UI_PALETTE *pal, CTUI_JSON **look,
+int daw_theme_parse(const char *text, DAW_UI_PALETTE *palette, CTUI_JSON **look,
                     char *err, size_t cap);
 
 #endif

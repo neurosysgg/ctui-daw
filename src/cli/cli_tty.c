@@ -11,15 +11,17 @@ static struct termios saved;
 static int raw;
 
 int daw_cli_tty_raw(void) {
-  struct termios t;
+  struct termios term;
   if (!isatty(0) || tcgetattr(0, &saved) != 0) {
     return 0;
   }
-  t = saved;
-  t.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
-  t.c_cc[VMIN] = 0;
-  t.c_cc[VTIME] = 0;
-  raw = tcsetattr(0, TCSANOW, &t) == 0;
+
+  term = saved;
+  term.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+  term.c_cc[VMIN] = 0;
+  term.c_cc[VTIME] = 0;
+  raw = tcsetattr(0, TCSANOW, &term) == 0;
+
   return raw;
 }
 
@@ -31,13 +33,17 @@ void daw_cli_tty_restore(void) {
 }
 
 char daw_cli_tty_key(int ms) {
-  struct pollfd pfd = {0, POLLIN, 0};
+  struct pollfd poll_fd = {0, POLLIN, 0};
   char key = 0;
+
   if (!raw) {
     poll(NULL, 0, ms);
-  } else if (poll(&pfd, 1, ms) > 0 && read(0, &key, 1) != 1) {
+  }
+
+  else if (poll(&poll_fd, 1, ms) > 0 && read(0, &key, 1) != 1) {
     key = 0;
   }
+
   return key;
 }
 

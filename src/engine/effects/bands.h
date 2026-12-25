@@ -19,7 +19,7 @@
 
 extern const DAW_DEVICE_TYPE daw_bands_type;
 
-/* band k (0 the lowest) of what the last process() split: frames stereo */
-const float *daw_bands_out(const void *st, uint32_t k);
+/* band `idx` (0 the lowest) of what the last process() split: frames stereo */
+const float *daw_bands_out(const void *state, uint32_t idx);
 
 #endif

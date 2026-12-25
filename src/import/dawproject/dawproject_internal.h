@@ -102,35 +102,35 @@ typedef struct {
 } MAP;
 
 /* dawproject.c: the document's tree, the report, time, the tempo and markers */
-int daw_dp_is(const NODE *n, const char *name);
-const char *daw_dp_attr_raw(const NODE *n, const char *k, size_t *len);
-int daw_dp_attr_str(const NODE *n, const char *k, char *out, size_t cap);
-int daw_dp_attr_is(const NODE *n, const char *k, const char *want);
-double daw_dp_attr_num(const NODE *n, const char *k, double def);
-int daw_dp_attr_bool(const NODE *n, const char *k, int def);
-int daw_dp_grow(void *arr, size_t *cap, size_t n, size_t elem);
-__attribute__((format(printf, 2, 3))) void daw_dp_report(CTX *c,
+int daw_dp_is(const NODE *node, const char *name);
+const char *daw_dp_attr_raw(const NODE *node, const char *key, size_t *len);
+int daw_dp_attr_str(const NODE *node, const char *key, char *out, size_t cap);
+int daw_dp_attr_is(const NODE *node, const char *key, const char *want);
+double daw_dp_attr_num(const NODE *node, const char *key, double def);
+int daw_dp_attr_bool(const NODE *node, const char *key, int def);
+int daw_dp_grow(void *arr, size_t *cap, size_t count, size_t elem);
+__attribute__((format(printf, 2, 3))) void daw_dp_report(CTX *ctx,
                                                          const char *fmt, ...);
-const NODE *daw_dp_node(const CTX *c, int i);
-int daw_dp_child(const CTX *c, int parent, const char *name);
+const NODE *daw_dp_node(const CTX *ctx, int i);
+int daw_dp_child(const CTX *ctx, int parent, const char *name);
 int64_t daw_dp_clamp_tick(double t);
-int64_t daw_dp_secs(const CTX *c, double t);
-int64_t daw_dp_frame_of(const CTX *c, int64_t tick);
-int64_t daw_dp_tick_of(const CTX *c, int64_t frame);
-int64_t daw_dp_at(const CTX *c, MAP m, double t);
-MAP daw_dp_map_at(const CTX *c, int seconds, int64_t tick, double t0);
-int daw_dp_unit(const NODE *n, const char *k, int inherit);
-MAP daw_dp_map_unit(const CTX *c, const NODE *n, MAP parent);
-int64_t daw_dp_span_frames(const CTX *c, int seconds, int64_t tick, double d);
-void daw_dp_markers(CTX *c, int list, MAP parent);
+int64_t daw_dp_secs(const CTX *ctx, double t);
+int64_t daw_dp_frame_of(const CTX *ctx, int64_t tick);
+int64_t daw_dp_tick_of(const CTX *ctx, int64_t frame);
+int64_t daw_dp_at(const CTX *ctx, MAP map, double t);
+MAP daw_dp_map_at(const CTX *ctx, int seconds, int64_t tick, double t0);
+int daw_dp_unit(const NODE *node, const char *key, int inherit);
+MAP daw_dp_map_unit(const CTX *ctx, const NODE *node, MAP parent);
+int64_t daw_dp_span_frames(const CTX *ctx, int seconds, int64_t tick, double d);
+void daw_dp_markers(CTX *ctx, int list, MAP parent);
 
 /* dawproject_tracks.c: devices and tracks */
-int daw_dp_track_by_id(const CTX *c, const char *id);
-void daw_dp_sends(CTX *c);
-void daw_dp_track(CTX *c, int tr, int parent, int *master_seen);
+int daw_dp_track_by_id(const CTX *ctx, const char *id);
+void daw_dp_sends(CTX *ctx);
+void daw_dp_track(CTX *ctx, int tr, int parent, int *master_seen);
 
 /* dawproject_clips.c: clips */
 int daw_dp_clip_cmp(const void *a, const void *b);
-void daw_dp_lanes(CTX *c, int ln, DAW_TRACK *t, MAP m);
+void daw_dp_lanes(CTX *ctx, int ln, DAW_TRACK *track, MAP map);
 
 #endif

@@ -30,7 +30,7 @@ int daw_file_write(const char *path, const void *data, size_t len, char *err,
 int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen);
 
 /* whether two files hold the same bytes */
-int daw_file_same(const char *a, const char *b);
+int daw_file_same(const char *path, const char *file_path);
 
 /* whether path ends in ext (".wav", ".tar.gz"), any case, with more before
  * it */

@@ -78,7 +78,7 @@ typedef struct {
 } DAW_SETTINGS;
 
 /* every row at its default, the cursor on the first */
-void daw_settings_init(DAW_SETTINGS *st);
+void daw_settings_init(DAW_SETTINGS *settings);
 
 /* the row index for a key, -1 for none */
 int daw_settings_find(const char *key);
@@ -87,28 +87,29 @@ int daw_settings_first(int section, int *count);
 
 /* the cursor delta rows on within its section, the section delta on (the
  * cursor to its first row) */
-void daw_settings_move(DAW_SETTINGS *st, int delta);
-void daw_settings_section(DAW_SETTINGS *st, int delta);
+void daw_settings_move(DAW_SETTINGS *settings, int delta);
+void daw_settings_section(DAW_SETTINGS *settings, int delta);
 
-/* row i's choices from names (n of them, the caller's: kept while
+/* row i's choices from names (`count` of them, the caller's: kept while
  * they're shown), the value kept */
-void daw_settings_choices(DAW_SETTINGS *st, int i, const char *const *names,
-                          int n);
+void daw_settings_choices(DAW_SETTINGS *settings, int i,
+                          const char *const *names, int count);
 
 /* row i a step on (delta steps; a choice the next, on / off flipped):
  * 1 when it changed */
-int daw_settings_step(DAW_SETTINGS *st, int i, int delta);
+int daw_settings_step(DAW_SETTINGS *settings, int i, int delta);
 /* row i from text (a number parsed and clamped, a choice matched by
  * name, case ignored; on / off, true / false, yes / no, 1 / 0): 1 when it
  * was a value (changed or not), 0 with why in err */
-int daw_settings_parse(DAW_SETTINGS *st, int i, const char *text, char *err,
-                       size_t cap);
+int daw_settings_parse(DAW_SETTINGS *settings, int i, const char *text,
+                       char *err, size_t cap);
 /* row i back to its default (set cleared) */
-void daw_settings_reset(DAW_SETTINGS *st, int i);
+void daw_settings_reset(DAW_SETTINGS *settings, int i);
 
 /* row i's value as text ("60 s", "off", "on", "nt-dark") */
-void daw_settings_text(const DAW_SETTINGS *st, int i, char *out, size_t cap);
+void daw_settings_text(const DAW_SETTINGS *settings, int i, char *out,
+                       size_t cap);
 /* a number clamped and put on its step (from min) */
-double daw_settings_clamp(const DAW_SETTING *d, double n);
+double daw_settings_clamp(const DAW_SETTING *setting, double n);
 
 #endif

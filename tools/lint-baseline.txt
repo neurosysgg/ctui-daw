@@ -6,10 +6,10 @@
 # a contract the callers keep: they pass a non-NULL object (the realtime
 # side's plan, a track, an opened driver); the NULL path is an earlier
 # allocation the caller already checked
-src/engine/automation.c: Null pointer dereference: t [cppcheck:ctunullpointer]
-src/engine/plan/plan_process.c: Null pointer dereference: pl [cppcheck:ctunullpointer]
-src/io/driver.c: Null pointer dereference: d [cppcheck:ctunullpointer]
-src/io/driver.c: Null pointer dereference: d [cppcheck:ctunullpointer]
+src/engine/automation.c: Null pointer dereference: track [cppcheck:ctunullpointer]
+src/engine/plan/plan_process.c: Null pointer dereference: plan [cppcheck:ctunullpointer]
+src/io/driver.c: Null pointer dereference: driver [cppcheck:ctunullpointer]
+src/io/driver.c: Null pointer dereference: driver [cppcheck:ctunullpointer]
 
 # the shared memory's audio area: floats at a 64-byte aligned offset past
 # the header, cast from its bytes
@@ -20,7 +20,7 @@ src/engine/bridge.c: Casting between char * and float * which have an incompatib
 # deps' readers set after rd grows, a plan's modulation targets written
 # before n_modts grows, realloc never to 0 in audio.c)
 src/engine/bridge.c: Dereference of null pointer [core.NullDereference]
-src/engine/bridge.c: Either the condition 'p->outputs' is redundant or there is possible null pointer dereference: p->outputs. [cppcheck:nullPointerRedundantCheck]
+src/engine/bridge.c: Either the condition 'proc->outputs' is redundant or there is possible null pointer dereference: proc->outputs. [cppcheck:nullPointerRedundantCheck]
 src/engine/plan/plan_control.c: 1st function call argument is an uninitialized value [core.CallAndMessage]
 src/engine/plan/plan_control.c: Assigned value is uninitialized [core.uninitialized.Assign]
 src/engine/plan/plan_deps.c: Dereference of null pointer [core.NullDereference]
@@ -31,12 +31,12 @@ src/io/audio.c: Attempt to release already released memory [unix.Malloc]
 
 # &s->field read as s == NULL: a smoothed parameter's slot is NULL only
 # for an id that isn't one, checked first
-src/engine/devices.c: Access to field 'mode' results in a dereference of a null pointer (loaded from variable 's') [core.NullDereference]
-src/engine/devices.c: Access to field 'rate' results in a dereference of a null pointer (loaded from variable 'd') [core.NullDereference]
+src/engine/devices.c: Access to field 'mode' results in a dereference of a null pointer (loaded from variable 'svf') [core.NullDereference]
+src/engine/devices.c: Access to field 'rate' results in a dereference of a null pointer (loaded from variable 'delay') [core.NullDereference]
 
 # a gain2 is only ever set on an op that has a gain; a plan that failed
 # to allocate one is thrown away, never run
-src/engine/plan/plan_process.c: Access to field 'moving' results in a dereference of a null pointer (loaded from variable 'g') [core.NullDereference]
+src/engine/plan/plan_process.c: Access to field 'moving' results in a dereference of a null pointer (loaded from variable 'gain') [core.NullDereference]
 
 # the spring IR's echo times add up in a double on purpose: an integer
 # counter (k * gap) would move the IR's bits; the loop ends on the gain
@@ -46,14 +46,14 @@ src/engine/effects/irgen.c: loop induction expression should not have floating-p
 # ids and params, the browser's entries), freed through an embedded
 # first member (a VST3 device's &v->t, an import job's &m->job, a pack
 # job's) or owned by the loader
-src/import/dawproject/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
-src/import/dawproject/dawproject_tracks.c: Memory leak: d [cppcheck:memleak]
-src/io/plugins/vst3dev.c: Memory leak: v [cppcheck:memleak]
-src/io/plugins/vst3dev.c: Memory leak: v [cppcheck:memleak]
-src/ui/browser.c: Memory leak: d [cppcheck:memleak]
-src/ui/screen/projects_view.c: Memory leak: m [cppcheck:memleak]
-src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
-src/ui/screen/screen_file.c: Memory leak: m [cppcheck:memleak]
+src/import/dawproject/dawproject_tracks.c: Memory leak: buf [cppcheck:memleak]
+src/import/dawproject/dawproject_tracks.c: Memory leak: buf [cppcheck:memleak]
+src/io/plugins/vst3dev.c: Memory leak: vtype [cppcheck:memleak]
+src/io/plugins/vst3dev.c: Memory leak: vtype [cppcheck:memleak]
+src/ui/browser.c: Memory leak: copy [cppcheck:memleak]
+src/ui/screen/projects_view.c: Memory leak: job [cppcheck:memleak]
+src/ui/screen/screen_file.c: Memory leak: job [cppcheck:memleak]
+src/ui/screen/screen_file.c: Memory leak: job [cppcheck:memleak]
 
 # fread until it returns 0: a short read is followed by one more that
 # returns 0 and ends the loop (ferror checked after it where it matters)
@@ -66,20 +66,20 @@ src/io/plugins/vst3scan.c: Read function called when stream is in EOF state. Fun
 
 # output arrays read only as far as the callee or the loop filled them
 src/import/folder.c: Uninitialized variable: layers [cppcheck:uninitvar]
-src/io/pw.c: Uninitialized variables: cp[p->patch[k].channel]->id.id, cp[p->patch[k].channel]->id.node, cp[p->patch[k].channel]->id.index, cp[p->patch[k].channel]->id.out, cp[p->patch[k].channel]->id.midi, cp[p->patch[k].channel]->id.physical [cppcheck:uninitvar]
+src/io/pw.c: Uninitialized variables: cp[pw->patch[k].channel]->id.id, cp[pw->patch[k].channel]->id.node, cp[pw->patch[k].channel]->id.index, cp[pw->patch[k].channel]->id.out, cp[pw->patch[k].channel]->id.midi, cp[pw->patch[k].channel]->id.physical [cppcheck:uninitvar]
 src/io/pw.c: Uninitialized variables: ports.id, ports.node, ports.index, ports.out, ports.midi, ports.physical [cppcheck:uninitvar]
 src/ui/screen/record_view.c: Uninitialized variable: pp [cppcheck:uninitvar]
 src/vst3/hostcore.c: Uninitialized variable: a_in [cppcheck:legacyUninitvar]
 src/vst3/hostcore.c: Uninitialized variable: a_out [cppcheck:legacyUninitvar]
 src/vst3/hosting.c: Uninitialized variable: id [cppcheck:uninitvar]
-src/vst3/hostcore.c: Uninitialized variable: s [cppcheck:uninitvar]
-tools/dawbench.c: Uninitialized variable: g->n_blocks [cppcheck:uninitvar]
+src/vst3/hostcore.c: Uninitialized variable: string128 [cppcheck:uninitvar]
+tools/dawbench.c: Uninitialized variable: graph->n_blocks [cppcheck:uninitvar]
 
 # a path the screen rules out: no track, no chain (an instrument's d NULL
 # first); daw_ui_fm_is checks d; FOLD / MUTE hits only on a real track
-src/ui/screen/chain_view.c: Access to field 'name' results in a dereference of a null pointer (loaded from variable 't') [core.NullDereference]
-src/ui/screen/fm_view.c: Access to field 'id' results in a dereference of a null pointer (loaded from variable 'd') [core.NullDereference]
-src/ui/screen/mixer_view.c: Access to field 'folded' results in a dereference of a null pointer (loaded from variable 't') [core.NullDereference]
+src/ui/screen/chain_view.c: Access to field 'name' results in a dereference of a null pointer (loaded from variable 'track') [core.NullDereference]
+src/ui/screen/fm_view.c: Access to field 'id' results in a dereference of a null pointer (loaded from variable 'device') [core.NullDereference]
+src/ui/screen/mixer_view.c: Access to field 'folded' results in a dereference of a null pointer (loaded from variable 'track') [core.NullDereference]
 
 # plugins.c reads a small file whole: rewind only after a good fseek /
 # ftell, errno never read

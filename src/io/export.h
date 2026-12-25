@@ -55,32 +55,34 @@ typedef struct DAW_EXPORT DAW_EXPORT;
 struct DAW_HOST;
 /* how many of the files set would write are there already, the first's path
  * in found: a screen asks before replacing them */
-int daw_export_taken(const DAW_PROJECT *p, const DAW_EXPORT_SET *set,
+int daw_export_taken(const DAW_PROJECT *project, const DAW_EXPORT_SET *set,
                      char *found, size_t cap);
-DAW_EXPORT *daw_export_open(const DAW_PROJECT *p, const DAW_EXPORT_SET *set,
+DAW_EXPORT *daw_export_open(const DAW_PROJECT *project,
+                            const DAW_EXPORT_SET *set,
                             const struct DAW_HOST *host, char *err,
                             size_t errlen);
 /* up to frames more rendered: 1 there's more, 0 done (the files
  * complete), -1 failed (the reason in err) */
-int daw_export_step(DAW_EXPORT *x, size_t frames, char *err, size_t errlen);
+int daw_export_step(DAW_EXPORT *export, size_t frames, char *err,
+                    size_t errlen);
 /* how far along, 0..1 (both passes) */
-double daw_export_progress(const DAW_EXPORT *x);
+double daw_export_progress(const DAW_EXPORT *export);
 /* the files written: how many, the n-th's path */
-size_t daw_export_count(const DAW_EXPORT *x);
-const char *daw_export_file(const DAW_EXPORT *x, size_t n);
-/* the gain (dB) normalizing gave file n, and whether it was held back to
+size_t daw_export_count(const DAW_EXPORT *export);
+const char *daw_export_file(const DAW_EXPORT *export, size_t idx);
+/* the gain (dB) normalizing gave file `idx`, and whether it was held back to
  * keep it under 0 dBFS */
-float daw_export_gain(const DAW_EXPORT *x, size_t n, int *capped);
+float daw_export_gain(const DAW_EXPORT *export, size_t idx, int *capped);
 /* the tracks sending to hardware (a MIDI Out with a port: m4a; an
  * External Instrument with a port or an input: m4c), whose
  * hardware an offline render can't play -- how many, their names ", "-
  * joined into buf; what they play rendered silent, the rest of them as
  * ever */
-size_t daw_export_hardware(const DAW_PROJECT *p, char *buf, size_t cap);
+size_t daw_export_hardware(const DAW_PROJECT *project, char *buf, size_t cap);
 /* track i does (its own chain, or a track in it when it's a group): what
  * a freeze or a bounce of it can't render */
-int daw_export_track_hardware(const DAW_PROJECT *p, size_t i);
+int daw_export_track_hardware(const DAW_PROJECT *project, size_t i);
 /* closed: a finished export's files kept, an unfinished one's removed */
-void daw_export_close(DAW_EXPORT *x);
+void daw_export_close(DAW_EXPORT *export);
 
 #endif

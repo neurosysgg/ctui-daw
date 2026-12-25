@@ -14,412 +14,480 @@
 #include "import/autosave.h"
 #include "screen_internal.h"
 
-const char *daw_screen_menu_text(SCREEN *s, const char *fmt, ...) {
-  if (s->n_menu_text >= (int)(sizeof s->menu_text / sizeof *s->menu_text)) {
+const char *daw_screen_menu_text(SCREEN *screen, const char *fmt, ...) {
+  if (screen->n_menu_text >=
+      (int)(sizeof screen->menu_text / sizeof *screen->menu_text)) {
     return "";
   }
-  char *t = s->menu_text[s->n_menu_text++];
-  va_list ap;
-  va_start(ap, fmt);
-  vsnprintf(t, sizeof s->menu_text[0], fmt, ap);
-  va_end(ap);
-  return t;
+
+  char *menu_text = screen->menu_text[screen->n_menu_text++];
+  va_list args;
+
+  va_start(args, fmt);
+  vsnprintf(menu_text, sizeof screen->menu_text[0], fmt, args);
+  va_end(args);
+
+  return menu_text;
 }
 
-void daw_screen_menu_show(SCREEN *s, int n, int row, int col) {
-  if (n <= 0) {
+void daw_screen_menu_show(SCREEN *screen, int count, int row, int col) {
+  if (count <= 0) {
     return;
   }
-  s->bar_open = -1;
-  s->menu.style = &s->menu_style;
-  ctui_popmenu_open(&s->menu, s->menu_items, n, row, col, s->popup_w.h,
-                    s->popup_w.w);
+
+  screen->bar_open = -1;
+  screen->menu.style = &screen->menu_style;
+  ctui_popmenu_open(&screen->menu, screen->menu_items, count, row, col,
+                    screen->popup_w.h, screen->popup_w.w);
 }
 
 /* --- the grid ----------------------------------------------------------- */
 
-DAW_ARR_GRIDSET *daw_screen_gridset(SCREEN *s, int view) {
-  return view ? &s->roll.time.grid : &s->view.grid;
+DAW_ARR_GRIDSET *daw_screen_gridset(SCREEN *screen, int view) {
+  return view ? &screen->roll.time.grid : &screen->view.grid;
 }
 
 /* view's grid now (the roll's on the song's bars, from its clip) */
-static DAW_ARR_GRID grid_of(SCREEN *s, int view) {
+static DAW_ARR_GRID grid_of(SCREEN *screen, int view) {
   if (!view) {
-    return daw_arr_grid(s->p, &s->view);
+    return daw_arr_grid(screen->p, &screen->view);
   }
-  DAW_ARR_VIEW v = s->roll.time;
-  v.left += s->roll_clip ? s->roll_clip->start : 0;
-  return daw_arr_grid(s->p, &v);
+
+  DAW_ARR_VIEW other_view = screen->roll.time;
+  other_view.left += screen->roll_clip ? screen->roll_clip->start : 0;
+  return daw_arr_grid(screen->p, &other_view);
 }
 
-int daw_screen_snaps(SCREEN *s, int view, unsigned mods) {
-  return daw_screen_gridset(s, view)->snap != ((mods & CTUI_MOD_ALT) != 0);
+int daw_screen_snaps(SCREEN *screen, int view, unsigned mods) {
+  return daw_screen_gridset(screen, view)->snap != ((mods & CTUI_MOD_ALT) != 0);
 }
 
 /* kept with the project (as the folds are), said on the status line */
-static void grid_changed(SCREEN *s, int view) {
-  const DAW_ARR_GRIDSET *g = daw_screen_gridset(s, view);
-  *(view ? &s->p->grid_roll : &s->p->grid_arrange) = *g;
+static void grid_changed(SCREEN *screen, int view) {
+  const DAW_ARR_GRIDSET *grids = daw_screen_gridset(screen, view);
+  *(view ? &screen->p->grid_roll : &screen->p->grid_arrange) = *grids;
   char name[32];
-  daw_arr_grid_name(grid_of(s, view), name, sizeof name);
-  snprintf(s->msg, sizeof s->msg, "%s grid: %s (%s%s)%s",
+
+  daw_arr_grid_name(grid_of(screen, view), name, sizeof name);
+  snprintf(screen->msg, sizeof screen->msg, "%s grid: %s (%s%s)%s",
            view ? "The roll's" : "The Arrangement's", name,
-           g->fixed ? "fixed" : daw_arr_width_name(g->width),
-           g->triplet ? ", triplets" : "", g->snap ? "" : "  snap off");
+           grids->fixed ? "fixed" : daw_arr_width_name(grids->width),
+           grids->triplet ? ", triplets" : "", grids->snap ? "" : "  snap off");
 }
 
-int daw_screen_grid_items(SCREEN *s, int view, CTUI_POPMENU_ITEM *sub) {
+int daw_screen_grid_items(SCREEN *screen, int view, CTUI_POPMENU_ITEM *sub) {
   static const char *const WIDTH[DAW_ARR_WIDTHS] = {
       "Narro&west", "&Narrow", "&Medium", "&Wide", "Wides&t"};
   static const char *const FIXED[DAW_ARR_FIXED_N] = {
       "&8 Bars", "&4 Bars", "&2 Bars", "&1 Bar", "1/2",
       "1/4",     "1/8",     "1/16",    "1/32"};
-  const DAW_ARR_GRIDSET *g = daw_screen_gridset(s, view);
-  int n = 0;
+  const DAW_ARR_GRIDSET *grids = daw_screen_gridset(screen, view);
+  int count = 0;
+
   for (int i = 0; i < DAW_ARR_WIDTHS; i++) {
-    sub[n++] = (CTUI_POPMENU_ITEM){
-        .label = daw_screen_menu_text(s, "Adaptive: %s", WIDTH[i]),
+    sub[count++] = (CTUI_POPMENU_ITEM){
+        .label = daw_screen_menu_text(screen, "Adaptive: %s", WIDTH[i]),
         .keys = i == 0 ? "Ctrl+1 Ctrl+2" : NULL,
         .act = DAW_SCREEN_ACT_GRID_WIDTH,
         .arg = view * 64 + i,
-        .flags = !g->fixed && g->width == i
+        .flags = !grids->fixed && grids->width == i
                      ? CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO
                      : 0};
   }
-  sub[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+
+  sub[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
   for (int i = 0; i < DAW_ARR_FIXED_N; i++) {
-    sub[n++] = (CTUI_POPMENU_ITEM){
-        .label = daw_screen_menu_text(s, "Fixed: %s", FIXED[i]),
+    sub[count++] = (CTUI_POPMENU_ITEM){
+        .label = daw_screen_menu_text(screen, "Fixed: %s", FIXED[i]),
         .keys = i == 0 ? "Ctrl+5" : NULL,
         .act = DAW_SCREEN_ACT_GRID_FIXED,
         .arg = view * 64 + i,
-        .flags = g->fixed == daw_arr_fixed[i]
+        .flags = grids->fixed == daw_arr_fixed[i]
                      ? CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO
                      : 0};
   }
-  sub[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  sub[n++] =
+
+  sub[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  sub[count++] =
       (CTUI_POPMENU_ITEM){.label = "T&riplet grid",
                           .keys = "Ctrl+3",
                           .act = DAW_SCREEN_ACT_GRID_TRIPLET,
                           .arg = view * 64,
-                          .flags = g->triplet ? CTUI_POPMENU_CHECKED : 0};
-  sub[n++] = (CTUI_POPMENU_ITEM){.label = "&Snap to grid",
-                                 .keys = "Ctrl+4",
-                                 .act = DAW_SCREEN_ACT_GRID_SNAP,
-                                 .arg = view * 64,
-                                 .flags = g->snap ? CTUI_POPMENU_CHECKED : 0};
-  return n;
+                          .flags = grids->triplet ? CTUI_POPMENU_CHECKED : 0};
+  sub[count++] =
+      (CTUI_POPMENU_ITEM){.label = "&Snap to grid",
+                          .keys = "Ctrl+4",
+                          .act = DAW_SCREEN_ACT_GRID_SNAP,
+                          .arg = view * 64,
+                          .flags = grids->snap ? CTUI_POPMENU_CHECKED : 0};
+
+  return count;
 }
 
 /* fixed at what the adaptive grid shows now (Ableton's ctrl+5) */
-static int fixed_now(SCREEN *s, int view) {
-  DAW_ARR_GRID g = grid_of(s, view);
-  if (g.bars) {
-    return g.bars >= 8 ? -8 : -g.bars;
+static int fixed_now(SCREEN *screen, int view) {
+  DAW_ARR_GRID grid = grid_of(screen, view);
+  if (grid.bars) {
+    return grid.bars >= 8 ? -8 : -grid.bars;
   }
-  const int64_t t =
-      daw_screen_gridset(s, view)->triplet ? g.ticks * 3 / 2 : g.ticks;
-  const int64_t d = t > 0 ? DAW_PPQN * 4 / t : 16;
-  return d < 2 ? 2 : (d > 32 ? 32 : (int)d);
+
+  const int64_t ticks = daw_screen_gridset(screen, view)->triplet
+                            ? grid.ticks * 3 / 2
+                            : grid.ticks;
+  const int64_t delta = ticks > 0 ? DAW_PPQN * 4 / ticks : 16;
+  return delta < 2 ? 2 : (delta > 32 ? 32 : (int)delta);
 }
 
-int daw_screen_grid_key(SCREEN *s, int view,
-                        const CTUI_KEYPRESS_EVENT_DATA *k) {
-  if (k->type != CTUI_KEY_CHAR || !(k->mods & CTUI_MOD_CTRL) || k->ch < '1' ||
-      k->ch > '5') {
+int daw_screen_grid_key(SCREEN *screen, int view,
+                        const CTUI_KEYPRESS_EVENT_DATA *keypress) {
+  if (keypress->type != CTUI_KEY_CHAR || !(keypress->mods & CTUI_MOD_CTRL) ||
+      keypress->ch < '1' || keypress->ch > '5') {
     return 0;
   }
-  DAW_ARR_GRIDSET *g = daw_screen_gridset(s, view);
-  switch (k->ch) {
+
+  DAW_ARR_GRIDSET *grids = daw_screen_gridset(screen, view);
+  switch (keypress->ch) {
   case '1':
   case '2':
-    daw_arr_grid_narrow(g, k->ch == '1' ? -1 : 1);
+    daw_arr_grid_narrow(grids, keypress->ch == '1' ? -1 : 1);
     break;
   case '3':
-    g->triplet = !g->triplet;
+    grids->triplet = !grids->triplet;
     break;
   case '4':
-    g->snap = !g->snap;
+    grids->snap = !grids->snap;
     break;
   default:
-    g->fixed = g->fixed ? 0 : fixed_now(s, view);
+    grids->fixed = grids->fixed ? 0 : fixed_now(screen, view);
     break;
   }
-  grid_changed(s, view);
+
+  grid_changed(screen, view);
   return 1;
 }
 
-static void grid_act(SCREEN *s, int act, int arg) {
-  const int view = arg / 64, what = arg % 64;
-  DAW_ARR_GRIDSET *g = daw_screen_gridset(s, view);
+static void grid_act(SCREEN *screen, int act, int arg) {
+  const int view = arg / 64;
+  const int what = arg % 64;
+  DAW_ARR_GRIDSET *grids = daw_screen_gridset(screen, view);
+
   switch (act) {
   case DAW_SCREEN_ACT_GRID_WIDTH:
-    g->fixed = 0;
-    g->width = what;
+    grids->fixed = 0;
+    grids->width = what;
     break;
   case DAW_SCREEN_ACT_GRID_FIXED:
-    g->fixed = daw_arr_fixed[what < DAW_ARR_FIXED_N ? what : 0];
+    grids->fixed = daw_arr_fixed[what < DAW_ARR_FIXED_N ? what : 0];
     break;
   case DAW_SCREEN_ACT_GRID_TRIPLET:
-    g->triplet = !g->triplet;
+    grids->triplet = !grids->triplet;
     break;
   default:
-    g->snap = !g->snap;
+    grids->snap = !grids->snap;
     break;
   }
-  grid_changed(s, view);
+
+  grid_changed(screen, view);
 }
 
 /* --- the tempo and meter ------------------------------------------------ */
 
 /* the point the playhead is in (a ramp's own in its steps): what the
  * transport's edits change */
-static const DAW_TEMPO_SEG *playing_seg(const SCREEN *s) {
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  return daw_tempo_map_point(m, daw_tempo_map_tick(m, s->st.frame));
+static const DAW_TEMPO_SEG *playing_seg(const SCREEN *screen) {
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  return daw_tempo_map_point(tempo_map,
+                             daw_tempo_map_tick(tempo_map, screen->st.frame));
 }
 
-static int64_t bar_at(const SCREEN *s, int64_t tick) {
-  int64_t bar, beat, rest;
-  daw_tempo_map_bbt(&s->p->tempo, tick, &bar, &beat, &rest);
+static int64_t bar_at(const SCREEN *screen, int64_t tick) {
+  int64_t bar;
+  int64_t beat;
+  int64_t rest;
+  daw_tempo_map_bbt(&screen->p->tempo, tick, &bar, &beat, &rest);
+
   return bar;
 }
 
 /* the bar's start at or before tick */
-static int64_t bar_start(const SCREEN *s, int64_t tick) {
-  const DAW_ARR_GRID bar = {daw_arr_bar_ticks(s->p, tick), 1};
-  return daw_arr_snap(s->p, bar, tick, -1);
+static int64_t bar_start(const SCREEN *screen, int64_t tick) {
+  const DAW_ARR_GRID bar = {daw_arr_bar_ticks(screen->p, tick), 1};
+  return daw_arr_snap(screen->p, bar, tick, -1);
 }
 
-int daw_screen_tempo_set(SCREEN *s, int64_t tick, uint32_t bpm_milli,
+int daw_screen_tempo_set(SCREEN *screen, int64_t tick, uint32_t bpm_milli,
                          uint32_t beats, uint32_t unit, uint64_t merge) {
-  DAW_TEMPO_MAP *m = &s->p->tempo;
-  const DAW_TEMPO_SEG was = *daw_tempo_map_point(m, tick);
+  DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const DAW_TEMPO_SEG was = *daw_tempo_map_point(tempo_map, tick);
   /* a point made inside a ramp ramps on, from the line's tempo there */
   const int split = was.tick != tick && was.ramp;
   const DAW_TEMPO rate =
-      bpm_milli ? daw_tempo_bpm(bpm_milli, s->p->rate)
-      : split   ? daw_tempo_bpm(daw_ui_tempo_bpm_at(s->p, tick), s->p->rate)
-                : was.rate;
-  const uint32_t b = beats ? beats : was.beats_per_bar;
-  const uint32_t u = beats ? unit : was.beat_unit;
+      bpm_milli ? daw_tempo_bpm(bpm_milli, screen->p->rate)
+      : split
+          ? daw_tempo_bpm(daw_ui_tempo_bpm_at(screen->p, tick), screen->p->rate)
+          : was.rate;
+  const uint32_t beats_per_bar = beats ? beats : was.beats_per_bar;
+  const uint32_t beat_unit = beats ? unit : was.beat_unit;
+
   if (was.tick == tick && was.rate.num == rate.num &&
-      was.rate.den == rate.den && was.beats_per_bar == b &&
-      was.beat_unit == u) {
+      was.rate.den == rate.den && was.beats_per_bar == beats_per_bar &&
+      was.beat_unit == beat_unit) {
     return 0;
   }
-  daw_edit_begin(s->h,
+
+  daw_edit_begin(screen->h,
                  was.tick != tick ? "Insert tempo change"
-                 : beats && (b != was.beats_per_bar || u != was.beat_unit)
+                 : beats && (beats_per_bar != was.beats_per_bar ||
+                             beat_unit != was.beat_unit)
                      ? "Set meter"
                      : "Set tempo",
                  merge);
-  daw_edit_touch_array(s->h, &m->segs, &m->n, &m->cap, sizeof *m->segs);
-  const int ok = daw_tempo_map_set_meter(m, tick, rate, b, u) &&
-                 (!split || daw_tempo_map_set_ramp(m, tick, 1));
-  daw_screen_done(s);
+  daw_edit_touch_array(screen->h, &tempo_map->segs, &tempo_map->n,
+                       &tempo_map->cap, sizeof *tempo_map->segs);
+  const int ok = daw_tempo_map_set_meter(tempo_map, tick, rate, beats_per_bar,
+                                         beat_unit) &&
+                 (!split || daw_tempo_map_set_ramp(tempo_map, tick, 1));
+
+  daw_screen_done(screen);
   if (!ok) {
-    snprintf(s->msg, sizeof s->msg, "Out of memory.");
+    snprintf(screen->msg, sizeof screen->msg, "Out of memory.");
     return 0;
   }
-  daw_screen_clips_changed(s); /* the song in the new time, the loop too */
+
+  daw_screen_clips_changed(screen); /* the song in the new time, the loop too */
   return 1;
 }
 
 /* "128 4/4", the BPM without trailing zeros */
-static void tempo_text(const SCREEN *s, const DAW_TEMPO_SEG *g, char *buf,
-                       size_t len) {
+static void tempo_text(const SCREEN *screen, const DAW_TEMPO_SEG *seg,
+                       char *buf, size_t len) {
   char bpm[32];
   snprintf(bpm, sizeof bpm, "%.2f",
-           daw_tempo_bpm_milli(g->rate, s->p->rate) / 1000.0);
-  char *e = bpm + strlen(bpm) - 1;
-  while (*e == '0') {
-    *e-- = '\0';
+           daw_tempo_bpm_milli(seg->rate, screen->p->rate) / 1000.0);
+  char *end = bpm + strlen(bpm) - 1;
+
+  while (*end == '0') {
+    *end-- = '\0';
   }
-  if (*e == '.') {
-    *e = '\0';
+
+  if (*end == '.') {
+    *end = '\0';
   }
-  snprintf(buf, len, "%s %u/%u", bpm, g->beats_per_bar,
-           g->beat_unit ? g->beat_unit : 4);
+
+  snprintf(buf, len, "%s %u/%u", bpm, seg->beats_per_bar,
+           seg->beat_unit ? seg->beat_unit : 4);
 }
 
-void daw_screen_tempo_prompt(SCREEN *s, int64_t at) {
-  const DAW_TEMPO_SEG *g =
-      at >= 0 ? daw_tempo_map_point(&s->p->tempo, at) : playing_seg(s);
-  tempo_text(s, g, s->text_in, sizeof s->text_in);
-  s->typing = 1;
-  s->typing_for = at >= 0 ? TYPE_TEMPO_AT : TYPE_TEMPO;
-  s->tempo_at = at;
+void daw_screen_tempo_prompt(SCREEN *screen, int64_t at) {
+  const DAW_TEMPO_SEG *seg = at >= 0
+                                 ? daw_tempo_map_point(&screen->p->tempo, at)
+                                 : playing_seg(screen);
+  tempo_text(screen, seg, screen->text_in, sizeof screen->text_in);
+  screen->typing = 1;
+  screen->typing_for = at >= 0 ? TYPE_TEMPO_AT : TYPE_TEMPO;
+  screen->tempo_at = at;
 }
 
-void daw_screen_tempo_typed(SCREEN *s) {
-  uint32_t bpm = 0, beats = 0, unit = 4;
-  const int got = daw_arr_tempo_parse(s->text_in, &bpm, &beats, &unit);
+void daw_screen_tempo_typed(SCREEN *screen) {
+  uint32_t bpm = 0;
+  uint32_t beats = 0;
+  uint32_t unit = 4;
+  const int got = daw_arr_tempo_parse(screen->text_in, &bpm, &beats, &unit);
+
   if (!got) {
-    snprintf(s->msg, sizeof s->msg,
+    snprintf(screen->msg, sizeof screen->msg,
              "Not a tempo or meter: %.200s (120, 3/4, 97.5 6/8; 20 .. 999 BPM)",
-             s->text_in);
+             screen->text_in);
     return;
   }
-  s->typing = 0;
-  const int64_t at =
-      s->typing_for == TYPE_TEMPO_AT ? s->tempo_at : playing_seg(s)->tick;
-  daw_screen_tempo_set(s, at, got & 1 ? bpm : 0, got & 2 ? beats : 0, unit, 0);
+
+  screen->typing = 0;
+  const int64_t at = screen->typing_for == TYPE_TEMPO_AT
+                         ? screen->tempo_at
+                         : playing_seg(screen)->tick;
+  daw_screen_tempo_set(screen, at, got & 1 ? bpm : 0, got & 2 ? beats : 0, unit,
+                       0);
   char now[48];
-  tempo_text(s, daw_tempo_map_point(&s->p->tempo, at), now, sizeof now);
-  snprintf(s->msg, sizeof s->msg, "%s from bar %lld (ctrl+Z takes it back).",
-           now, (long long)bar_at(s, at));
+
+  tempo_text(screen, daw_tempo_map_point(&screen->p->tempo, at), now,
+             sizeof now);
+  snprintf(screen->msg, sizeof screen->msg,
+           "%s from bar %lld (ctrl+Z takes it back).", now,
+           (long long)bar_at(screen, at));
 }
 
 /* the BPM the point from tick is, in thousandths */
-static uint32_t bpm_of(const SCREEN *s, int64_t tick) {
-  return daw_tempo_bpm_milli(daw_tempo_map_point(&s->p->tempo, tick)->rate,
-                             s->p->rate);
+static uint32_t bpm_of(const SCREEN *screen, int64_t tick) {
+  return daw_tempo_bpm_milli(daw_tempo_map_point(&screen->p->tempo, tick)->rate,
+                             screen->p->rate);
 }
 
-static uint32_t bpm_clamp(int64_t v) {
-  return (uint32_t)(v < DAW_ARR_BPM_MIN   ? DAW_ARR_BPM_MIN
-                    : v > DAW_ARR_BPM_MAX ? DAW_ARR_BPM_MAX
-                                          : v);
+static uint32_t bpm_clamp(int64_t value) {
+  return (uint32_t)(value < DAW_ARR_BPM_MIN   ? DAW_ARR_BPM_MIN
+                    : value > DAW_ARR_BPM_MAX ? DAW_ARR_BPM_MAX
+                                              : value);
 }
 
-void daw_screen_tempo_menu(SCREEN *s, int row, int col) {
-  s->n_menu_text = 0;
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const DAW_TEMPO_SEG *g = playing_seg(s);
-  CTUI_POPMENU_ITEM *it = s->menu_items;
-  int n = 0;
-  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Tempo and meter...",
-                                .keys = "T",
-                                .act = DAW_SCREEN_ACT_TEMPO_TYPE};
-  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Double the tempo",
-                                .act = DAW_SCREEN_ACT_TEMPO_SCALE,
-                                .arg = 2};
-  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Halve the tempo",
-                                .act = DAW_SCREEN_ACT_TEMPO_SCALE,
-                                .arg = -2};
-  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  s->menu_tick = bar_start(s, s->cursor);
-  it[n++] =
+void daw_screen_tempo_menu(SCREEN *screen, int row, int col) {
+  screen->n_menu_text = 0;
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const DAW_TEMPO_SEG *seg = playing_seg(screen);
+  CTUI_POPMENU_ITEM *items = screen->menu_items;
+  int count = 0;
+
+  items[count++] = (CTUI_POPMENU_ITEM){.label = "&Tempo and meter...",
+                                       .keys = "T",
+                                       .act = DAW_SCREEN_ACT_TEMPO_TYPE};
+  items[count++] = (CTUI_POPMENU_ITEM){.label = "&Double the tempo",
+                                       .act = DAW_SCREEN_ACT_TEMPO_SCALE,
+                                       .arg = 2};
+  items[count++] = (CTUI_POPMENU_ITEM){.label = "&Halve the tempo",
+                                       .act = DAW_SCREEN_ACT_TEMPO_SCALE,
+                                       .arg = -2};
+  items[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  screen->menu_tick = bar_start(screen, screen->cursor);
+  items[count++] =
       (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(
-                              s, "&Change from bar %lld (the cursor's)...",
-                              (long long)bar_at(s, s->menu_tick)),
+                              screen, "&Change from bar %lld (the cursor's)...",
+                              (long long)bar_at(screen, screen->menu_tick)),
                           .act = DAW_SCREEN_ACT_TEMPO_AT};
-  const size_t i = (size_t)(g - m->segs);
+  const size_t i = (size_t)(seg - tempo_map->segs);
+
   if (i > 0) {
-    it[n++] = (CTUI_POPMENU_ITEM){
-        .label = daw_screen_menu_text(s, "&Remove the change at bar %lld",
-                                      (long long)bar_at(s, g->tick)),
+    items[count++] = (CTUI_POPMENU_ITEM){
+        .label = daw_screen_menu_text(screen, "&Remove the change at bar %lld",
+                                      (long long)bar_at(screen, seg->tick)),
         .act = DAW_SCREEN_ACT_TEMPO_DROP,
         .arg = (int)i};
   }
-  if (daw_tempo_map_next(m, g)) {
+
+  if (daw_tempo_map_next(tempo_map, seg)) {
     const int gi = (int)i;
-    it[n++] = (CTUI_POPMENU_ITEM){.label = g->ramp ? "&Step at the next change"
-                                                   : "&Ramp to the next change",
-                                  .act = DAW_SCREEN_ACT_TEMPO_RAMP,
-                                  .arg = gi * 2 + !g->ramp};
+    items[count++] =
+        (CTUI_POPMENU_ITEM){.label = seg->ramp ? "&Step at the next change"
+                                               : "&Ramp to the next change",
+                            .act = DAW_SCREEN_ACT_TEMPO_RAMP,
+                            .arg = gi * 2 + !seg->ramp};
   }
-  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  it[n++] =
-      (CTUI_POPMENU_ITEM){.label = s->p->tempo_lane ? "&Hide the tempo lane"
+
+  items[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  items[count++] = (CTUI_POPMENU_ITEM){.label = screen->p->tempo_lane
+                                                    ? "&Hide the tempo lane"
                                                     : "&Show the tempo lane",
-                          .keys = "Alt+T",
-                          .act = DAW_SCREEN_ACT_TEMPO_LANE};
-  daw_screen_menu_show(s, n, row, col);
+                                       .keys = "Alt+T",
+                                       .act = DAW_SCREEN_ACT_TEMPO_LANE};
+  daw_screen_menu_show(screen, count, row, col);
 }
 
-void daw_screen_ruler_menu(SCREEN *s, int64_t tick, int row, int col) {
-  s->n_menu_text = 0;
-  const int64_t at = bar_start(s, tick);
-  const long long bar = (long long)bar_at(s, at);
-  s->menu_tick = at;
-  s->menu_view = 0;
-  CTUI_POPMENU_ITEM *it = s->menu_items;
-  int n = daw_screen_range_ruler_items(s, it, tick);
-  it[n++] = (CTUI_POPMENU_ITEM){
-      .label = daw_screen_menu_text(s, "&Loop bar %lld", bar),
+void daw_screen_ruler_menu(SCREEN *screen, int64_t tick, int row, int col) {
+  screen->n_menu_text = 0;
+  const int64_t at = bar_start(screen, tick);
+  const long long bar = (long long)bar_at(screen, at);
+
+  screen->menu_tick = at;
+  screen->menu_view = 0;
+  CTUI_POPMENU_ITEM *items = screen->menu_items;
+  int count = daw_screen_range_ruler_items(screen, items, tick);
+
+  items[count++] = (CTUI_POPMENU_ITEM){
+      .label = daw_screen_menu_text(screen, "&Loop bar %lld", bar),
       .act = DAW_SCREEN_ACT_LOOP_BAR};
-  it[n++] = (CTUI_POPMENU_ITEM){.label = "Loop &off",
-                                .keys = "Ctrl+L",
-                                .act = DAW_SCREEN_ACT_LOOP_OFF,
-                                .flags = s->p->looping ? 0 : CTUI_POPMENU_OFF};
-  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  it[n++] = (CTUI_POPMENU_ITEM){
-      .label = daw_screen_menu_text(s, "&Tempo / meter from bar %lld...", bar),
-      .act = DAW_SCREEN_ACT_TEMPO_AT};
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  for (size_t i = 1; i < m->n; i++) {
-    if (!m->segs[i].step && m->segs[i].tick >= at &&
-        m->segs[i].tick < at + daw_arr_bar_ticks(s->p, at)) {
+  items[count++] =
+      (CTUI_POPMENU_ITEM){.label = "Loop &off",
+                          .keys = "Ctrl+L",
+                          .act = DAW_SCREEN_ACT_LOOP_OFF,
+                          .flags = screen->p->looping ? 0 : CTUI_POPMENU_OFF};
+  items[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  items[count++] =
+      (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(
+                              screen, "&Tempo / meter from bar %lld...", bar),
+                          .act = DAW_SCREEN_ACT_TEMPO_AT};
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+
+  for (size_t i = 1; i < tempo_map->n; i++) {
+    if (!tempo_map->segs[i].step && tempo_map->segs[i].tick >= at &&
+        tempo_map->segs[i].tick < at + daw_arr_bar_ticks(screen->p, at)) {
       char now[48];
-      tempo_text(s, &m->segs[i], now, sizeof now);
-      it[n++] = (CTUI_POPMENU_ITEM){
-          .label = daw_screen_menu_text(s, "&Remove the change here (%s)", now),
-          .act = DAW_SCREEN_ACT_TEMPO_DROP,
-          .arg = (int)i};
+      tempo_text(screen, &tempo_map->segs[i], now, sizeof now);
+      items[count++] =
+          (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(
+                                  screen, "&Remove the change here (%s)", now),
+                              .act = DAW_SCREEN_ACT_TEMPO_DROP,
+                              .arg = (int)i};
     }
   }
-  it[n++] = (CTUI_POPMENU_ITEM){.label = "Tempo &and meter (the playhead's)...",
-                                .keys = "T",
-                                .act = DAW_SCREEN_ACT_TEMPO_TYPE};
-  it[n++] =
-      (CTUI_POPMENU_ITEM){.label = s->p->tempo_lane ? "&Hide the tempo lane"
+
+  items[count++] =
+      (CTUI_POPMENU_ITEM){.label = "Tempo &and meter (the playhead's)...",
+                          .keys = "T",
+                          .act = DAW_SCREEN_ACT_TEMPO_TYPE};
+  items[count++] = (CTUI_POPMENU_ITEM){.label = screen->p->tempo_lane
+                                                    ? "&Hide the tempo lane"
                                                     : "&Show the tempo lane",
-                          .keys = "Alt+T",
-                          .act = DAW_SCREEN_ACT_TEMPO_LANE};
-  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  const int k = daw_screen_grid_items(s, 0, s->menu_sub[4]);
-  it[n++] = (CTUI_POPMENU_ITEM){
-      .label = "&Grid", .sub = s->menu_sub[4], .sub_count = k};
-  daw_screen_menu_show(s, n, row, col);
+                                       .keys = "Alt+T",
+                                       .act = DAW_SCREEN_ACT_TEMPO_LANE};
+  items[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  const int idx = daw_screen_grid_items(screen, 0, screen->menu_sub[4]);
+
+  items[count++] = (CTUI_POPMENU_ITEM){
+      .label = "&Grid", .sub = screen->menu_sub[4], .sub_count = idx};
+  daw_screen_menu_show(screen, count, row, col);
 }
 
-static void tempo_act(SCREEN *s, int act, int arg) {
+static void tempo_act(SCREEN *screen, int act, int arg) {
   switch (act) {
   case DAW_SCREEN_ACT_TEMPO_TYPE:
-    daw_screen_tempo_prompt(s, -1);
+    daw_screen_tempo_prompt(screen, -1);
     return;
   case DAW_SCREEN_ACT_TEMPO_SCALE: {
-    const int64_t at = playing_seg(s)->tick;
-    const int64_t bpm = bpm_of(s, at);
-    daw_screen_tempo_set(s, at, bpm_clamp(arg > 0 ? bpm * 2 : bpm / 2), 0, 0,
-                         0);
+    const int64_t at = playing_seg(screen)->tick;
+    const int64_t bpm = bpm_of(screen, at);
+
+    daw_screen_tempo_set(screen, at, bpm_clamp(arg > 0 ? bpm * 2 : bpm / 2), 0,
+                         0, 0);
     return;
   }
+
   case DAW_SCREEN_ACT_TEMPO_AT:
-    daw_screen_tempo_prompt(s, s->menu_tick);
+    daw_screen_tempo_prompt(screen, screen->menu_tick);
     return;
   case DAW_SCREEN_ACT_TEMPO_DROP: {
-    DAW_TEMPO_MAP *m = &s->p->tempo;
-    if (arg <= 0 || (size_t)arg >= m->n) {
+    DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+    if (arg <= 0 || (size_t)arg >= tempo_map->n) {
       return;
     }
-    daw_screen_edit(s, "Remove tempo change");
-    daw_edit_touch_array(s->h, &m->segs, &m->n, &m->cap, sizeof *m->segs);
-    daw_tempo_map_remove(m, (size_t)arg);
-    daw_screen_done(s);
-    daw_screen_clips_changed(s);
+
+    daw_screen_edit(screen, "Remove tempo change");
+    daw_edit_touch_array(screen->h, &tempo_map->segs, &tempo_map->n,
+                         &tempo_map->cap, sizeof *tempo_map->segs);
+    daw_tempo_map_remove(tempo_map, (size_t)arg);
+    daw_screen_done(screen);
+    daw_screen_clips_changed(screen);
+
     return;
   }
+
   case DAW_SCREEN_ACT_TEMPO_RAMP: {
-    const DAW_TEMPO_MAP *m = &s->p->tempo;
+    const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
     const size_t i = (size_t)(arg / 2);
-    if (arg >= 0 && i < m->n && !m->segs[i].step) {
-      daw_screen_tempo_ramp(s, m->segs[i].tick, arg & 1);
+
+    if (arg >= 0 && i < tempo_map->n && !tempo_map->segs[i].step) {
+      daw_screen_tempo_ramp(screen, tempo_map->segs[i].tick, arg & 1);
     }
+
     return;
   }
+
   case DAW_SCREEN_ACT_TEMPO_LANE:
-    daw_screen_tempo_lane_toggle(s);
+    daw_screen_tempo_lane_toggle(screen);
     return;
   case DAW_SCREEN_ACT_LOOP_BAR:
-    daw_screen_loop_set(s, 1, s->menu_tick,
-                        s->menu_tick + daw_arr_bar_ticks(s->p, s->menu_tick));
+    daw_screen_loop_set(screen, 1, screen->menu_tick,
+                        screen->menu_tick +
+                            daw_arr_bar_ticks(screen->p, screen->menu_tick));
     return;
   default: /* DAW_SCREEN_ACT_LOOP_OFF */
-    daw_screen_loop_set(s, 0, s->p->loop[0], s->p->loop[1]);
+    daw_screen_loop_set(screen, 0, screen->p->loop[0], screen->p->loop[1]);
     return;
   }
 }
@@ -428,212 +496,283 @@ static void tempo_act(SCREEN *s, int act, int arg) {
 
 static int on(int col, int at, int w) { return col >= at && col < at + w; }
 
-int daw_screen_transport_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                               int col) {
-  const int bpm = on(col, s->bpm_col, s->bpm_w);
-  const int met = on(col, s->meter_col, s->meter_w);
-  const int key = on(col, s->key_col, s->key_w);
+int daw_screen_transport_mouse(SCREEN *screen,
+                               const CTUI_MOUSE_EVENT_DATA *mouse, int col) {
+  const int bpm = on(col, screen->bpm_col, screen->bpm_w);
+  const int met = on(col, screen->meter_col, screen->meter_w);
+  const int key = on(col, screen->key_col, screen->key_w);
+
   if (!bpm && !met && !key) {
     return 0;
   }
-  const int fine = (m->mods & CTUI_MOD_SHIFT) != 0;
-  const DAW_TEMPO_SEG *g = playing_seg(s);
-  if (m->action == CTUI_MOUSE_SCROLL_UP ||
-      m->action == CTUI_MOUSE_SCROLL_DOWN) {
-    const int dir = m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
-    const uint64_t merge = 0x7e3b0ull ^ ((uint64_t)g->tick << 8) ^ s->gesture;
+
+  const int fine = (mouse->mods & CTUI_MOD_SHIFT) != 0;
+  const DAW_TEMPO_SEG *seg = playing_seg(screen);
+
+  if (mouse->action == CTUI_MOUSE_SCROLL_UP ||
+      mouse->action == CTUI_MOUSE_SCROLL_DOWN) {
+    const int dir = mouse->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1;
+    const uint64_t merge =
+        0x7e3b0ull ^ ((uint64_t)seg->tick << 8) ^ screen->gesture;
+
     if (bpm) {
       daw_screen_tempo_set(
-          s, g->tick, bpm_clamp(bpm_of(s, g->tick) + dir * (fine ? 100 : 1000)),
-          0, 0, merge);
-    } else if (met) {
-      const int64_t b = (int64_t)g->beats_per_bar + dir;
+          screen, seg->tick,
+          bpm_clamp(bpm_of(screen, seg->tick) + dir * (fine ? 100 : 1000)), 0,
+          0, merge);
+    }
+
+    else if (met) {
+      const int64_t b = (int64_t)seg->beats_per_bar + dir;
       if (b >= 1 && b <= 64) {
-        daw_screen_tempo_set(s, g->tick, 0, (uint32_t)b, g->beat_unit, merge);
+        daw_screen_tempo_set(screen, seg->tick, 0, (uint32_t)b, seg->beat_unit,
+                             merge);
       }
     }
+
     return 1;
   }
-  if (m->action != CTUI_MOUSE_PRESS) {
+
+  if (mouse->action != CTUI_MOUSE_PRESS) {
     return 1;
   }
-  s->gesture++;
+
+  screen->gesture++;
   if (key) {
-    daw_screen_key_menu(s, m->row + 1, m->col);
-  } else if (m->button == 2) {
-    daw_screen_tempo_menu(s, m->row + 1, m->col);
-  } else if (m->button == 0 && met) {
-    daw_screen_tempo_prompt(s, -1);
-  } else if (m->button == 0) {
+    daw_screen_key_menu(screen, mouse->row + 1, mouse->col);
+  }
+
+  else if (mouse->button == 2) {
+    daw_screen_tempo_menu(screen, mouse->row + 1, mouse->col);
+  }
+
+  else if (mouse->button == 0 && met) {
+    daw_screen_tempo_prompt(screen, -1);
+  }
+
+  else if (mouse->button == 0) {
     /* dragged across: a BPM a column (shift: a tenth); a click types */
-    s->td.on = 1;
-    s->td.moved = 0;
-    s->td.x0 = m->col;
-    s->td.tick = g->tick;
-    s->td.bpm0 = bpm_of(s, g->tick);
+    screen->td.on = 1;
+    screen->td.moved = 0;
+    screen->td.x0 = mouse->col;
+    screen->td.tick = seg->tick;
+    screen->td.bpm0 = bpm_of(screen, seg->tick);
     ctui_pointer_shape("ew-resize");
   }
+
   return 1;
 }
 
-int daw_screen_tempo_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
-  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
-    const int d = m->col - s->td.x0;
-    if (d) {
-      s->td.moved = 1;
+int daw_screen_tempo_drag(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse) {
+  if (mouse->action == CTUI_MOUSE_MOTION && mouse->button == 0) {
+    const int delta = mouse->col - screen->td.x0;
+    if (delta) {
+      screen->td.moved = 1;
     }
-    const int step = (m->mods & CTUI_MOD_SHIFT) ? 100 : 1000;
-    daw_screen_tempo_set(s, s->td.tick,
-                         bpm_clamp((int64_t)s->td.bpm0 + (int64_t)d * step), 0,
-                         0, 0x7e3d0ull ^ s->gesture);
+
+    const int step = (mouse->mods & CTUI_MOD_SHIFT) ? 100 : 1000;
+    daw_screen_tempo_set(
+        screen, screen->td.tick,
+        bpm_clamp((int64_t)screen->td.bpm0 + (int64_t)delta * step), 0, 0,
+        0x7e3d0ull ^ screen->gesture);
     return 1;
   }
-  if (m->action != CTUI_MOUSE_RELEASE && m->button >= 0) {
+
+  if (mouse->action != CTUI_MOUSE_RELEASE && mouse->button >= 0) {
     return 1;
   }
-  s->td.on = 0;
-  s->gesture++;
+
+  screen->td.on = 0;
+  screen->gesture++;
   ctui_pointer_shape("default");
-  if (!s->td.moved) {
-    daw_screen_tempo_prompt(s, -1);
+
+  if (!screen->td.moved) {
+    daw_screen_tempo_prompt(screen, -1);
   }
+
   return 1;
 }
 
 /* --- the song's key ----------------------------------------------------- */
 
-int daw_screen_key_items(SCREEN *s, CTUI_POPMENU_ITEM *sub, int fit) {
-  CTUI_POPMENU_ITEM *roots = s->menu_sub[6], *scales = s->menu_sub[7];
+int daw_screen_key_items(SCREEN *screen, CTUI_POPMENU_ITEM *sub, int fit) {
+  CTUI_POPMENU_ITEM *roots = screen->menu_sub[6];
+  CTUI_POPMENU_ITEM *scales = screen->menu_sub[7];
+
   for (int i = 0; i < 12; i++) {
-    roots[i] = (CTUI_POPMENU_ITEM){
-        .label = daw_key_name(i),
-        .act = DAW_SCREEN_ACT_KEY_ROOT,
-        .arg = i,
-        .flags = s->p->key_root == i ? CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO
-                                     : 0};
+    roots[i] = (CTUI_POPMENU_ITEM){.label = daw_key_name(i),
+                                   .act = DAW_SCREEN_ACT_KEY_ROOT,
+                                   .arg = i,
+                                   .flags = screen->p->key_root == i
+                                                ? CTUI_POPMENU_CHECKED |
+                                                      CTUI_POPMENU_RADIO
+                                                : 0};
   }
+
   for (int i = 0; i < DAW_SCALES; i++) {
     scales[i] = (CTUI_POPMENU_ITEM){
         .label = i ? daw_scales[i].name : "None (every pitch)",
         .act = DAW_SCREEN_ACT_KEY_SCALE,
         .arg = i,
-        .flags = s->p->key_scale == i
+        .flags = screen->p->key_scale == i
                      ? CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO
                      : 0};
   }
-  const int none = !s->p->key_scale;
-  int n = 0;
-  sub[n++] =
-      (CTUI_POPMENU_ITEM){.label = daw_screen_menu_text(
-                              s, "&Root: %s", daw_key_name(s->p->key_root)),
-                          .sub = roots,
-                          .sub_count = 12};
-  sub[n++] = (CTUI_POPMENU_ITEM){
+
+  const int none = !screen->p->key_scale;
+  int count = 0;
+
+  sub[count++] = (CTUI_POPMENU_ITEM){
+      .label = daw_screen_menu_text(screen, "&Root: %s",
+                                    daw_key_name(screen->p->key_root)),
+      .sub = roots,
+      .sub_count = 12};
+  sub[count++] = (CTUI_POPMENU_ITEM){
       .label = daw_screen_menu_text(
-          s, "&Scale: %s", none ? "none" : daw_scales[s->p->key_scale].name),
+          screen, "&Scale: %s",
+          none ? "none" : daw_scales[screen->p->key_scale].name),
       .sub = scales,
       .sub_count = DAW_SCALES};
-  sub[n++] =
-      (CTUI_POPMENU_ITEM){.label = "&Lock the notes to the key",
-                          .act = DAW_SCREEN_ACT_KEY_LOCK,
-                          .flags = (s->p->key_lock ? CTUI_POPMENU_CHECKED : 0) |
-                                   (none ? CTUI_POPMENU_OFF : 0)};
+  sub[count++] = (CTUI_POPMENU_ITEM){
+      .label = "&Lock the notes to the key",
+      .act = DAW_SCREEN_ACT_KEY_LOCK,
+      .flags = (screen->p->key_lock ? CTUI_POPMENU_CHECKED : 0) |
+               (none ? CTUI_POPMENU_OFF : 0)};
+
   if (fit) {
-    sub[n++] = (CTUI_POPMENU_ITEM){
+    sub[count++] = (CTUI_POPMENU_ITEM){
         .label = "&Fit notes to the key",
         .act = DAW_SCREEN_ACT_KEY_FIT,
-        .flags = none || !s->roll_clip ? CTUI_POPMENU_OFF : 0};
+        .flags = none || !screen->roll_clip ? CTUI_POPMENU_OFF : 0};
   }
-  return n;
+
+  return count;
 }
 
-void daw_screen_key_menu(SCREEN *s, int row, int col) {
-  s->n_menu_text = 0;
-  const int n = daw_screen_key_items(s, s->menu_items, 0);
-  daw_screen_menu_show(s, n, row, col);
+void daw_screen_key_menu(SCREEN *screen, int row, int col) {
+  screen->n_menu_text = 0;
+  const int count = daw_screen_key_items(screen, screen->menu_items, 0);
+
+  daw_screen_menu_show(screen, count, row, col);
 }
 
-static void key_act(SCREEN *s, int act, int arg) {
-  DAW_PROJECT *p = s->p;
+static void key_act(SCREEN *screen, int act, int arg) {
+  DAW_PROJECT *project = screen->p;
   if (act == DAW_SCREEN_ACT_KEY_FIT) {
-    daw_screen_roll_act(s, DAW_SCREEN_ROLL_FIT); /* the roll's */
+    daw_screen_roll_act(screen, DAW_SCREEN_ROLL_FIT); /* the roll's */
     return;
   }
-  int *field = act == DAW_SCREEN_ACT_KEY_ROOT    ? &p->key_root
-               : act == DAW_SCREEN_ACT_KEY_SCALE ? &p->key_scale
-                                                 : &p->key_lock;
-  const int to = act == DAW_SCREEN_ACT_KEY_LOCK ? !p->key_lock : arg;
+
+  int *field = act == DAW_SCREEN_ACT_KEY_ROOT    ? &project->key_root
+               : act == DAW_SCREEN_ACT_KEY_SCALE ? &project->key_scale
+                                                 : &project->key_lock;
+  const int to = act == DAW_SCREEN_ACT_KEY_LOCK ? !project->key_lock : arg;
+
   if (*field == to) {
     return;
   }
-  daw_screen_edit(s, act == DAW_SCREEN_ACT_KEY_LOCK ? "Key lock" : "Set key");
-  daw_edit_touch(s->h, field, sizeof *field);
+
+  daw_screen_edit(screen,
+                  act == DAW_SCREEN_ACT_KEY_LOCK ? "Key lock" : "Set key");
+  daw_edit_touch(screen->h, field, sizeof *field);
   *field = to;
-  if (act == DAW_SCREEN_ACT_KEY_SCALE && !to && p->key_lock) {
-    daw_edit_touch(s->h, &p->key_lock, sizeof p->key_lock);
-    p->key_lock = 0; /* no key: nothing to lock to */
+
+  if (act == DAW_SCREEN_ACT_KEY_SCALE && !to && project->key_lock) {
+    daw_edit_touch(screen->h, &project->key_lock, sizeof project->key_lock);
+    project->key_lock = 0; /* no key: nothing to lock to */
   }
-  daw_screen_done(s);
+
+  daw_screen_done(screen);
   if (act != DAW_SCREEN_ACT_KEY_LOCK) {
-    daw_screen_reinstall(s); /* the MIDI effects read it (d11) */
+    daw_screen_reinstall(screen); /* the MIDI effects read it (d11) */
   }
-  if (!p->key_scale) {
-    snprintf(s->msg, sizeof s->msg, "No key: every pitch alike.");
-  } else {
-    snprintf(s->msg, sizeof s->msg, "Key %s %s%s", daw_key_name(p->key_root),
-             daw_scales[p->key_scale].name,
-             p->key_lock ? ": the roll keeps notes in it"
-                         : " (lock it to keep notes in it)");
+
+  if (!project->key_scale) {
+    snprintf(screen->msg, sizeof screen->msg, "No key: every pitch alike.");
+  }
+
+  else {
+    snprintf(screen->msg, sizeof screen->msg, "Key %s %s%s",
+             daw_key_name(project->key_root),
+             daw_scales[project->key_scale].name,
+             project->key_lock ? ": the roll keeps notes in it"
+                               : " (lock it to keep notes in it)");
   }
 }
 
 /* --- the dispatch ------------------------------------------------------- */
 
-int daw_screen_menus_do(SCREEN *s, const CTUI_POPMENU_ITEM *it) {
-  const int act = it->act;
+int daw_screen_menus_do(SCREEN *screen, const CTUI_POPMENU_ITEM *items) {
+  const int act = items->act;
   if (act == DAW_SCREEN_ACT_BAR) {
-    daw_screen_bar_do(s, it->arg);
+    daw_screen_bar_do(screen, items->arg);
     return 1;
   }
+
   if (act == DAW_SCREEN_ACT_RECOVER) {
-    if (it->arg) {
-      daw_screen_recover(s, s->auto_old);
-    } else {
-      daw_autosave_answered(s->auto_old);
-      snprintf(s->msg, sizeof s->msg, "Dropped (a copy stays beside it).");
+    if (items->arg) {
+      daw_screen_recover(screen, screen->auto_old);
     }
-  } else if (act >= DAW_SCREEN_ACT_GRID_WIDTH &&
-             act <= DAW_SCREEN_ACT_GRID_SNAP) {
-    grid_act(s, act, it->arg);
-  } else if (act >= DAW_SCREEN_ACT_TEMPO_TYPE &&
-             act <= DAW_SCREEN_ACT_LOOP_OFF) {
-    tempo_act(s, act, it->arg);
-  } else if (act >= DAW_SCREEN_ACT_KEY_ROOT && act <= DAW_SCREEN_ACT_KEY_FIT) {
-    key_act(s, act, it->arg);
-  } else if (act == DAW_SCREEN_ACT_ARR) {
-    daw_screen_arranger_act(s, it->arg);
-  } else if (act == DAW_SCREEN_ACT_ROLL) {
-    daw_screen_roll_act(s, it->arg);
-  } else if (act == DAW_SCREEN_ACT_DEV) {
-    daw_screen_device_act(s, s->mfor.dev, it->arg);
-  } else if (act == DAW_SCREEN_ACT_FREEZE_TAIL) {
-    s->p->freeze_tail_ms = it->arg > 0 ? (uint32_t)it->arg : 0;
-    snprintf(s->msg, sizeof s->msg,
-             it->arg > 0 ? "Freezing renders %.0f s of tail."
-                         : "Freezing renders the tail until "
-                           "it's quiet (or as long as its "
-                           "devices say).",
-             it->arg / 1000.0);
-  } else if (act == DAW_SCREEN_ACT_DEV_ADD) {
-    if (it->arg >= 0 && (size_t)it->arg < s->pk.n) {
-      const DAW_PICK_ENTRY *e = &s->pk.e[it->arg];
-      daw_screen_add_device(s, e->type, e->instrument, s->mfor.dev);
+
+    else {
+      daw_autosave_answered(screen->auto_old);
+      snprintf(screen->msg, sizeof screen->msg,
+               "Dropped (a copy stays beside it).");
     }
-  } else if (act == DAW_SCREEN_ACT_PICKER) {
-    daw_screen_open_picker(s);
-    s->pick_after = s->mfor.into && s->mfor.dev ? s->mfor.dev->id : 0;
-  } else {
+  }
+
+  else if (act >= DAW_SCREEN_ACT_GRID_WIDTH &&
+           act <= DAW_SCREEN_ACT_GRID_SNAP) {
+    grid_act(screen, act, items->arg);
+  }
+
+  else if (act >= DAW_SCREEN_ACT_TEMPO_TYPE && act <= DAW_SCREEN_ACT_LOOP_OFF) {
+    tempo_act(screen, act, items->arg);
+  }
+
+  else if (act >= DAW_SCREEN_ACT_KEY_ROOT && act <= DAW_SCREEN_ACT_KEY_FIT) {
+    key_act(screen, act, items->arg);
+  }
+
+  else if (act == DAW_SCREEN_ACT_ARR) {
+    daw_screen_arranger_act(screen, items->arg);
+  }
+
+  else if (act == DAW_SCREEN_ACT_ROLL) {
+    daw_screen_roll_act(screen, items->arg);
+  }
+
+  else if (act == DAW_SCREEN_ACT_DEV) {
+    daw_screen_device_act(screen, screen->mfor.dev, items->arg);
+  }
+
+  else if (act == DAW_SCREEN_ACT_FREEZE_TAIL) {
+    screen->p->freeze_tail_ms = items->arg > 0 ? (uint32_t)items->arg : 0;
+    snprintf(screen->msg, sizeof screen->msg,
+             items->arg > 0 ? "Freezing renders %.0f s of tail."
+                            : "Freezing renders the tail until "
+                              "it's quiet (or as long as its "
+                              "devices say).",
+             items->arg / 1000.0);
+  }
+
+  else if (act == DAW_SCREEN_ACT_DEV_ADD) {
+    if (items->arg >= 0 && (size_t)items->arg < screen->pk.n) {
+      const DAW_PICK_ENTRY *entry = &screen->pk.e[items->arg];
+      daw_screen_add_device(screen, entry->type, entry->instrument,
+                            screen->mfor.dev);
+    }
+  }
+
+  else if (act == DAW_SCREEN_ACT_PICKER) {
+    daw_screen_open_picker(screen);
+    screen->pick_after =
+        screen->mfor.into && screen->mfor.dev ? screen->mfor.dev->id : 0;
+  }
+
+  else {
     return 0;
   }
+
   return 1;
 }

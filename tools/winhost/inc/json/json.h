@@ -7,7 +7,7 @@
 
 #include "json/buf.h"
 
-/* s (UTF-8) as a JSON string: ctui_json_quote's escapes */
-void ctui_json_quote(CTUI_BUF *b, const char *s);
+/* `text` (UTF-8) as a JSON string: ctui_json_quote's escapes */
+void ctui_json_quote(CTUI_BUF *buf, const char *text);
 
 #endif

@@ -20,14 +20,14 @@ typedef struct {
   const char *what;         /* static */
 } DAW_HELP_LINE;
 
-/* the lines, sections in order (a header, its keys); their count. km: the
+/* the lines, sections in order (a header, its keys); their count. `actmap`: the
  * global commands' keys -- a row of one that's rebound shows its keys --
  * or NULL (every row as written) */
-int daw_help_lines(DAW_HELP_LINE *out, int cap, const DAW_ACTMAP *km);
+int daw_help_lines(DAW_HELP_LINE *out, int cap, const DAW_ACTMAP *actmap);
 
 /* where a second column starts: the header that evens the two columns'
- * heights best (the taller as short as can be); n when there's none */
-int daw_help_split(const DAW_HELP_LINE *lines, int n);
+ * heights best (the taller as short as can be); `count` when there's none */
+int daw_help_split(const DAW_HELP_LINE *lines, int count);
 
 /* the rows lines [from, to) take in a column: a line each, a blank
  * before every header but the column's first */
@@ -47,7 +47,7 @@ typedef struct {
 /* the rows that aren't lines: borders, blank, hint */
 #define DAW_HELP_CHROME 4
 
-void daw_help_place(const DAW_HELP_LINE *lines, int n, const char *hint,
+void daw_help_place(const DAW_HELP_LINE *lines, int count, const char *hint,
                     int max_w, int max_h, DAW_HELP_BOX *box);
 
 /* scroll moved by delta rows, kept in 0..total - rows */
@@ -55,6 +55,6 @@ int daw_help_scroll(const DAW_HELP_BOX *box, int scroll, int delta);
 
 /* a string's cells: one per code point (the lines' arrows and letters
  * are all narrow) */
-int daw_help_width(const char *s);
+int daw_help_width(const char *text);
 
 #endif

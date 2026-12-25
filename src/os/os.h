@@ -28,15 +28,16 @@ int daw_os_mkdir(const char *path, unsigned mode);
 
 /* lstat(2): a link's own entry, not where it points. Windows: stat (no links
  * of ours to tell apart) */
-int daw_os_lstat(const char *path, struct stat *st);
+int daw_os_lstat(const char *path, struct stat *file_info);
 /* whether an lstat'd entry is a symbolic link (never on Windows) */
-int daw_os_is_link(const struct stat *st);
+int daw_os_is_link(const struct stat *file_info);
 /* path's modification time, to the nanosecond where the system keeps it
  * (Windows' stat has whole seconds: its own call, 100 ns): 0, else -1 */
 int daw_os_mtime(const char *path, struct timespec *out);
-/* whether a and b are one file (stat's device and inode; Windows' volume
- * and file index: its stat has no inode). 0 when either can't be read */
-int daw_os_same_file(const char *a, const char *b);
+/* whether path_a and path_b are one file (stat's device and inode; Windows'
+ * volume and file index: its stat has no inode). 0 when either can't be read
+ * */
+int daw_os_same_file(const char *path_a, const char *path_b);
 /* path's modification (and access) time set to sec: 0, else -1 */
 int daw_os_set_mtime(const char *path, int64_t sec);
 
@@ -49,9 +50,9 @@ int daw_os_fsync_path(const char *path);
 void daw_os_sync_dir(const char *dir);
 /* rename(2), replacing to if it's there (Windows' rename refuses) */
 int daw_os_rename(const char *from, const char *to);
-/* pread(2): n bytes at offset at; read only so (Windows moves the file's
+/* pread(2): `len` bytes at offset at; read only so (Windows moves the file's
  * position, POSIX doesn't) */
-long daw_os_pread(int fd, void *buf, size_t n, int64_t at);
+long daw_os_pread(int fd, void *buf, size_t len, int64_t at);
 
 /* path made absolute, "." and ".." and (POSIX) links resolved: malloc'd, or
  * NULL and errno (realpath(path, NULL)) */
@@ -76,8 +77,8 @@ typedef struct DAW_OS_DIR DAW_OS_DIR;
 /* NULL and errno when it can't be read */
 DAW_OS_DIR *daw_os_opendir(const char *path);
 /* the next entry (valid until the next call), NULL at the end */
-const DAW_OS_DIRENT *daw_os_readdir(DAW_OS_DIR *d);
-void daw_os_closedir(DAW_OS_DIR *d);
+const DAW_OS_DIRENT *daw_os_readdir(DAW_OS_DIR *folder);
+void daw_os_closedir(DAW_OS_DIR *folder);
 
 /* the user's folders, ours under them not added: config (XDG_CONFIG_HOME,
  * ~/.config; %APPDATA%), data (XDG_DATA_HOME, ~/.local/share; %APPDATA%),
@@ -101,16 +102,16 @@ const char *daw_os_home(void);
 typedef struct DAW_OS_WAKE DAW_OS_WAKE;
 /* NULL when the system has none to give */
 DAW_OS_WAKE *daw_os_wake_new(void);
-void daw_os_wake_free(DAW_OS_WAKE *w);
+void daw_os_wake_free(DAW_OS_WAKE *wake);
 /* from any thread */
-void daw_os_wake_signal(DAW_OS_WAKE *w);
+void daw_os_wake_signal(DAW_OS_WAKE *wake);
 /* the signals so far taken: not set until the next */
-void daw_os_wake_drain(DAW_OS_WAKE *w);
+void daw_os_wake_drain(DAW_OS_WAKE *wake);
 /* until it's signalled, at most ms (-1: no limit): 1 signalled, 0 not */
-int daw_os_wake_wait(DAW_OS_WAKE *w, int ms);
+int daw_os_wake_wait(DAW_OS_WAKE *wake, int ms);
 /* what an event loop watches: POSIX its fd (readable when signalled),
  * Windows its event's HANDLE */
-intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *w);
+intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *wake);
 
 /* whether the system has the library name (Windows: a DLL, loaded and kept:
  * one of ours linked to load at its first call; POSIX links its own: 1) */
@@ -119,7 +120,7 @@ int daw_os_has_library(const char *name);
 /* memory aligned to align (a power of two), size any: free it with
  * daw_os_aligned_free, never free() (Windows' needs its own) */
 void *daw_os_aligned_alloc(size_t align, size_t size);
-void daw_os_aligned_free(void *p);
+void daw_os_aligned_free(void *ptr);
 
 /* the machine's cores (physical, a core's threads counted once) and its
  * logical processors online; at least 1 each */
@@ -128,8 +129,9 @@ unsigned daw_os_cpus(void);
 
 /* strcasestr: needle in hay, ASCII letters' case ignored (os.c) */
 char *daw_os_strcasestr(const char *hay, const char *needle);
-/* memmem: needle's m bytes in hay's n, NULL when they aren't (os.c: not
- * every C library has it) */
-void *daw_os_memmem(const void *hay, size_t n, const void *needle, size_t m);
+/* memmem: needle's `len` bytes in hay's `needle_len`, NULL when they aren't
+ * (os.c: not every C library has it) */
+void *daw_os_memmem(const void *hay, size_t needle_len, const void *needle,
+                    size_t len);
 
 #endif

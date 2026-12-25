@@ -65,14 +65,14 @@ static const char *const DSTS[] = {"position", "pitch",  "spray", "density",
 #define LIST DAW_SCALE_LIST
 #define TOG DAW_SCALE_TOGGLE
 
-#define ROW(n, id)                                                             \
-  {id, "mod" #n " src", "",       0, GRN_SRCS - 1, 0, LIST, SRCS,              \
-   A,  G_MATRIX,        "src " #n},                                            \
-      {id + 1, "mod" #n " dst", "",       0, GRN_DSTS - 1, 0, LIST, DSTS,      \
-       A,      G_MATRIX,        "dst " #n},                                    \
+#define ROW(number, id)                                                        \
+  {id,       "mod" #number " src", "", 0, GRN_SRCS - 1, 0, LIST, SRCS, A,      \
+   G_MATRIX, "src " #number},                                                  \
+      {id + 1,   "mod" #number " dst", "", 0, GRN_DSTS - 1, 0, LIST, DSTS, A,  \
+       G_MATRIX, "dst " #number},                                              \
   {                                                                            \
-    id + 2, "mod" #n " amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX,          \
-        "amt " #n                                                              \
+    id + 2, "mod" #number " amount", "", -1, 1, 0, LIN, NULL, A, G_MATRIX,     \
+        "amt " #number                                                         \
   }
 
 /* the ids are what projects store: never renumbered */
@@ -200,8 +200,8 @@ typedef struct {
   float out[GRANULAR_CR * 2], ch[2][GRANULAR_CR], envelope[GRANULAR_CR];
 } GRANULAR;
 
-static float val(const GRANULAR *s, uint32_t i) {
-  return smoothed(i) ? s->sm[i].value : s->p[i];
+static float val(const GRANULAR *granular, uint32_t i) {
+  return smoothed(i) ? granular->sm[i].value : granular->p[i];
 }
 
 static float db_gain(float db) {
@@ -209,90 +209,104 @@ static float db_gain(float db) {
 }
 
 /* in [0, 1): xorshift32 */
-static float draw(GVOICE *v) {
-  uint32_t x = v->rng;
+static float draw(GVOICE *voice) {
+  uint32_t x = voice->rng;
   x ^= x << 13;
   x ^= x >> 17;
   x ^= x << 5;
-  v->rng = x;
+  voice->rng = x;
+
   return (float)(x >> 8) * (1.0f / 16777216.0f);
 }
 
 /* in [-1, 1) */
-static float draw2(GVOICE *v) { return draw(v) * 2.0f - 1.0f; }
+static float draw2(GVOICE *voice) { return draw(voice) * 2.0f - 1.0f; }
 
-static float volume_gain(GRANULAR *s) {
-  const float db = val(s, GRN_VOLUME);
-  if (!daw_memo_hit(&s->volume_db, db)) {
-    s->volume_db.y = db_gain(db);
+static float volume_gain(GRANULAR *granular) {
+  const float db = val(granular, GRN_VOLUME);
+  if (!daw_memo_hit(&granular->volume_db, db)) {
+    granular->volume_db.y = db_gain(db);
   }
-  return (float)s->volume_db.y;
+
+  return (float)granular->volume_db.y;
 }
 
-static size_t granular_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t granular_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(GRANULAR);
 }
 
-static void lfo_rate(GRANULAR *s, int k) {
-  const uint32_t base = k ? GRN_LFO2_SHAPE : GRN_LFO1_SHAPE;
-  double hz = s->p[base + 1];
-  if (s->p[base + 2] >= 0.5f) {
-    const double bpm = s->tr && s->tr->bpm > 0.0 ? s->tr->bpm : 120.0;
-    hz = bpm / 60.0 / daw_mod_div_beats((int)s->p[base + 3]);
+static void lfo_rate(GRANULAR *granular, int idx) {
+  const uint32_t base = idx ? GRN_LFO2_SHAPE : GRN_LFO1_SHAPE;
+  double hz = granular->p[base + 1];
+
+  if (granular->p[base + 2] >= 0.5f) {
+    const double bpm =
+        granular->tr && granular->tr->bpm > 0.0 ? granular->tr->bpm : 120.0;
+    hz = bpm / 60.0 / daw_mod_div_beats((int)granular->p[base + 3]);
   }
-  s->lfo[k].inc = udsp_osc_inc_hz(hz, s->rate);
+
+  granular->lfo[idx].inc = udsp_osc_inc_hz(hz, granular->rate);
 }
 
-static void voice_envelopes(const GRANULAR *s, GVOICE *v) {
-  udsp_adsr_set(&v->env, s->p[GRN_ATTACK], s->p[GRN_DECAY], val(s, GRN_SUSTAIN),
-                v->choked ? CHOKE_MS : s->p[GRN_RELEASE], s->rate);
-  udsp_adsr_set(&v->mod, s->p[GRN_ENV2_A], s->p[GRN_ENV2_D], s->p[GRN_ENV2_S],
-                s->p[GRN_ENV2_R], s->rate);
+static void voice_envelopes(const GRANULAR *granular, GVOICE *voice) {
+  udsp_adsr_set(&voice->env, granular->p[GRN_ATTACK], granular->p[GRN_DECAY],
+                val(granular, GRN_SUSTAIN),
+                voice->choked ? CHOKE_MS : granular->p[GRN_RELEASE],
+                granular->rate);
+  udsp_adsr_set(&voice->mod, granular->p[GRN_ENV2_A], granular->p[GRN_ENV2_D],
+                granular->p[GRN_ENV2_S], granular->p[GRN_ENV2_R],
+                granular->rate);
 }
 
-static void granular_init(void *st, const DAW_SETUP *setup, const void *data) {
-  GRANULAR *s = st;
-  s->rate = setup->rate;
-  s->smp = data;
-  if (s->smp && (!s->smp->frames || !s->smp->frame_count || !s->smp->rate ||
-                 !s->smp->channels)) {
-    s->smp = NULL;
+static void granular_init(void *state, const DAW_SETUP *setup,
+                          const void *data) {
+  GRANULAR *granular = state;
+  granular->rate = setup->rate;
+  granular->smp = data;
+
+  if (granular->smp && (!granular->smp->frames || !granular->smp->frame_count ||
+                        !granular->smp->rate || !granular->smp->channels)) {
+    granular->smp = NULL;
   }
-  daw_memo_clear(&s->volume_db);
-  const uint32_t frames = s->rate * SMOOTH_MS / 1000;
+
+  daw_memo_clear(&granular->volume_db);
+  const uint32_t frames = granular->rate * SMOOTH_MS / 1000;
+
   for (uint32_t i = 0; i < GRN_PARAMS; i++) {
-    s->p[i] = PARAMS[i].def;
-    udsp_smooth_init(&s->sm[i], PARAMS[i].def, frames);
+    granular->p[i] = PARAMS[i].def;
+    udsp_smooth_init(&granular->sm[i], PARAMS[i].def, frames);
   }
+
   for (int i = 0; i < UDSP_GRAIN_SHAPES; i++) {
-    udsp_grain_window(s->window[i], (UDSP_GRAIN_SHAPE)i);
+    udsp_grain_window(granular->window[i], (UDSP_GRAIN_SHAPE)i);
   }
-  udsp_lfo_init(&s->lfo[0], UDSP_LFO_SINE, 0x1234567u);
-  udsp_lfo_init(&s->lfo[1], UDSP_LFO_RANDOM, 0x89abcdeu);
-  lfo_rate(s, 0);
-  lfo_rate(s, 1);
-  s->pos = GRANULAR_CR;
+
+  udsp_lfo_init(&granular->lfo[0], UDSP_LFO_SINE, 0x1234567u);
+  udsp_lfo_init(&granular->lfo[1], UDSP_LFO_RANDOM, 0x89abcdeu);
+  lfo_rate(granular, 0);
+  lfo_rate(granular, 1);
+  granular->pos = GRANULAR_CR;
 }
 
 /* --- control: every GRANULAR_CR frames --------------------------------- */
 
-static float source(const GRANULAR *s, const GVOICE *v, int src) {
+static float source(const GRANULAR *granular, const GVOICE *voice, int src) {
   switch (src) {
   case GRN_SRC_LFO1:
-    return s->lfo_value[0];
+    return granular->lfo_value[0];
   case GRN_SRC_LFO2:
-    return s->lfo_value[1];
+    return granular->lfo_value[1];
   case GRN_SRC_ENV2:
-    return v->env2;
+    return voice->env2;
   case GRN_SRC_VELOCITY:
-    return v->vel;
+    return voice->vel;
   case GRN_SRC_KEY:
-    return v->key;
+    return voice->key;
   case GRN_SRC_WHEEL:
-    return val(s, GRN_WHEEL);
+    return val(granular, GRN_WHEEL);
   case GRN_SRC_PRESSURE:
-    return val(s, GRN_PRESSURE);
+    return val(granular, GRN_PRESSURE);
   default:
     return 0.0f;
   }
@@ -302,231 +316,285 @@ static float clamp(float x, float lo, float hi) {
   return x < lo ? lo : (x > hi ? hi : x);
 }
 
-/* what the knobs and the matrix make of v for the period ahead */
-static void voice_control(GRANULAR *s, GVOICE *v) {
-  float m[GRN_DSTS] = {0};
+/* what the knobs and the matrix make of `voice` for the period ahead */
+static void voice_control(GRANULAR *granular, GVOICE *voice) {
+  float mod_sums[GRN_DSTS] = {0};
   for (int r = 0; r < GRANULAR_ROWS; r++) {
     const uint32_t row = GRN_MOD1_SRC + 3 * (uint32_t)r;
-    const int src = (int)s->p[row];
+    const int src = (int)granular->p[row];
+
     if (src != GRN_SRC_OFF) {
-      m[(int)s->p[row + 1]] += source(s, v, src) * s->p[row + 2];
+      mod_sums[(int)granular->p[row + 1]] +=
+          source(granular, voice, src) * granular->p[row + 2];
     }
   }
-  float at = val(s, GRN_POSITION) * 0.01f + m[GRN_DST_POSITION];
-  v->position = at - (float)floor(at);
-  v->spray = clamp(val(s, GRN_SPRAY) * 0.01f + m[GRN_DST_SPRAY], 0.0f, 1.0f);
-  v->pspray = clamp(s->p[GRN_PITCH_SPRAY] + m[GRN_DST_PITCH_SPRAY] * 24.0f,
-                    0.0f, 24.0f);
 
-  const double bend = (double)val(s, GRN_BEND) * s->p[GRN_BEND_RANGE] +
-                      (double)m[GRN_DST_PITCH] * 24.0 +
-                      daw_vex(&v->ex, DAW_EXPR_PITCH);
-  const double shift =
-      (double)s->p[GRN_TRANSPOSE] + (double)val(s, GRN_FINE) / 100.0;
-  const int timing = (int)s->p[GRN_TIMING];
+  float at = val(granular, GRN_POSITION) * 0.01f + mod_sums[GRN_DST_POSITION];
+  voice->position = at - (float)floor(at);
+  voice->spray = clamp(
+      val(granular, GRN_SPRAY) * 0.01f + mod_sums[GRN_DST_SPRAY], 0.0f, 1.0f);
+  voice->pspray = clamp(granular->p[GRN_PITCH_SPRAY] +
+                            mod_sums[GRN_DST_PITCH_SPRAY] * 24.0f,
+                        0.0f, 24.0f);
+
+  const double bend =
+      (double)val(granular, GRN_BEND) * granular->p[GRN_BEND_RANGE] +
+      (double)mod_sums[GRN_DST_PITCH] * 24.0 +
+      daw_vex(&voice->ex, DAW_EXPR_PITCH);
+  const double shift = (double)granular->p[GRN_TRANSPOSE] +
+                       (double)val(granular, GRN_FINE) / 100.0;
+  const int timing = (int)granular->p[GRN_TIMING];
   /* the sample's own pitch is what its root plays at, its rate's left to
    * the step */
-  double hz = s->p[GRN_DENSITY];
+  double hz = granular->p[GRN_DENSITY];
+
   if (timing == GRN_TIME_NOTE) {
-    hz = 440.0 * udsp_exp2(((double)v->note - 69.0 + bend) / 12.0);
-    v->semis = shift;
-  } else {
-    v->semis = shift + bend;
-    if (s->p[GRN_KEYTRACK] >= 0.5f) {
-      v->semis += (double)v->note - (double)s->p[GRN_ROOT];
+    hz = 440.0 * udsp_exp2(((double)voice->note - 69.0 + bend) / 12.0);
+    voice->semis = shift;
+  }
+
+  else {
+    voice->semis = shift + bend;
+    if (granular->p[GRN_KEYTRACK] >= 0.5f) {
+      voice->semis += (double)voice->note - (double)granular->p[GRN_ROOT];
     }
+
     if (timing == GRN_TIME_BEAT) {
-      const double bpm = s->tr && s->tr->bpm > 0.0 ? s->tr->bpm : 120.0;
-      hz = bpm / 60.0 / daw_mod_div_beats((int)s->p[GRN_DIV]);
-    } else if (m[GRN_DST_DENSITY] != 0.0f) {
-      hz *= udsp_exp2((double)m[GRN_DST_DENSITY] * OCT_DENSITY);
+      const double bpm =
+          granular->tr && granular->tr->bpm > 0.0 ? granular->tr->bpm : 120.0;
+      hz = bpm / 60.0 / daw_mod_div_beats((int)granular->p[GRN_DIV]);
+    }
+
+    else if (mod_sums[GRN_DST_DENSITY] != 0.0f) {
+      hz *= udsp_exp2((double)mod_sums[GRN_DST_DENSITY] * OCT_DENSITY);
     }
   }
-  const double period = (double)s->rate / hz;
-  double length = (double)s->p[GRN_LENGTH];
-  if (m[GRN_DST_LENGTH] != 0.0f) {
-    length *= udsp_exp2((double)m[GRN_DST_LENGTH] * OCT_LENGTH);
+
+  const double period = (double)granular->rate / hz;
+  double length = (double)granular->p[GRN_LENGTH];
+
+  if (mod_sums[GRN_DST_LENGTH] != 0.0f) {
+    length *= udsp_exp2((double)mod_sums[GRN_DST_LENGTH] * OCT_LENGTH);
   }
-  length *= (double)s->rate * 0.001;
+
+  length *= (double)granular->rate * 0.001;
   /* no more overlap than the cloud has room for */
   const double room = period * (GRANULAR_GRAINS - 2);
+
   length = length < room ? length : room;
   length = length < 1.0 ? 1.0 : length;
-  v->length = (uint32_t)length;
-  v->period = (uint64_t)(period * 4294967296.0);
+  voice->length = (uint32_t)length;
+  voice->period = (uint64_t)(period * 4294967296.0);
   const double overlap = length / period;
-  v->grain_gain = overlap > 1.0 ? (float)(1.0 / sqrt(overlap)) : 1.0f;
+  voice->grain_gain = overlap > 1.0 ? (float)(1.0 / sqrt(overlap)) : 1.0f;
 
-  const int mode = (int)s->p[GRN_FILTER_MODE];
+  const int mode = (int)granular->p[GRN_FILTER_MODE];
   if (mode != 0) {
-    double hzc = val(s, GRN_CUTOFF);
-    if (m[GRN_DST_CUTOFF] != 0.0f) {
-      hzc *= udsp_exp2((double)m[GRN_DST_CUTOFF] * 5.0);
+    double hzc = val(granular, GRN_CUTOFF);
+    if (mod_sums[GRN_DST_CUTOFF] != 0.0f) {
+      hzc *= udsp_exp2((double)mod_sums[GRN_DST_CUTOFF] * 5.0);
     }
-    const float up = daw_vex_cutoff(&v->ex); /* the note's timbre */
+
+    const float up = daw_vex_cutoff(&voice->ex); /* the note's timbre */
     if (up != 0.0f) {
       hzc *= udsp_exp2(up / 12.0);
     }
+
     const float cut = clamp((float)hzc, 20.0f, 20000.0f);
-    const float res = clamp(val(s, GRN_RES) + m[GRN_DST_RES], 0.0f, 1.0f);
+    const float res =
+        clamp(val(granular, GRN_RES) + mod_sums[GRN_DST_RES], 0.0f, 1.0f);
+
     for (int c = 0; c < 2; c++) {
-      udsp_zdf_set(&v->filter[c], cut, res, (UDSP_ZDF_MODE)(mode - 1), s->rate);
+      udsp_zdf_set(&voice->filter[c], cut, res, (UDSP_ZDF_MODE)(mode - 1),
+                   granular->rate);
     }
   }
+
   /* the matrix's, the note's pressure on it */
-  daw_cr_to(&v->amp,
-            clamp(1.0f + m[GRN_DST_AMP], 0.0f, 2.0f) * daw_vex_gain(&v->ex),
-            s->pos, GRANULAR_CR);
+  daw_cr_to(&voice->amp,
+            clamp(1.0f + mod_sums[GRN_DST_AMP], 0.0f, 2.0f) *
+                daw_vex_gain(&voice->ex),
+            granular->pos, GRANULAR_CR);
 }
 
-static void control(GRANULAR *s) {
-  const double n = s->smp ? (double)s->smp->frame_count : 1.0;
-  const double rate = s->smp ? (double)s->smp->rate / s->rate : 1.0;
-  if (s->started) {
+static void control(GRANULAR *granular) {
+  const double n = granular->smp ? (double)granular->smp->frame_count : 1.0;
+  const double rate =
+      granular->smp ? (double)granular->smp->rate / granular->rate : 1.0;
+
+  if (granular->started) {
     for (uint32_t p = 0; p < GRN_PARAMS; p++) {
-      if (udsp_smooth_settled(&s->sm[p])) {
+      if (udsp_smooth_settled(&granular->sm[p])) {
         continue;
       }
-      udsp_smooth_skip(&s->sm[p], GRANULAR_CR);
+
+      udsp_smooth_skip(&granular->sm[p], GRANULAR_CR);
       if (p == GRN_SUSTAIN) {
         for (int i = 0; i < GRANULAR_VOICES; i++) {
-          s->v[i].env.sustain = s->sm[p].value;
+          granular->v[i].env.sustain = granular->sm[p].value;
         }
       }
     }
-    daw_cr_next(&s->volume, GRANULAR_CR);
-    udsp_lfo_advance(&s->lfo[0], GRANULAR_CR);
-    udsp_lfo_advance(&s->lfo[1], GRANULAR_CR);
-  } else {
-    daw_cr_set(&s->volume, volume_gain(s), 0);
-    s->started = 1;
+
+    daw_cr_next(&granular->volume, GRANULAR_CR);
+    udsp_lfo_advance(&granular->lfo[0], GRANULAR_CR);
+    udsp_lfo_advance(&granular->lfo[1], GRANULAR_CR);
   }
-  s->pos = 0;
-  daw_cr_to(&s->volume, volume_gain(s), 0, GRANULAR_CR);
-  s->lfo_value[0] = udsp_lfo_value(&s->lfo[0]);
-  s->lfo_value[1] = udsp_lfo_value(&s->lfo[1]);
-  const double scan = (double)val(s, GRN_SCAN) * rate * GRANULAR_CR;
+
+  else {
+    daw_cr_set(&granular->volume, volume_gain(granular), 0);
+    granular->started = 1;
+  }
+
+  granular->pos = 0;
+  daw_cr_to(&granular->volume, volume_gain(granular), 0, GRANULAR_CR);
+  granular->lfo_value[0] = udsp_lfo_value(&granular->lfo[0]);
+  granular->lfo_value[1] = udsp_lfo_value(&granular->lfo[1]);
+  const double scan = (double)val(granular, GRN_SCAN) * rate * GRANULAR_CR;
+
   for (int i = 0; i < GRANULAR_VOICES; i++) {
-    GVOICE *v = &s->v[i];
-    if (!v->on) {
+    GVOICE *voice = &granular->v[i];
+    if (!voice->on) {
       continue;
     }
-    v->scan += scan;
-    v->scan -= n * floor(v->scan / n);
-    daw_cr_next(&v->amp, GRANULAR_CR);
-    daw_vex_step(&v->ex);
-    voice_control(s, v);
+
+    voice->scan += scan;
+    voice->scan -= n * floor(voice->scan / n);
+    daw_cr_next(&voice->amp, GRANULAR_CR);
+    daw_vex_step(&voice->ex);
+    voice_control(granular, voice);
   }
 }
 
 /* --- voices ------------------------------------------------------------ */
 
-static GVOICE *voice_for(GRANULAR *s) {
-  const int n = (int)s->p[GRN_VOICES];
-  GVOICE *released = NULL, *oldest = NULL;
-  for (int i = 0; i < n; i++) {
-    GVOICE *v = &s->v[i];
-    if (!v->on) {
-      return v;
+static GVOICE *voice_for(GRANULAR *granular) {
+  const int count = (int)granular->p[GRN_VOICES];
+  GVOICE *released = NULL;
+  GVOICE *oldest = NULL;
+
+  for (int i = 0; i < count; i++) {
+    GVOICE *voice = &granular->v[i];
+    if (!voice->on) {
+      return voice;
     }
-    if (!v->held || v->choked) {
-      released = !released || v->env.value < released->env.value ? v : released;
-    } else if (!oldest || v->age < oldest->age) {
-      oldest = v;
+
+    if (!voice->held || voice->choked) {
+      released = !released || voice->env.value < released->env.value ? voice
+                                                                     : released;
+    }
+
+    else if (!oldest || voice->age < oldest->age) {
+      oldest = voice;
     }
   }
+
   return released ? released : oldest;
 }
 
-static void voice_start(GRANULAR *s, int note, float velocity, uint32_t id) {
-  if (s->pos == GRANULAR_CR) {
-    control(s);
+static void voice_start(GRANULAR *granular, int note, float velocity,
+                        uint32_t id) {
+  if (granular->pos == GRANULAR_CR) {
+    control(granular);
   }
-  GVOICE *v = voice_for(s);
-  if (!v) {
+
+  GVOICE *voice = voice_for(granular);
+  if (!voice) {
     return;
   }
+
   /* a stolen voice starts afresh, as the sampler's */
-  memset(v, 0, offsetof(GVOICE, grain));
-  daw_vex_start(&v->ex, id, daw_vex_steps(s->rate, GRANULAR_CR));
-  v->on = 1;
-  v->note = note;
-  v->held = 1;
-  v->age = ++s->clock;
+  memset(voice, 0, offsetof(GVOICE, grain));
+  daw_vex_start(&voice->ex, id, daw_vex_steps(granular->rate, GRANULAR_CR));
+  voice->on = 1;
+  voice->note = note;
+  voice->held = 1;
+  voice->age = ++granular->clock;
   /* never 0, and apart from voice to voice and note to note */
-  v->rng = (0x2545f491u ^ (v->age * 0x9e3779b9u)) | 1u;
-  v->vel = velocity;
-  v->key = clamp(((float)note - 60.0f) / 60.0f, -1.0f, 1.0f);
-  const float track = s->p[GRN_VELOCITY];
-  v->gain = 1.0f - track + track * velocity * velocity;
-  udsp_zdf_reset(&v->filter[0]);
-  udsp_zdf_reset(&v->filter[1]);
-  voice_envelopes(s, v);
-  udsp_adsr_gate(&v->env, 1);
-  udsp_adsr_gate(&v->mod, 1);
+  voice->rng = (0x2545f491u ^ (voice->age * 0x9e3779b9u)) | 1u;
+  voice->vel = velocity;
+  voice->key = clamp(((float)note - 60.0f) / 60.0f, -1.0f, 1.0f);
+  const float track = granular->p[GRN_VELOCITY];
+
+  voice->gain = 1.0f - track + track * velocity * velocity;
+  udsp_zdf_reset(&voice->filter[0]);
+  udsp_zdf_reset(&voice->filter[1]);
+  voice_envelopes(granular, voice);
+  udsp_adsr_gate(&voice->env, 1);
+  udsp_adsr_gate(&voice->mod, 1);
+
   for (int k = 0; k < 2; k++) {
-    if (s->p[k ? GRN_LFO2_RETRIG : GRN_LFO1_RETRIG] >= 0.5f) {
-      udsp_lfo_reset(&s->lfo[k], 0);
-      s->lfo_value[k] = udsp_lfo_value(&s->lfo[k]);
+    if (granular->p[k ? GRN_LFO2_RETRIG : GRN_LFO1_RETRIG] >= 0.5f) {
+      udsp_lfo_reset(&granular->lfo[k], 0);
+      granular->lfo_value[k] = udsp_lfo_value(&granular->lfo[k]);
     }
   }
-  daw_cr_set(&v->amp, 1.0f, s->pos);
-  voice_control(s, v);
+
+  daw_cr_set(&voice->amp, 1.0f, granular->pos);
+  voice_control(granular, voice);
 }
 
 /* a note's expression (m7) to the voices playing it */
-static void granular_ctl(void *st, const DAW_CTL_EVENT *ev) {
-  GRANULAR *s = st;
+static void granular_ctl(void *state, const DAW_CTL_EVENT *event) {
+  GRANULAR *granular = state;
   for (int i = 0; i < GRANULAR_VOICES; i++) {
-    GVOICE *v = &s->v[i];
-    if (v->on && daw_vex_take(&v->ex, ev) == 2) {
-      voice_control(s, v); /* there from now */
+    GVOICE *voice = &granular->v[i];
+    if (voice->on && daw_vex_take(&voice->ex, event) == 2) {
+      voice_control(granular, voice); /* there from now */
     }
   }
 }
 
-static void granular_note(void *st, const DAW_NOTE_EVENT *ev) {
-  GRANULAR *s = st;
-  if (!s->smp) {
+static void granular_note(void *state, const DAW_NOTE_EVENT *event) {
+  GRANULAR *granular = state;
+  if (!granular->smp) {
     return;
   }
-  if (ev->on == DAW_NOTE_CHOKE) {
+
+  if (event->on == DAW_NOTE_CHOKE) {
     for (int i = 0; i < GRANULAR_VOICES; i++) {
-      GVOICE *v = &s->v[i];
-      if (v->on && !v->choked) {
-        v->choked = 1;
-        v->held = 0;
-        voice_envelopes(s, v);
-        udsp_adsr_gate(&v->env, 0);
+      GVOICE *voice = &granular->v[i];
+      if (voice->on && !voice->choked) {
+        voice->choked = 1;
+        voice->held = 0;
+        voice_envelopes(granular, voice);
+        udsp_adsr_gate(&voice->env, 0);
       }
     }
+
     return;
   }
-  const int note = ev->pitch & 127;
-  if (ev->on) {
-    voice_start(s, note, ev->velocity, ev->id);
+
+  const int note = event->pitch & 127;
+  if (event->on) {
+    voice_start(granular, note, event->velocity, event->id);
     return;
   }
+
   for (int i = 0; i < GRANULAR_VOICES; i++) {
-    GVOICE *v = &s->v[i];
-    if (v->on && v->held && v->note == note) {
-      v->held = 0;
-      udsp_adsr_gate(&v->env, 0);
-      udsp_adsr_gate(&v->mod, 0);
+    GVOICE *voice = &granular->v[i];
+    if (voice->on && voice->held && voice->note == note) {
+      voice->held = 0;
+      udsp_adsr_gate(&voice->env, 0);
+      udsp_adsr_gate(&voice->mod, 0);
     }
   }
 }
 
-static void granular_set(void *st, uint32_t i, float x) {
-  GRANULAR *s = st;
-  s->p[i] = x;
+static void granular_set(void *state, uint32_t i, float x) {
+  GRANULAR *granular = state;
+  granular->p[i] = x;
+
   if (smoothed(i)) {
-    if (s->live) {
-      udsp_smooth_to(&s->sm[i], x);
-    } else {
-      udsp_smooth_init(&s->sm[i], x, s->sm[i].frames);
+    if (granular->live) {
+      udsp_smooth_to(&granular->sm[i], x);
+    }
+
+    else {
+      udsp_smooth_init(&granular->sm[i], x, granular->sm[i].frames);
     }
   }
+
   switch (i) {
   case GRN_ATTACK:
   case GRN_DECAY:
@@ -536,22 +604,23 @@ static void granular_set(void *st, uint32_t i, float x) {
   case GRN_ENV2_S:
   case GRN_ENV2_R:
     for (int k = 0; k < GRANULAR_VOICES; k++) {
-      voice_envelopes(s, &s->v[k]);
+      voice_envelopes(granular, &granular->v[k]);
     }
+
     break;
   case GRN_LFO1_SHAPE:
   case GRN_LFO2_SHAPE:
-    s->lfo[i == GRN_LFO2_SHAPE].shape = (UDSP_LFO_SHAPE)(int)x;
+    granular->lfo[i == GRN_LFO2_SHAPE].shape = (UDSP_LFO_SHAPE)(int)x;
     break;
   case GRN_LFO1_RATE:
   case GRN_LFO1_SYNC:
   case GRN_LFO1_DIV:
-    lfo_rate(s, 0);
+    lfo_rate(granular, 0);
     break;
   case GRN_LFO2_RATE:
   case GRN_LFO2_SYNC:
   case GRN_LFO2_DIV:
-    lfo_rate(s, 1);
+    lfo_rate(granular, 1);
     break;
   default:
     break;
@@ -560,182 +629,226 @@ static void granular_set(void *st, uint32_t i, float x) {
 
 /* --- rendering --------------------------------------------------------- */
 
-/* the next grain of v, whose wait's whole frames ran out; what's left of
+/* the next grain of `voice`, whose wait's whole frames ran out; what's left of
  * the wait (a frame's fraction) moves where it reads, so a train in note
  * timing keeps its pitch between whole frames */
-static void spawn(GRANULAR *s, GVOICE *v) {
-  const double frac = (double)(uint32_t)v->wait * (1.0 / 4294967296.0);
-  const float jitter = s->p[GRN_JITTER];
-  double wait = (double)v->period;
+static void spawn(GRANULAR *granular, GVOICE *voice) {
+  const double frac = (double)(uint32_t)voice->wait * (1.0 / 4294967296.0);
+  const float jitter = granular->p[GRN_JITTER];
+  double wait = (double)voice->period;
+
   if (jitter > 0.0f) {
-    wait *= 1.0 + (double)(jitter * draw2(v));
+    wait *= 1.0 + (double)(jitter * draw2(voice));
   }
-  v->wait += wait < 4294967296.0 ? 1ull << 32 : (uint64_t)wait;
-  const int slot = v->active == UINT64_MAX ? -1 : __builtin_ctzll(~v->active);
+
+  voice->wait += wait < 4294967296.0 ? 1ull << 32 : (uint64_t)wait;
+  const int slot =
+      voice->active == UINT64_MAX ? -1 : __builtin_ctzll(~voice->active);
+
   if (slot < 0) {
     return; /* length is held to fit: only a jitter's bunching gets here */
   }
 
-  double semis = v->semis;
-  if (v->pspray > 0.0f) {
-    double d = (double)(v->pspray * draw2(v));
-    const int snap = (int)s->p[GRN_SNAP];
+  double semis = voice->semis;
+  if (voice->pspray > 0.0f) {
+    double d = (double)(voice->pspray * draw2(voice));
+    const int snap = (int)granular->p[GRN_SNAP];
+
     if (snap == GRN_SNAP_SEMITONE) {
       d = floor(d + 0.5);
-    } else if (snap == GRN_SNAP_OCTAVE) {
+    }
+
+    else if (snap == GRN_SNAP_OCTAVE) {
       d = 12.0 * floor(d / 12.0 + 0.5);
     }
+
     semis += d;
   }
-  const DAW_SAMPLE *smp = s->smp;
+
+  const DAW_SAMPLE *sample = granular->smp;
   const int64_t step =
-      (int64_t)udsp_sampler_step_q32(semis, smp->rate, s->rate);
-  const double n = (double)smp->frame_count;
-  const double span = (double)v->length * (double)step / 4294967296.0;
-  double at = (double)v->position * n + v->scan;
+      (int64_t)udsp_sampler_step_q32(semis, sample->rate, granular->rate);
+  const double n = (double)sample->frame_count;
+  const double span = (double)voice->length * (double)step / 4294967296.0;
+  double at = (double)voice->position * n + voice->scan;
+
   at -= n * floor(at / n);
-  if (v->spray > 0.0f) {
-    at += (double)(v->spray * draw2(v)) * n;
+  if (voice->spray > 0.0f) {
+    at += (double)(voice->spray * draw2(voice)) * n;
   }
+
   /* the whole grain inside the sample, when it fits */
   const double last = span < n ? n - span : 0.0;
   at = at < 0.0 ? 0.0 : (at > last ? last : at);
 
-  int dir = (int)s->p[GRN_DIRECTION];
+  int dir = (int)granular->p[GRN_DIRECTION];
   if (dir == GRN_RANDOM) {
-    dir = draw(v) < 0.5f ? GRN_FORWARD : GRN_REVERSE;
+    dir = draw(voice) < 0.5f ? GRN_FORWARD : GRN_REVERSE;
   }
-  float gl = 1.0f, gr = 1.0f;
-  const float pan = s->p[GRN_PAN_SPRAY];
+
+  float gain_l = 1.0f;
+  float gain_r = 1.0f;
+  const float pan = granular->p[GRN_PAN_SPRAY];
+
   if (pan > 0.0f) {
-    udsp_pan_gains(pan * draw2(v), UDSP_PAN_BALANCE, &gl, &gr);
+    udsp_pan_gains(pan * draw2(voice), UDSP_PAN_BALANCE, &gain_l, &gain_r);
   }
-  float g = v->gain * v->grain_gain;
-  const float level = s->p[GRN_LEVEL_SPRAY];
+
+  float gain = voice->gain * voice->grain_gain;
+  const float level = granular->p[GRN_LEVEL_SPRAY];
+
   if (level > 0.0f) {
-    g *= 1.0f - level * draw(v);
+    gain *= 1.0f - level * draw(voice);
   }
+
   const double start = dir == GRN_REVERSE ? at + span : at;
   const double from = frac * (double)step;
   int64_t pos = (int64_t)(start * 4294967296.0);
+
   pos = dir == GRN_REVERSE ? pos + (int64_t)from : pos - (int64_t)from;
-  udsp_grain_start(&v->grain[slot], pos, dir == GRN_REVERSE ? -step : step,
-                   v->length, gl * g, gr * g);
-  v->active |= 1ull << slot;
+  udsp_grain_start(&voice->grain[slot], pos, dir == GRN_REVERSE ? -step : step,
+                   voice->length, gain_l * gain, gain_r * gain);
+  voice->active |= 1ull << slot;
 }
 
-/* k frames of v into s->out: grains start at their frames, the run cut
- * there, so every frame is summed in slot order whatever the blocks */
-static void grains_render(GRANULAR *s, GVOICE *v, uint32_t k) {
-  const DAW_SAMPLE *smp = s->smp;
-  const float *table = s->window[(int)s->p[GRN_WINDOW]];
-  memset(s->out, 0, 2 * k * sizeof(float));
-  for (uint32_t at = 0; at < k;) {
-    while (!(v->wait >> 32)) {
-      spawn(s, v);
+/* `count` frames of `voice` into granular->out: grains start at their frames,
+ * the run cut there, so every frame is summed in slot order whatever the
+ * blocks */
+static void grains_render(GRANULAR *granular, GVOICE *voice, uint32_t count) {
+  const DAW_SAMPLE *sample = granular->smp;
+  const float *table = granular->window[(int)granular->p[GRN_WINDOW]];
+
+  memset(granular->out, 0, 2 * count * sizeof(float));
+  for (uint32_t at = 0; at < count;) {
+    while (!(voice->wait >> 32)) {
+      spawn(granular, voice);
     }
-    const uint64_t whole = v->wait >> 32;
-    const uint32_t run = whole < k - at ? (uint32_t)whole : k - at;
-    for (uint64_t m = v->active; m; m &= m - 1) {
-      const int i = __builtin_ctzll(m);
-      udsp_grain_render(&v->grain[i], smp->frames, smp->channels,
-                        smp->frame_count, table, s->out + 2 * at, run);
-      if (!v->grain[i].left) {
-        v->active &= ~(1ull << i);
+
+    const uint64_t whole = voice->wait >> 32;
+    const uint32_t run = whole < count - at ? (uint32_t)whole : count - at;
+
+    for (uint64_t active = voice->active; active; active &= active - 1) {
+      const int i = __builtin_ctzll(active);
+      udsp_grain_render(&voice->grain[i], sample->frames, sample->channels,
+                        sample->frame_count, table, granular->out + 2 * at,
+                        run);
+
+      if (!voice->grain[i].left) {
+        voice->active &= ~(1ull << i);
       }
     }
-    v->wait -= (uint64_t)run << 32;
+
+    voice->wait -= (uint64_t)run << 32;
     at += run;
   }
 }
 
-static void voice_render(GRANULAR *s, GVOICE *v, float *mix, uint32_t k) {
-  grains_render(s, v, k);
-  if ((int)s->p[GRN_FILTER_MODE] != 0) {
-    for (uint32_t i = 0; i < k; i++) {
-      s->ch[0][i] = s->out[2 * i];
-      s->ch[1][i] = s->out[2 * i + 1];
+static void voice_render(GRANULAR *granular, GVOICE *voice, float *mix,
+                         uint32_t count) {
+  grains_render(granular, voice, count);
+  if ((int)granular->p[GRN_FILTER_MODE] != 0) {
+    for (uint32_t i = 0; i < count; i++) {
+      granular->ch[0][i] = granular->out[2 * i];
+      granular->ch[1][i] = granular->out[2 * i + 1];
     }
-    udsp_zdf_mono(&v->filter[0], s->ch[0], k);
-    udsp_zdf_mono(&v->filter[1], s->ch[1], k);
-    for (uint32_t i = 0; i < k; i++) {
-      s->out[2 * i] = s->ch[0][i];
-      s->out[2 * i + 1] = s->ch[1][i];
+
+    udsp_zdf_mono(&voice->filter[0], granular->ch[0], count);
+    udsp_zdf_mono(&voice->filter[1], granular->ch[1], count);
+
+    for (uint32_t i = 0; i < count; i++) {
+      granular->out[2 * i] = granular->ch[0][i];
+      granular->out[2 * i + 1] = granular->ch[1][i];
     }
   }
-  udsp_adsr_render(&v->env, s->envelope, k);
-  udsp_adsr_skip(&v->mod, k);
-  v->env2 = v->mod.value;
-  for (uint32_t i = 0; i < k; i++) {
-    const float g = s->envelope[i] * daw_cr_at(&v->amp, s->pos + i);
-    mix[2 * i] += s->out[2 * i] * g;
-    mix[2 * i + 1] += s->out[2 * i + 1] * g;
+
+  udsp_adsr_render(&voice->env, granular->envelope, count);
+  udsp_adsr_skip(&voice->mod, count);
+  voice->env2 = voice->mod.value;
+
+  for (uint32_t i = 0; i < count; i++) {
+    const float gain =
+        granular->envelope[i] * daw_cr_at(&voice->amp, granular->pos + i);
+    mix[2 * i] += granular->out[2 * i] * gain;
+    mix[2 * i + 1] += granular->out[2 * i + 1] * gain;
   }
-  if (udsp_adsr_idle(&v->env)) {
-    v->on = 0;
+
+  if (udsp_adsr_idle(&voice->env)) {
+    voice->on = 0;
   }
 }
 
-static void granular_render(void *st, float *io, uint32_t frames) {
-  GRANULAR *s = st;
+static void granular_render(void *state, float *io, uint32_t frames) {
+  GRANULAR *granular = state;
   for (uint32_t at = 0; at < frames;) {
-    if (s->pos == GRANULAR_CR) {
-      control(s);
+    if (granular->pos == GRANULAR_CR) {
+      control(granular);
     }
-    const uint32_t left = GRANULAR_CR - s->pos;
-    const uint32_t k = frames - at < left ? frames - at : left;
-    float *mix = s->mix + 2 * at;
-    memset(mix, 0, 2 * k * sizeof(float));
+
+    const uint32_t left = GRANULAR_CR - granular->pos;
+    const uint32_t part = frames - at < left ? frames - at : left;
+    float *mix = granular->mix + 2 * at;
+
+    memset(mix, 0, 2 * part * sizeof(float));
     for (int i = 0; i < GRANULAR_VOICES; i++) {
-      if (s->v[i].on) {
-        voice_render(s, &s->v[i], mix, k);
+      if (granular->v[i].on) {
+        voice_render(granular, &granular->v[i], mix, part);
       }
     }
-    for (uint32_t i = 0; i < k; i++) {
-      const float g = daw_cr_at(&s->volume, s->pos + i);
-      io[2 * (at + i)] = mix[2 * i] * g;
-      io[2 * (at + i) + 1] = mix[2 * i + 1] * g;
+
+    for (uint32_t i = 0; i < part; i++) {
+      const float gain = daw_cr_at(&granular->volume, granular->pos + i);
+      io[2 * (at + i)] = mix[2 * i] * gain;
+      io[2 * (at + i) + 1] = mix[2 * i + 1] * gain;
     }
-    s->pos += k;
-    at += k;
+
+    granular->pos += part;
+    at += part;
   }
 }
 
 static const DAW_SPLIT SPLIT = {granular_set, granular_note, granular_render,
                                 granular_ctl};
 
-static void granular_process(void *st, const DAW_PROCESS *p) {
-  GRANULAR *s = st;
-  s->live = 1;
-  s->tr = p->transport;
-  const int playing = s->tr && s->tr->playing;
+static void granular_process(void *state, const DAW_PROCESS *proc) {
+  GRANULAR *granular = state;
+  granular->live = 1;
+  granular->tr = proc->transport;
+  const int playing = granular->tr && granular->tr->playing;
+
   /* a synced LFO as the synth's: on the grid where the transport starts
    * or jumps, running on in between */
   for (int k = 0; k < 2; k++) {
     const uint32_t sync = k ? GRN_LFO2_SYNC : GRN_LFO1_SYNC;
-    if (s->p[sync] < 0.5f) {
+    if (granular->p[sync] < 0.5f) {
       continue;
     }
-    lfo_rate(s, k);
-    if (playing && (!s->was_playing || s->tr->frame != s->next_frame)) {
+
+    lfo_rate(granular, k);
+    if (playing && (!granular->was_playing ||
+                    granular->tr->frame != granular->next_frame)) {
       const double cycles =
-          s->tr->beat / daw_mod_div_beats((int)s->p[sync + 1]);
+          granular->tr->beat / daw_mod_div_beats((int)granular->p[sync + 1]);
       const double frac = cycles - (double)(int64_t)cycles;
-      s->lfo[k].phase = (uint32_t)(frac * 4294967296.0);
+
+      granular->lfo[k].phase = (uint32_t)(frac * 4294967296.0);
     }
   }
-  s->was_playing = playing;
-  s->next_frame = s->tr ? s->tr->frame + p->frames : 0;
-  daw_process_split(st, p, &SPLIT);
+
+  granular->was_playing = playing;
+  granular->next_frame = granular->tr ? granular->tr->frame + proc->frames : 0;
+  daw_process_split(state, proc, &SPLIT);
 }
 
-static uint32_t granular_tail(const void *st) {
-  const GRANULAR *s = st;
-  return (uint32_t)(s->p[GRN_RELEASE] * (float)s->rate / 1000.0f) + 1;
+static uint32_t granular_tail(const void *state) {
+  const GRANULAR *granular = state;
+  return (uint32_t)(granular->p[GRN_RELEASE] * (float)granular->rate /
+                    1000.0f) +
+         1;
 }
 
-static int granular_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
-  (void)t;
+static int granular_midi_param(const DAW_DEVICE_TYPE *type,
+                               uint32_t controller) {
+  (void)type;
   switch (controller) {
   case 1:
     return GRN_WHEEL;
@@ -748,34 +861,39 @@ static int granular_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
   }
 }
 
-uint32_t daw_granular_voices(const void *st, int *notes) {
-  const GRANULAR *s = st;
-  uint32_t n = 0;
+uint32_t daw_granular_voices(const void *state, int *notes) {
+  const GRANULAR *granular = state;
+  uint32_t count = 0;
+
   for (int i = 0; i < GRANULAR_VOICES; i++) {
-    if (s->v[i].on) {
+    if (granular->v[i].on) {
       if (notes) {
-        notes[n] = s->v[i].note;
+        notes[count] = granular->v[i].note;
       }
-      n++;
+
+      count++;
     }
   }
-  return n;
+
+  return count;
 }
 
-uint32_t daw_granular_grains(const void *st) {
-  const GRANULAR *s = st;
-  uint32_t n = 0;
+uint32_t daw_granular_grains(const void *state) {
+  const GRANULAR *granular = state;
+  uint32_t count = 0;
+
   for (int i = 0; i < GRANULAR_VOICES; i++) {
-    if (s->v[i].on) {
-      n += (uint32_t)__builtin_popcountll(s->v[i].active);
+    if (granular->v[i].on) {
+      count += (uint32_t)__builtin_popcountll(granular->v[i].active);
     }
   }
-  return n;
+
+  return count;
 }
 
 /* --- the matrix, as the panel knows it ----------------------------------- */
 
-static uint32_t mod_row(int r) { return GRN_MOD1_SRC + 3 * (uint32_t)r; }
+static uint32_t mod_row(int row) { return GRN_MOD1_SRC + 3 * (uint32_t)row; }
 
 /* the knob each destination moves (-1: none) */
 static const int DST_PARAM[GRN_DSTS] = {
@@ -801,6 +919,7 @@ static int dst_of(uint32_t param) {
       return d;
     }
   }
+
   return -1;
 }
 

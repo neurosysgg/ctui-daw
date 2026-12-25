@@ -11,118 +11,148 @@
 #include "screen_internal.h"
 
 /* the playhead while it plays, else the cursor */
-static int64_t now_tick(const SCREEN *s) {
-  return s->st.playing ? daw_tempo_map_tick(&s->p->tempo, s->st.frame)
-                       : s->cursor;
+static int64_t now_tick(const SCREEN *screen) {
+  return screen->st.playing
+             ? daw_tempo_map_tick(&screen->p->tempo, screen->st.frame)
+             : screen->cursor;
 }
 
 /* the BPM range shown: kept while a point is dragged (the line holds
  * still under the pointer) */
-static void range(const SCREEN *s, uint32_t *lo, uint32_t *hi) {
-  if (s->tl.on) {
-    *lo = s->tl.lo;
-    *hi = s->tl.hi;
-  } else {
-    daw_ui_tempo_range(s->p, lo, hi);
+static void range(const SCREEN *screen, uint32_t *lo, uint32_t *hi) {
+  if (screen->tl.on) {
+    *lo = screen->tl.lo;
+    *hi = screen->tl.hi;
+  }
+
+  else {
+    daw_ui_tempo_range(screen->p, lo, hi);
   }
 }
 
 /* "128", "97.5": thousandths as a BPM, no trailing zeros */
 static void bpm_text(uint32_t milli, char *buf, size_t cap) {
   snprintf(buf, cap, "%.2f", milli / 1000.0);
-  char *e = buf + strlen(buf) - 1;
-  while (*e == '0') {
-    *e-- = '\0';
+  char *end = buf + strlen(buf) - 1;
+
+  while (*end == '0') {
+    *end-- = '\0';
   }
-  if (*e == '.') {
-    *e = '\0';
+
+  if (*end == '.') {
+    *end = '\0';
   }
 }
 
-void daw_screen_tempo_lane_view(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
-  const int top = s->tempo_row, rows = DAW_UI_TEMPO_ROWS, w = s->tl_w;
+void daw_screen_tempo_lane_view(SCREEN *screen, CTUI_COMPOSITOR *comp,
+                                int64_t play) {
+  const int top = screen->tempo_row;
+  const int rows = DAW_UI_TEMPO_ROWS;
+  const int w = screen->tl_w;
+
   if (top < 0 || w <= 0 || w * rows > 8192) {
     return;
   }
-  const DAW_ARR_VIEW *v = &s->view;
-  uint32_t lo, hi;
-  range(s, &lo, &hi);
+
+  const DAW_ARR_VIEW *view = &screen->view;
+  uint32_t lo;
+  uint32_t hi;
+  range(screen, &lo, &hi);
+
   /* the header: the tempo now, the range's ends beside its rows */
-  const int x = daw_screen_left(s);
-  char now[32], label[48], end[32];
-  bpm_text(daw_ui_tempo_bpm_at(s->p, now_tick(s)), now, sizeof now);
+  const int x = daw_screen_left(screen);
+  char now[32];
+  char label[48];
+  char end[32];
+
+  bpm_text(daw_ui_tempo_bpm_at(screen->p, now_tick(screen)), now, sizeof now);
   snprintf(label, sizeof label, "%s BPM", now);
-  daw_screen_put(s, c, top, x + 1, "Tempo", &s->text);
-  daw_screen_put(s, c, top, x + TRACKS_W - 1 - ctui_utf8_width(label), label,
-                 &s->accent);
+  daw_screen_put(screen, comp, top, x + 1, "Tempo", &screen->text);
+  daw_screen_put(screen, comp, top, x + TRACKS_W - 1 - ctui_utf8_width(label),
+                 label, &screen->accent);
   bpm_text(hi, end, sizeof end);
-  daw_screen_put(s, c, top + 1, x + TRACKS_W - 1 - ctui_utf8_width(end), end,
-                 &s->dim);
+  daw_screen_put(screen, comp, top + 1, x + TRACKS_W - 1 - ctui_utf8_width(end),
+                 end, &screen->dim);
   bpm_text(lo, end, sizeof end);
-  daw_screen_put(s, c, top + rows - 1, x + TRACKS_W - 1 - ctui_utf8_width(end),
-                 end, &s->dim);
-  daw_screen_put(s, c, top + rows - 1, x + 1, "alt+T", &s->dim);
+  daw_screen_put(screen, comp, top + rows - 1,
+                 x + TRACKS_W - 1 - ctui_utf8_width(end), end, &screen->dim);
+  daw_screen_put(screen, comp, top + rows - 1, x + 1, "alt+T", &screen->dim);
   /* the grid's lines behind, as the lanes have them */
   GCELL grid[8192];
   uint8_t lines[1024] = {0};
-  daw_screen_grid_lines(s, v, daw_arr_grid(s->p, v), w < 1024 ? w : 1024,
-                        lines);
-  const CTUI_CELL fine = daw_screen_fine_line(s);
+  daw_screen_grid_lines(screen, view, daw_arr_grid(screen->p, view),
+                        w < 1024 ? w : 1024, lines);
+  const CTUI_CELL fine = daw_screen_fine_line(screen);
+
   for (int r = 0; r < rows; r++) {
     for (int i = 0; i < w; i++) {
-      const int l = i < 1024 ? lines[i] : 0;
-      daw_screen_glyph(&grid[r * w + i], l == 2 ? "┊" : (l ? "╎" : " "),
-                       l == 1 ? &fine : &s->frame);
+      const int line = i < 1024 ? lines[i] : 0;
+      daw_screen_glyph(&grid[r * w + i], line == 2 ? "┊" : (line ? "╎" : " "),
+                       line == 1 ? &fine : &screen->frame);
     }
   }
+
   /* the line: two dots across a cell, the tempo at each half column's
    * middle, joined down to the last so a jump stays whole */
   unsigned char bits[8192];
   memset(bits, 0, (size_t)w * (size_t)rows);
   int prev = -1;
+
   for (int i = 0; i < 2 * w; i++) {
     const int64_t tick =
-        daw_arr_col_tick(v, i / 2) + v->zoom * (2 * (i & 1) + 1) / 4;
+        daw_arr_col_tick(view, i / 2) + view->zoom * (2 * (i & 1) + 1) / 4;
     const int y =
-        daw_ui_tempo_dot(daw_ui_tempo_bpm_at(s->p, tick), lo, hi, rows);
+        daw_ui_tempo_dot(daw_ui_tempo_bpm_at(screen->p, tick), lo, hi, rows);
     const int a = prev < 0 ? y : (prev < y ? prev + 1 : y);
     const int b = prev < 0 ? y : (prev > y ? prev - 1 : y);
+
     for (int d = a; d <= b; d++) {
       daw_screen_dot(bits, w, i, d);
     }
+
     prev = y;
   }
+
   for (int r = 0; r < rows; r++) {
     for (int i = 0; i < w; i++) {
       if (bits[r * w + i]) {
-        char u[4];
-        daw_screen_braille(u, bits[r * w + i]);
-        daw_screen_glyph(&grid[r * w + i], u, &s->accent);
+        char glyph[4];
+        daw_screen_braille(glyph, bits[r * w + i]);
+        daw_screen_glyph(&grid[r * w + i], glyph, &screen->accent);
       }
     }
   }
+
   /* the points where they lie, the one dragged lit */
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  for (const DAW_TEMPO_SEG *g = m->segs; g; g = daw_tempo_map_next(m, g)) {
-    const int i = daw_arr_tick_col(v, g->tick);
-    const int r = daw_ui_tempo_dot(daw_tempo_bpm_milli(g->rate, s->p->rate), lo,
-                                   hi, rows) /
-                  4;
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  for (const DAW_TEMPO_SEG *seg = tempo_map->segs; seg;
+       seg = daw_tempo_map_next(tempo_map, seg)) {
+    const int i = daw_arr_tick_col(view, seg->tick);
+    const int row =
+        daw_ui_tempo_dot(daw_tempo_bpm_milli(seg->rate, screen->p->rate), lo,
+                         hi, rows) /
+        4;
+
     if (i >= 0 && i < w) {
-      daw_screen_glyph(&grid[r * w + i], "◆",
-                       s->tl.on && g->tick == s->tl.tick ? &s->sel
-                                                         : &s->accent);
+      daw_screen_glyph(&grid[row * w + i], "◆",
+                       screen->tl.on && seg->tick == screen->tl.tick
+                           ? &screen->sel
+                           : &screen->accent);
     }
   }
+
   /* the playhead down it while it plays */
-  const int ph = daw_arr_tick_col(v, play);
-  for (int r = 0; s->st.playing && ph >= 0 && ph < w && r < rows; r++) {
-    daw_screen_glyph(&grid[r * w + ph], "│", &s->accent);
+  const int play_col = daw_arr_tick_col(view, play);
+  for (int r = 0;
+       screen->st.playing && play_col >= 0 && play_col < w && r < rows; r++) {
+    daw_screen_glyph(&grid[r * w + play_col], "│", &screen->accent);
   }
+
   for (int r = 0; r < rows; r++) {
     for (int i = 0; i < w; i++) {
-      const GCELL *g = &grid[r * w + i];
-      daw_screen_put(s, c, top + r, s->tl_col + i, g->g, &g->st);
+      const GCELL *cell = &grid[r * w + i];
+      daw_screen_put(screen, comp, top + r, screen->tl_col + i, cell->g,
+                     &cell->st);
     }
   }
 }
@@ -130,102 +160,122 @@ void daw_screen_tempo_lane_view(SCREEN *s, CTUI_COMPOSITOR *c, int64_t play) {
 /* --- edits -----------------------------------------------------------------
  */
 
-static void edited(SCREEN *s) {
-  daw_screen_clips_changed(s); /* the song in the new time */
+static void edited(SCREEN *screen) {
+  daw_screen_clips_changed(screen); /* the song in the new time */
 }
 
-void daw_screen_tempo_lane_toggle(SCREEN *s) {
-  s->p->tempo_lane = !s->p->tempo_lane;
-  snprintf(s->msg, sizeof s->msg,
-           s->p->tempo_lane ? "The tempo lane: a click makes a point, a "
-                              "right click ramps it (alt+T hides it)."
-                            : "The tempo lane hidden (alt+T shows it).");
+void daw_screen_tempo_lane_toggle(SCREEN *screen) {
+  screen->p->tempo_lane = !screen->p->tempo_lane;
+  snprintf(screen->msg, sizeof screen->msg,
+           screen->p->tempo_lane ? "The tempo lane: a click makes a point, a "
+                                   "right click ramps it (alt+T hides it)."
+                                 : "The tempo lane hidden (alt+T shows it).");
 }
 
-void daw_screen_tempo_ramp(SCREEN *s, int64_t tick, int on) {
-  daw_screen_edit(s, on ? "Tempo ramp" : "Tempo step");
-  const int ok = daw_ui_tempo_ramp(s->h, s->p, tick, on);
-  daw_screen_done(s);
+void daw_screen_tempo_ramp(SCREEN *screen, int64_t tick, int on) {
+  daw_screen_edit(screen, on ? "Tempo ramp" : "Tempo step");
+  const int ok = daw_ui_tempo_ramp(screen->h, screen->p, tick, on);
+
+  daw_screen_done(screen);
   if (ok) {
-    edited(s);
+    edited(screen);
   }
 }
 
 /* the point at column x (or one beside it), NULL none */
-static const DAW_TEMPO_SEG *point_near(const SCREEN *s, int x) {
-  const DAW_ARR_VIEW *v = &s->view;
-  const DAW_TEMPO_SEG *g =
-      daw_ui_tempo_point_at(&s->p->tempo, daw_arr_col_tick(v, x), v->zoom);
-  for (int d = -1; !g && d <= 1; d += 2) {
-    g = daw_ui_tempo_point_at(&s->p->tempo, daw_arr_col_tick(v, x + d),
-                              v->zoom);
+static const DAW_TEMPO_SEG *point_near(const SCREEN *screen, int x) {
+  const DAW_ARR_VIEW *view = &screen->view;
+  const DAW_TEMPO_SEG *seg = daw_ui_tempo_point_at(
+      &screen->p->tempo, daw_arr_col_tick(view, x), view->zoom);
+
+  for (int d = -1; !seg && d <= 1; d += 2) {
+    seg = daw_ui_tempo_point_at(&screen->p->tempo,
+                                daw_arr_col_tick(view, x + d), view->zoom);
   }
-  return g;
+
+  return seg;
 }
 
 /* how far down the lane the pointer is: 0 its top, 1 its bottom */
-static double pointer_y(const SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
-  int cw = 0, ch = 0; /* none when the terminal gives no pixel size */
-  ctui_cell_px(&cw, &ch);
+static double pointer_y(const SCREEN *screen,
+                        const CTUI_MOUSE_EVENT_DATA *mouse) {
+  /* none when the terminal gives no pixel size */
+  int cell_w = 0;
+  int ch = 0;
+  ctui_cell_px(&cell_w, &ch);
   const int rows = DAW_UI_TEMPO_ROWS;
-  if (m->py >= 0 && ch > 0) {
-    return (double)(m->py - s->tempo_row * ch) / (double)(rows * ch);
+
+  if (mouse->py >= 0 && ch > 0) {
+    return (double)(mouse->py - screen->tempo_row * ch) / (double)(rows * ch);
   }
-  return ((double)(m->row - DAW_SCREEN_BAR_H - s->tempo_row) + 0.5) / rows;
+
+  return ((double)(mouse->row - DAW_SCREEN_BAR_H - screen->tempo_row) + 0.5) /
+         rows;
 }
 
 /* where the pointer puts a point: half a column on, on the grid unless
  * alt (the first point stays at 0) */
-static int64_t pointer_tick(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
-  const DAW_ARR_VIEW *v = &s->view;
-  int64_t t = daw_arr_col_tick(v, m->col - s->tl_col) + v->zoom / 2;
-  if (daw_screen_snaps(s, 0, m->mods)) {
-    t = daw_arr_snap(s->p, daw_arr_grid(s->p, v), t, 0);
+static int64_t pointer_tick(SCREEN *screen,
+                            const CTUI_MOUSE_EVENT_DATA *mouse) {
+  const DAW_ARR_VIEW *view = &screen->view;
+  int64_t tick =
+      daw_arr_col_tick(view, mouse->col - screen->tl_col) + view->zoom / 2;
+
+  if (daw_screen_snaps(screen, 0, mouse->mods)) {
+    tick = daw_arr_snap(screen->p, daw_arr_grid(screen->p, view), tick, 0);
   }
-  return t < 0 ? 0 : t;
+
+  return tick < 0 ? 0 : tick;
 }
 
-static void lane_menu(SCREEN *s, int64_t tick, const DAW_TEMPO_SEG *at, int row,
-                      int col) {
-  s->n_menu_text = 0;
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const DAW_TEMPO_SEG *g = at ? at : daw_tempo_map_point(m, tick);
-  const int has_next = daw_tempo_map_next(m, g) != NULL;
-  const int gi = (int)(g - m->segs); /* the ramp's items: gi * 2 + on */
-  s->menu_tick = g->tick;
-  CTUI_POPMENU_ITEM *it = s->menu_items;
-  int n = 0;
-  it[n++] = (CTUI_POPMENU_ITEM){
+static void lane_menu(SCREEN *screen, int64_t tick, const DAW_TEMPO_SEG *at,
+                      int row, int col) {
+  screen->n_menu_text = 0;
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const DAW_TEMPO_SEG *seg = at ? at : daw_tempo_map_point(tempo_map, tick);
+  const int has_next = daw_tempo_map_next(tempo_map, seg) != NULL;
+  const int gi =
+      (int)(seg - tempo_map->segs); /* the ramp's items: gi * 2 + on */
+  screen->menu_tick = seg->tick;
+  CTUI_POPMENU_ITEM *items = screen->menu_items;
+  int count = 0;
+
+  items[count++] = (CTUI_POPMENU_ITEM){
       .label = "&Ramp to the next point",
       .act = DAW_SCREEN_ACT_TEMPO_RAMP,
       .arg = gi * 2 + 1,
-      .flags = (g->ramp ? CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO : 0) |
+      .flags = (seg->ramp ? CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO : 0) |
                (has_next ? 0 : CTUI_POPMENU_OFF)};
-  it[n++] = (CTUI_POPMENU_ITEM){
+  items[count++] = (CTUI_POPMENU_ITEM){
       .label = "&Step at the next point",
       .act = DAW_SCREEN_ACT_TEMPO_RAMP,
       .arg = gi * 2,
-      .flags = (g->ramp ? 0 : CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO) |
+      .flags = (seg->ramp ? 0 : CTUI_POPMENU_CHECKED | CTUI_POPMENU_RADIO) |
                (has_next ? 0 : CTUI_POPMENU_OFF)};
-  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  items[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+
   if (at) {
-    it[n++] = (CTUI_POPMENU_ITEM){.label = "&Tempo and meter here...",
-                                  .act = DAW_SCREEN_ACT_TEMPO_AT};
-    if (at != m->segs) {
-      it[n++] = (CTUI_POPMENU_ITEM){.label = "Remove the &point",
-                                    .act = DAW_SCREEN_ACT_TEMPO_DROP,
-                                    .arg = (int)(at - m->segs)};
+    items[count++] = (CTUI_POPMENU_ITEM){.label = "&Tempo and meter here...",
+                                         .act = DAW_SCREEN_ACT_TEMPO_AT};
+    if (at != tempo_map->segs) {
+      items[count++] = (CTUI_POPMENU_ITEM){.label = "Remove the &point",
+                                           .act = DAW_SCREEN_ACT_TEMPO_DROP,
+                                           .arg = (int)(at - tempo_map->segs)};
     }
-  } else {
-    s->menu_tick = tick;
-    it[n++] = (CTUI_POPMENU_ITEM){.label = "&A point here (tempo / meter)...",
-                                  .act = DAW_SCREEN_ACT_TEMPO_AT};
   }
-  it[n++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
-  it[n++] = (CTUI_POPMENU_ITEM){.label = "&Hide the tempo lane",
-                                .keys = "Alt+T",
-                                .act = DAW_SCREEN_ACT_TEMPO_LANE};
-  daw_screen_menu_show(s, n, row, col);
+
+  else {
+    screen->menu_tick = tick;
+    items[count++] =
+        (CTUI_POPMENU_ITEM){.label = "&A point here (tempo / meter)...",
+                            .act = DAW_SCREEN_ACT_TEMPO_AT};
+  }
+
+  items[count++] = (CTUI_POPMENU_ITEM){.flags = CTUI_POPMENU_SEP};
+  items[count++] = (CTUI_POPMENU_ITEM){.label = "&Hide the tempo lane",
+                                       .keys = "Alt+T",
+                                       .act = DAW_SCREEN_ACT_TEMPO_LANE};
+  daw_screen_menu_show(screen, count, row, col);
 }
 
 /* the last press: when, on which point (-1 none): a second on the same
@@ -233,102 +283,137 @@ static void lane_menu(SCREEN *s, int64_t tick, const DAW_TEMPO_SEG *at, int row,
 static long long last_click;
 static int64_t last_point = -1;
 
-int daw_screen_tempo_lane_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                                int r, int col) {
-  if (s->tempo_row < 0 || r < s->tempo_row ||
-      r >= s->tempo_row + DAW_UI_TEMPO_ROWS) {
+int daw_screen_tempo_lane_mouse(SCREEN *screen,
+                                const CTUI_MOUSE_EVENT_DATA *mouse, int row,
+                                int col) {
+  if (screen->tempo_row < 0 || row < screen->tempo_row ||
+      row >= screen->tempo_row + DAW_UI_TEMPO_ROWS) {
     return 0;
   }
-  DAW_ARR_VIEW *v = &s->view;
-  const int x = col - s->tl_col;
-  if (m->action == CTUI_MOUSE_SCROLL_UP ||
-      m->action == CTUI_MOUSE_SCROLL_DOWN || m->action == CTUI_MOUSE_SCROLL) {
+
+  DAW_ARR_VIEW *view = &screen->view;
+  const int x = col - screen->tl_col;
+
+  if (mouse->action == CTUI_MOUSE_SCROLL_UP ||
+      mouse->action == CTUI_MOUSE_SCROLL_DOWN ||
+      mouse->action == CTUI_MOUSE_SCROLL) {
     /* along the timeline, either way of the wheel (the ruler's way) */
-    const int y = m->action == CTUI_MOUSE_SCROLL      ? m->scroll_y
-                  : m->action == CTUI_MOUSE_SCROLL_UP ? -CTUI_SCROLL_CLICK
-                                                      : CTUI_SCROLL_CLICK;
-    const int sx = m->action == CTUI_MOUSE_SCROLL ? m->scroll_x : 0;
-    if (m->mods & CTUI_MOD_CTRL) {
-      daw_arr_zoom(v, -daw_arr_wheel_clicks(&s->wheel, y), x >= 0 ? x : 0);
-      daw_arr_wheel(v, &s->wheel, sx, 0);
-    } else {
-      daw_arr_wheel(v, &s->wheel, sx + y, 0);
+    const int y = mouse->action == CTUI_MOUSE_SCROLL      ? mouse->scroll_y
+                  : mouse->action == CTUI_MOUSE_SCROLL_UP ? -CTUI_SCROLL_CLICK
+                                                          : CTUI_SCROLL_CLICK;
+    const int sx = mouse->action == CTUI_MOUSE_SCROLL ? mouse->scroll_x : 0;
+
+    if (mouse->mods & CTUI_MOD_CTRL) {
+      daw_arr_zoom(view, -daw_arr_wheel_clicks(&screen->wheel, y),
+                   x >= 0 ? x : 0);
+      daw_arr_wheel(view, &screen->wheel, sx, 0);
     }
+
+    else {
+      daw_arr_wheel(view, &screen->wheel, sx + y, 0);
+    }
+
     return 1;
   }
-  if (m->action != CTUI_MOUSE_PRESS) {
+
+  if (mouse->action != CTUI_MOUSE_PRESS) {
     return 1;
   }
-  s->pane = PANE_ARRANGE;
+
+  screen->pane = PANE_ARRANGE;
   if (x < 0) {
     return 1; /* its header */
   }
-  const DAW_TEMPO_SEG *at = point_near(s, x);
-  if (m->button == 2) {
-    lane_menu(s, pointer_tick(s, m), at, m->row + 1, m->col);
+
+  const DAW_TEMPO_SEG *at = point_near(screen, x);
+  if (mouse->button == 2) {
+    lane_menu(screen, pointer_tick(screen, mouse), at, mouse->row + 1,
+              mouse->col);
     return 1;
   }
-  if (m->button != 0) {
+
+  if (mouse->button != 0) {
     return 1;
   }
+
   const long long now = daw_screen_now_ms();
   const int twice =
       at && at->tick == last_point && now - last_click < DOUBLE_MS;
+
   last_click = now;
   last_point = at ? at->tick : -1;
+
   if (twice) {
     last_click = 0;
-    if (at != s->p->tempo.segs) {
-      daw_screen_edit(s, "Remove tempo point");
-      daw_ui_tempo_remove(s->h, s->p, at->tick);
-      daw_screen_done(s);
-      edited(s);
+    if (at != screen->p->tempo.segs) {
+      daw_screen_edit(screen, "Remove tempo point");
+      daw_ui_tempo_remove(screen->h, screen->p, at->tick);
+      daw_screen_done(screen);
+      edited(screen);
     }
+
     return 1;
   }
-  uint32_t lo, hi;
-  daw_ui_tempo_range(s->p, &lo, &hi);
-  const int fine = (m->mods & CTUI_MOD_SHIFT) != 0;
+
+  uint32_t lo;
+  uint32_t hi;
+  daw_ui_tempo_range(screen->p, &lo, &hi);
+
+  const int fine = (mouse->mods & CTUI_MOD_SHIFT) != 0;
   int64_t tick;
+
   if (at) {
     tick = at->tick;
-    daw_screen_edit(s, "Move tempo point");
-  } else {
-    tick = pointer_tick(s, m);
-    daw_screen_edit(s, "Add tempo point");
-    if (!daw_ui_tempo_add(s->h, s->p, tick,
-                          daw_ui_tempo_y_bpm(pointer_y(s, m), lo, hi, fine))) {
-      daw_edit_cancel(s->h);
+    daw_screen_edit(screen, "Move tempo point");
+  }
+
+  else {
+    tick = pointer_tick(screen, mouse);
+    daw_screen_edit(screen, "Add tempo point");
+
+    if (!daw_ui_tempo_add(
+            screen->h, screen->p, tick,
+            daw_ui_tempo_y_bpm(pointer_y(screen, mouse), lo, hi, fine))) {
+      daw_edit_cancel(screen->h);
       return 1;
     }
-    edited(s);
+
+    edited(screen);
   }
-  s->cursor = tick;
-  s->tl.on = 1;
-  s->tl.tick = tick;
-  s->tl.lo = lo;
-  s->tl.hi = hi;
+
+  screen->cursor = tick;
+  screen->tl.on = 1;
+  screen->tl.tick = tick;
+  screen->tl.lo = lo;
+  screen->tl.hi = hi;
   ctui_pointer_shape("move");
+
   return 1;
 }
 
-int daw_screen_tempo_lane_drag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m) {
-  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
-    const int fine = (m->mods & CTUI_MOD_SHIFT) != 0;
+int daw_screen_tempo_lane_drag(SCREEN *screen,
+                               const CTUI_MOUSE_EVENT_DATA *mouse) {
+  if (mouse->action == CTUI_MOUSE_MOTION && mouse->button == 0) {
+    const int fine = (mouse->mods & CTUI_MOD_SHIFT) != 0;
     const int64_t to = daw_ui_tempo_move(
-        s->h, s->p, s->tl.tick, pointer_tick(s, m),
-        daw_ui_tempo_y_bpm(pointer_y(s, m), s->tl.lo, s->tl.hi, fine));
+        screen->h, screen->p, screen->tl.tick, pointer_tick(screen, mouse),
+        daw_ui_tempo_y_bpm(pointer_y(screen, mouse), screen->tl.lo,
+                           screen->tl.hi, fine));
+
     if (to >= 0) {
-      s->tl.tick = to;
-      s->cursor = to;
-      edited(s);
+      screen->tl.tick = to;
+      screen->cursor = to;
+      edited(screen);
     }
+
     return 1;
   }
-  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
-    s->tl.on = 0;
-    daw_screen_done(s);
+
+  if (mouse->action == CTUI_MOUSE_RELEASE || mouse->button < 0) {
+    screen->tl.on = 0;
+    daw_screen_done(screen);
     ctui_pointer_shape("default");
   }
+
   return 1;
 }

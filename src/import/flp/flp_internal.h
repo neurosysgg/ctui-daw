@@ -238,22 +238,22 @@ typedef struct {
 
 /* flp.c: the file read into doc; 0 with the reason in err (doc freed by
  * the caller either way) */
-int daw_flp_read(FLP_DOC *doc, const uint8_t *b, size_t n, char *err,
+int daw_flp_read(FLP_DOC *doc, const uint8_t *bytes, size_t byte_len, char *err,
                  size_t errlen);
 void daw_flp_doc_free(FLP_DOC *doc);
-int daw_flp_grow(void *arr, size_t *cap, size_t n, size_t elem);
+int daw_flp_grow(void *arr, size_t *cap, size_t count, size_t elem);
 __attribute__((format(printf, 2, 3))) void daw_flp_report(FLP_DOC *doc,
                                                           const char *fmt, ...);
 /* FL's colour (R, G, B in a 128 / 149 event's first bytes) as a
  * DAW_TRACK.color */
-uint32_t daw_flp_color(uint32_t v);
+uint32_t daw_flp_color(uint32_t value);
 /* the channel numbered num, NULL none */
 FLP_CHANNEL *daw_flp_channel(const FLP_DOC *doc, int num);
 /* a COM-ordered (Windows') 16-byte class id as VST3's 32 hex digits */
-void daw_flp_cid(const uint8_t *guid, char out[33]);
+void daw_flp_cid(const uint8_t *gzip, char out[33]);
 /* UTF-16LE text (a Patcher's names) as UTF-8, as an event's (malloc'd;
  * NULL out of memory) */
-char *daw_flp_text16(FLP_DOC *doc, const uint8_t *p, size_t n);
+char *daw_flp_text16(FLP_DOC *doc, const uint8_t *bytes, size_t len);
 
 /* where an insert went (flp_mixer.c), for its automation (flp_auto.c):
  * its track (a group, a return, or its flattened channel's; NULL none),
@@ -295,7 +295,7 @@ typedef struct {
 typedef struct {
   DAW_DEVICE *dev;
   uint32_t param;
-  double (*plain)(double v);
+  double (*plain)(double value);
 } FLP_FXPARAM;
 
 /* what building a project from a document carries (flp_build.c,
@@ -340,90 +340,93 @@ typedef struct {
 /* flp_build.c: doc into a new project at rate (NULL out of memory) */
 DAW_PROJECT *daw_flp_build(FLP_DOC *doc, uint32_t rate,
                            const DAW_FLP_FILES *files);
-void daw_flp_failed(FLP_BUILD *b);
+void daw_flp_failed(FLP_BUILD *build);
 const char *daw_flp_base(const char *path);
 
 /* flp_devices.c: a channel's instrument; a plugin (an instrument, else
- * an effect) at the end of chain ch, what it's called made from prefix
+ * an effect) at the end of `chain`, what it's called made from prefix
  * (its state file's) and fallback; a sampler channel's sample */
-void daw_flp_plugin(FLP_BUILD *b, DAW_CHAIN *ch, const char *internal,
+void daw_flp_plugin(FLP_BUILD *build, DAW_CHAIN *chain, const char *internal,
                     const uint8_t *state, size_t len, const char *display,
                     const char *prefix, int instrument);
-void daw_flp_sampler(FLP_BUILD *b, DAW_TRACK *t, const FLP_CHANNEL *c);
+void daw_flp_sampler(FLP_BUILD *build, DAW_TRACK *track,
+                     const FLP_CHANNEL *channel);
 
-/* flp_patcher.c: FL's Patcher (its state p, n bytes) as a rack of ours at
- * the end of ch, its plugins made as a slot's (prefix their state files'):
- * 1 made, 0 not (a graph past chains side by side: left to a placeholder) */
-int daw_flp_patcher(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p, size_t n,
-                    const char *prefix);
+/* flp_patcher.c: FL's Patcher (its state `bytes`, `len` bytes) as a rack of
+ * ours at the end of `chain`, its plugins made as a slot's (prefix their
+ * state files'): 1 made, 0 not (a graph past chains side by side: left to a
+ * placeholder) */
+int daw_flp_patcher(FLP_BUILD *build, DAW_CHAIN *chain, const uint8_t *bytes,
+                    size_t len, const char *prefix);
 
-/* flp_fx.c: FL's own effect name (its state p, n bytes) as ours at the
- * end of ch: 1 made, 0 not one of those (left to a placeholder); FL's
- * automation index of one made as our parameter: 1 mapped, 0 not, -1 top
+/* flp_fx.c: FL's own effect name (its state `bytes`, `len` bytes) as ours at
+ * the end of `chain`: 1 made, 0 not one of those (left to a placeholder);
+ * FL's automation index of one made as our parameter: 1 mapped, 0 not, -1 top
  * isn't one */
-int daw_flp_fx(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
-               size_t n);
+int daw_flp_fx(FLP_BUILD *build, DAW_CHAIN *chain, const char *name,
+               const uint8_t *bytes, size_t len);
 /* a VST2 by its id (record 51's four bytes; its parameters p, n bytes)
  * as ours at the end of ch: 1 made, 0 not one of those */
 /* port: the wrapper's MIDI input port (-1 none) */
-int daw_flp_vst2(FLP_BUILD *b, DAW_CHAIN *ch, const char *id, const uint8_t *p,
-                 size_t n, int port);
+int daw_flp_vst2(FLP_BUILD *build, DAW_CHAIN *chain, const char *id,
+                 const uint8_t *bytes, size_t len, int port);
 /* the song's tempo at its start */
-double daw_flp_start_bpm(const FLP_BUILD *b);
+double daw_flp_start_bpm(const FLP_BUILD *build);
 /* Xfer's LFOTool as ours (flp_lfotool.c): its rack, NULL kept a
- * placeholder (reported); a retriggered one's port waits in b->ears */
-DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                            size_t n, int port);
+ * placeholder (reported); a retriggered one's port waits in build->ears */
+DAW_DEVICE *daw_flp_lfotool(FLP_BUILD *build, DAW_CHAIN *chain,
+                            const uint8_t *bytes, size_t len, int port);
 /* iZotope's state (Ozone, its Imagers): its magic, then a version, the
  * compressed and the plain length, zlib, JSON with every value {"Type",
  * "Value"} -- the JSON by its magic anywhere in p (flp_imager.c), NULL
  * none; a member's value */
 #define DAW_FLP_IZ_MAGIC "\xde\x8a\x68\x00"
 typedef struct CTUI_JSON CTUI_JSON;
-CTUI_JSON *daw_flp_iz_state(const uint8_t *p, size_t n, const char *magic);
-const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *o, const char *key);
+CTUI_JSON *daw_flp_iz_state(const uint8_t *bytes, size_t len,
+                            const char *magic);
+const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *object, const char *key);
 /* iZotope's Ozone 11 as ours (flp_ozone.c): a rack of its modules, its
  * EQs EQ Eights, the others placeholders; NULL kept a placeholder whole
  * (reported) */
-DAW_DEVICE *daw_flp_ozone(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                          size_t n);
+DAW_DEVICE *daw_flp_ozone(FLP_BUILD *build, DAW_CHAIN *chain,
+                          const uint8_t *bytes, size_t len);
 /* Xfer's SerumFX as our Serum FX (flp_serumfx.c): NULL kept a placeholder
  * (reported) */
-DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                            size_t n);
+DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *build, DAW_CHAIN *chain,
+                            const uint8_t *bytes, size_t len);
 /* which iZotope imager */
 enum { FLP_IMAGER_2, FLP_IMAGER_1, FLP_IMAGER_11 };
 /* iZotope's Ozone Imager 2, Imager 1 or Ozone 11 Imager as ours
  * (flp_imager.c): a Utility, or a band split with a Utility a band; NULL
- * kept a placeholder (reported); p its VST2's record 53 or its VST3's */
-DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                           size_t n, int which);
+ * kept a placeholder (reported); `bytes` its VST2's record 53 or its VST3's */
+DAW_DEVICE *daw_flp_imager(FLP_BUILD *build, DAW_CHAIN *chain,
+                           const uint8_t *bytes, size_t len, int which);
 /* FL's Vocodex as ours (flp_vocodex.c): our vocoder (and a limiter for
  * its Soundgoodizer), NULL kept a placeholder (reported) */
-DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                            size_t n);
+DAW_DEVICE *daw_flp_vocodex(FLP_BUILD *build, DAW_CHAIN *chain,
+                            const uint8_t *bytes, size_t len);
 /* after the tracks: each waiting LFOTool hears the MIDI Out channel on
  * its port */
-void daw_flp_ears(FLP_BUILD *b);
+void daw_flp_ears(FLP_BUILD *build);
 /* a device made ours remembered as kind (flp_fx.c's, or FLP_NATIVE_KHS);
  * what top was made as, 0 not one of those */
-void daw_flp_native(FLP_BUILD *b, DAW_DEVICE *top, int kind);
-int daw_flp_native_kind(const FLP_BUILD *b, const DAW_DEVICE *top);
+void daw_flp_native(FLP_BUILD *build, DAW_DEVICE *top, int kind);
+int daw_flp_native_kind(const FLP_BUILD *build, const DAW_DEVICE *top);
 #define FLP_NATIVE_KHS 100
-int daw_flp_fx_param(const FLP_BUILD *b, DAW_DEVICE *top, uint32_t index,
+int daw_flp_fx_param(const FLP_BUILD *build, DAW_DEVICE *top, uint32_t index,
                      FLP_FXPARAM *out);
 
-/* flp_khs.c: a Kilohearts plugin's VST3 component state (p, n bytes)
- * read and reported: 1 made into ours at the end of ch, 0 not (left to a
+/* flp_khs.c: a Kilohearts plugin's VST3 component state (`bytes`, `len` bytes)
+ * read and reported: 1 made into ours at the end of `chain`, 0 not (left to a
  * placeholder; v2 makes none) */
-int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
-                size_t n);
+int daw_flp_khs(FLP_BUILD *build, DAW_CHAIN *chain, const char *name,
+                const uint8_t *bytes, size_t len);
 
-/* flp_auto.c: the tempo's automation as changes by tick (malloc'd, n of
+/* flp_auto.c: the tempo's automation as changes by tick (malloc'd, `count` of
  * them; NULL none or out of memory -- doc->failed says); the automation
  * clips and patterns' values onto the tracks' lanes, the tracks made */
-FLP_TEMPO *daw_flp_tempo_auto(FLP_BUILD *b, size_t *n);
-void daw_flp_automation(FLP_BUILD *b);
+FLP_TEMPO *daw_flp_tempo_auto(FLP_BUILD *build, size_t *count);
+void daw_flp_automation(FLP_BUILD *build);
 /* what an automation target moves: a channel's (*chan its number) or an
  * insert's (*ins), -1 not */
 void daw_flp_target_owner(uint32_t target, int *chan, int *ins);
@@ -433,20 +436,20 @@ void daw_flp_live(FLP_DOC *doc);
 /* the muted renders' gains and fades on the tracks playing their MIDI: a
  * Utility at each one's end, its gain a lane (after the tracks and the
  * automation are made) */
-void daw_flp_live_gains(FLP_BUILD *b);
+void daw_flp_live_gains(FLP_BUILD *build);
 /* whether a placed automation clip moves insert ins's slot's on switch
  * (bit 0) or its mix (bit 1) */
-int daw_flp_slot_automated(const FLP_BUILD *b, int ins, int slot);
+int daw_flp_slot_automated(const FLP_BUILD *build, int ins, int slot);
 /* FL's ticks as ours */
-int64_t daw_flp_tick(const FLP_BUILD *b, uint64_t t);
+int64_t daw_flp_tick(const FLP_BUILD *build, uint64_t ticks);
 
 /* flp_mixer.c: the tracks -- the channels' and the mixer's inserts as
  * groups, returns, flattened channels; their effects, levels, sends and
  * sidechains */
-void daw_flp_tracks(FLP_BUILD *b);
+void daw_flp_tracks(FLP_BUILD *build);
 /* FL's fader value (12800 0 dB, 16000 the top) as a linear gain; a
  * channel's volume knob (12800 = 100 %) */
-double daw_flp_fader(int32_t v);
-double daw_flp_channel_gain(int32_t v);
+double daw_flp_fader(int32_t value);
+double daw_flp_channel_gain(int32_t value);
 
 #endif

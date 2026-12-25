@@ -26,6 +26,7 @@ int daw_scale_find(const char *name) {
       return i;
     }
   }
+
   return -1;
 }
 
@@ -39,20 +40,25 @@ int daw_scale_in(int root, int scale, int pitch) {
   if (scale <= 0 || scale >= DAW_SCALES) {
     return 1;
   }
+
   const int i = (((pitch - root) % 12) + 12) % 12;
   return (daw_scales[scale].mask >> i) & 1;
 }
 
 int daw_scale_snap(int root, int scale, int pitch, int dir) {
   for (int d = 0; d < 12; d++) {
-    const int lo = pitch - d, hi = pitch + d;
+    const int lo = pitch - d;
+    const int hi = pitch + d;
+
     if (dir <= 0 && lo >= 0 && lo <= 127 && daw_scale_in(root, scale, lo)) {
       return lo;
     }
+
     if (dir >= 0 && hi >= 0 && hi <= 127 && daw_scale_in(root, scale, hi)) {
       return hi;
     }
   }
+
   return -1;
 }
 
@@ -61,5 +67,6 @@ int daw_scale_step(int root, int scale, int pitch, int steps) {
   for (int k = steps < 0 ? -steps : steps; k > 0 && pitch >= 0; k--) {
     pitch = daw_scale_snap(root, scale, pitch + dir, dir);
   }
+
   return pitch;
 }

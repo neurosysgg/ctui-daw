@@ -70,27 +70,32 @@ const char *const daw_ui_palette_names[DAW_PAL_ROLES] = {
 int daw_ui_pal_role(const unsigned char def[3]) {
   int best = 0;
   long best_d = -1;
+
   for (int k = 0; k < DAW_PAL_ROLES; k++) {
-    const unsigned char *r = daw_ui_palette_default.role[k];
+    const unsigned char *bytes = daw_ui_palette_default.role[k];
     long d = 0;
+
     for (int i = 0; i < 3; i++) {
-      d += (long)(def[i] - r[i]) * (def[i] - r[i]);
+      d += (long)(def[i] - bytes[i]) * (def[i] - bytes[i]);
     }
+
     if (best_d < 0 || d < best_d) {
       best = k;
       best_d = d;
     }
   }
+
   return best;
 }
 
 void daw_ui_pal(const unsigned char def[3], unsigned char out[3]) {
-  const int k = daw_ui_pal_role(def);
-  const unsigned char *was = daw_ui_palette_default.role[k];
-  const unsigned char *now = daw_ui_palette.role[k];
+  const int idx = daw_ui_pal_role(def);
+  const unsigned char *was = daw_ui_palette_default.role[idx];
+  const unsigned char *now = daw_ui_palette.role[idx];
+
   for (int i = 0; i < 3; i++) {
-    const int v = def[i] + now[i] - was[i];
-    out[i] = (unsigned char)(v < 0 ? 0 : v > 255 ? 255 : v);
+    const int value = def[i] + now[i] - was[i];
+    out[i] = (unsigned char)(value < 0 ? 0 : value > 255 ? 255 : value);
   }
 }
 
@@ -98,26 +103,32 @@ const unsigned char *daw_ui_pal_c(const unsigned char def[3]) {
   static unsigned char ring[8][3];
   static unsigned at;
   unsigned char *out = ring[at++ % 8];
+
   daw_ui_pal(def, out);
   return out;
 }
 
-const unsigned char *daw_ui_pal_get(int k) { return daw_ui_palette.role[k]; }
+const unsigned char *daw_ui_pal_get(int idx) {
+  return daw_ui_palette.role[idx];
+}
 
-int daw_ui_pal_hex(const char *s, unsigned char out[3]) {
-  s += *s == '#';
-  if (strlen(s) != 6) {
+int daw_ui_pal_hex(const char *text, unsigned char out[3]) {
+  text += *text == '#';
+  if (strlen(text) != 6) {
     return 0;
   }
+
   for (int i = 0; i < 6; i++) {
-    if (!isxdigit((unsigned char)s[i])) {
+    if (!isxdigit((unsigned char)text[i])) {
       return 0;
     }
   }
+
   for (int i = 0; i < 3; i++) {
-    const char h[3] = {s[2 * i], s[2 * i + 1], 0};
+    const char h[3] = {text[2 * i], text[2 * i + 1], 0};
     out[i] = (unsigned char)strtol(h, NULL, 16);
   }
+
   return 1;
 }
 
@@ -150,24 +161,28 @@ _Static_assert(
         SETS_BYTES,
     "the colour sets' defaults fit");
 
-void daw_ui_palette_set(const DAW_UI_PALETTE *p) {
+void daw_ui_palette_set(const DAW_UI_PALETTE *palette) {
   static unsigned char defaults[SETS_BYTES];
   static int kept;
   size_t at = 0;
+
   if (!kept) {
     for (size_t i = 0; i < N_SETS; i++) {
       memcpy(defaults + at, SETS[i].live, SETS[i].n);
       at += SETS[i].n;
     }
+
     kept = 1;
     at = 0;
   }
-  daw_ui_palette = *p;
+
+  daw_ui_palette = *palette;
   for (size_t i = 0; i < N_SETS; i++) {
     unsigned char *live = SETS[i].live;
     for (size_t b = 0; b + 3 <= SETS[i].n; b += 3) {
       daw_ui_pal(defaults + at + b, live + b);
     }
+
     at += SETS[i].n;
   }
 }

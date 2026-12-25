@@ -26,9 +26,9 @@ typedef struct {
   uint32_t split[IM_BANDS - 1], width[IM_BANDS];
 } DAW_UI_WIDTHS;
 
-/* the widths pic of d's type: its handles, its bands as set; 0 when it
+/* the widths `picture` of d's type: its handles, its bands as set; 0 when it
  * isn't one */
-int daw_ui_widths(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+int daw_ui_widths(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                   DAW_UI_WIDTHS *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
@@ -41,16 +41,16 @@ typedef struct {
   int plot_col, plot_w;
   int axis;
 } DAW_UI_WIDTHS_GEO;
-void daw_ui_widths_geo(int w, int h, DAW_UI_WIDTHS_GEO *g);
+void daw_ui_widths_geo(int w, int h, DAW_UI_WIDTHS_GEO *widths_geo);
 
 /* a frequency's place (fractional, a cell's middle its whole number)
- * across n cells, by log */
-double daw_ui_widths_x(float hz, int n);
+ * across `count` cells, by log */
+double daw_ui_widths_x(float hz, int count);
 
-/* band b's columns of n: from *a to *b inclusive (its splits' places,
+/* band b's columns of `count`: from *a to *b inclusive (its splits' places,
  * each band at least a column) */
-void daw_ui_widths_band(const DAW_DEVICE *d, const DAW_UI_WIDTHS *wd, int band,
-                        int n, int *a, int *b);
+void daw_ui_widths_band(const DAW_DEVICE *device, const DAW_UI_WIDTHS *widths,
+                        int band, int count, int *a, int *bits);
 
 /* what it's painted in: the well, the grid, the middle, a band's tint
  * (every other one), a widened band, a narrowed one, a split's line, a
@@ -62,13 +62,14 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_WIDTHS_COLORS daw_ui_widths_colors;
 
-/* the widths' rows w x h cells of cw x ch px into rgba (every pixel
+/* the widths' rows w x h cells of `cell_w` x ch px into rgba (every pixel
  * written, opaque): every other band tinted, the grid (100 Hz, 1 k, 10
- * k), the middle, each band's bar (widened lit, narrowed red), the splits'
- * lines, each width's disc at its height in its band's middle -- focus the
- * focused handle's index in the picture's (-1 none); off: grey */
-void daw_ui_widths_paint(const DAW_DEVICE *d, const DAW_UI_WIDTHS *wd,
-                         int focus, int off, const DAW_UI_WIDTHS_COLORS *k,
-                         int w, int h, int cw, int ch, unsigned char *rgba);
+ * `widths_colors`), the middle, each band's bar (widened lit, narrowed red),
+ * the splits' lines, each width's disc at its height in its band's middle --
+ * focus the focused handle's index in the picture's (-1 none); off: grey */
+void daw_ui_widths_paint(const DAW_DEVICE *device, const DAW_UI_WIDTHS *widths,
+                         int focus, int off,
+                         const DAW_UI_WIDTHS_COLORS *widths_colors, int w,
+                         int h, int cell_w, int ch, unsigned char *rgba);
 
 #endif

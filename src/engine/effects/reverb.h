@@ -41,8 +41,8 @@ extern const DAW_DEVICE_TYPE daw_reverb_type;
  * as the first DAW_REVERB_SHOWN_MS of it (past that, -INFINITY); its end
  * there in *worked (ms). 0: no room for it */
 #define DAW_REVERB_SHOWN_MS 4000.0f
-int daw_reverb_response(const float *params, uint32_t rate, int n, float lo_ms,
-                        float hi_ms, float *whole_db, float *highs_db,
-                        float *worked);
+int daw_reverb_response(const float *params, uint32_t rate, int count,
+                        float lo_ms, float hi_ms, float *whole_db,
+                        float *highs_db, float *worked);
 
 #endif

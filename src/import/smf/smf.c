@@ -13,40 +13,46 @@ static int grow(void *arr, size_t *cap, size_t need, size_t elem) {
   if (need <= *cap) {
     return 1;
   }
-  size_t c = *cap ? *cap : 64;
-  while (c < need) {
-    c *= 2;
+
+  size_t new_cap = *cap ? *cap : 64;
+  while (new_cap < need) {
+    new_cap *= 2;
   }
-  void *p = realloc(*(void **)arr, c * elem);
-  if (!p) {
+
+  void *ptr = realloc(*(void **)arr, new_cap * elem);
+  if (!ptr) {
     return 0;
   }
-  *(void **)arr = p;
-  *cap = c;
+
+  *(void **)arr = ptr;
+  *cap = new_cap;
   return 1;
 }
 
-static uint32_t be32(const uint8_t *b) {
-  return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 |
-         b[3];
+static uint32_t be32(const uint8_t *bytes) {
+  return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 |
+         (uint32_t)bytes[2] << 8 | bytes[3];
 }
 
 /* a variable-length quantity at *i (at most 4 bytes) before end; 0 when
  * it runs past it */
-static int vlq(const uint8_t *b, size_t end, size_t *i, uint32_t *out) {
-  uint32_t v = 0;
+static int vlq(const uint8_t *bytes, size_t end, size_t *i, uint32_t *out) {
+  uint32_t value = 0;
   for (int k = 0; k < 4; k++) {
     if (*i >= end) {
       return 0;
     }
-    const uint8_t c = b[(*i)++];
-    v = v << 7 | (c & 0x7f);
+
+    const uint8_t c = bytes[(*i)++];
+    value = value << 7 | (c & 0x7f);
+
     if (!(c & 0x80)) {
-      *out = v;
+      *out = value;
       return 1;
     }
   }
-  *out = v; /* a fifth byte would be past the spec: taken as it is */
+
+  *out = value; /* a fifth byte would be past the spec: taken as it is */
   return 1;
 }
 
@@ -56,224 +62,289 @@ typedef struct {
 } READ;
 
 /* the file's tick as DAW_PPQN's, rounded */
-static int64_t ticks(const DAW_SMF *s, uint64_t t) {
-  const uint64_t per = s->smpte ? (uint64_t)DAW_PPQN * 2 : DAW_PPQN;
-  return (int64_t)((t * per + s->division / 2) / s->division);
+static int64_t ticks(const DAW_SMF *smf, uint64_t ticks) {
+  const uint64_t per = smf->smpte ? (uint64_t)DAW_PPQN * 2 : DAW_PPQN;
+  return (int64_t)((ticks * per + smf->division / 2) / smf->division);
 }
 
-static int put(READ *r, DAW_SMF_TRACK *t, DAW_SMF_EVENT ev) {
-  if (!grow(&t->ev, &t->cap, t->n + 1, sizeof *t->ev)) {
+static int put(READ *the_read, DAW_SMF_TRACK *track, DAW_SMF_EVENT event) {
+  if (!grow(&track->ev, &track->cap, track->n + 1, sizeof *track->ev)) {
     return 0;
   }
-  t->ev[t->n++] = ev;
-  r->events++;
+
+  track->ev[track->n++] = event;
+  the_read->events++;
   return 1;
 }
 
 /* data bytes into the pool: where they start, (size_t)-1 out of memory */
-static size_t keep(DAW_SMF *s, const uint8_t *b, size_t n) {
-  if (!grow(&s->bytes, &s->cap_bytes, s->n_bytes + n + 1, 1)) {
+static size_t keep(DAW_SMF *smf, const uint8_t *bytes, size_t len) {
+  if (!grow(&smf->bytes, &smf->cap_bytes, smf->n_bytes + len + 1, 1)) {
     return (size_t)-1;
   }
-  memcpy(s->bytes + s->n_bytes, b, n);
-  const size_t at = s->n_bytes;
-  s->n_bytes += n;
+
+  memcpy(smf->bytes + smf->n_bytes, bytes, len);
+  const size_t at = smf->n_bytes;
+
+  smf->n_bytes += len;
   return at;
 }
 
-/* one track's chunk, b[0..n); 0 out of memory */
-static int track(READ *r, const uint8_t *b, size_t n) {
-  DAW_SMF *s = r->s;
-  if (!grow(&s->tracks, &s->cap_tracks, s->n_tracks + 1, sizeof *s->tracks)) {
+/* one track's chunk, bytes[0..len); 0 out of memory */
+static int track(READ *the_read, const uint8_t *bytes, size_t byte_len) {
+  DAW_SMF *smf = the_read->s;
+  if (!grow(&smf->tracks, &smf->cap_tracks, smf->n_tracks + 1,
+            sizeof *smf->tracks)) {
     return 0;
   }
-  DAW_SMF_TRACK *t = &s->tracks[s->n_tracks++];
-  memset(t, 0, sizeof *t);
+
+  DAW_SMF_TRACK *track = &smf->tracks[smf->n_tracks++];
+  memset(track, 0, sizeof *track);
   uint64_t at = 0;
   uint8_t running = 0;
   size_t i = 0;
   /* a SysEx sent in packets: its F0 event's index, the bytes so far */
   long open = -1;
-  while (i < n) {
+
+  while (i < byte_len) {
     uint32_t delta;
-    if (!vlq(b, n, &i, &delta) || i >= n) {
-      s->cut++;
+    if (!vlq(bytes, byte_len, &i, &delta) || i >= byte_len) {
+      smf->cut++;
       break;
     }
+
     at += delta;
-    if (at > (uint64_t)DAW_SMF_TICKS || r->events >= DAW_SMF_EVENTS) {
-      s->cut++;
+    if (at > (uint64_t)DAW_SMF_TICKS || the_read->events >= DAW_SMF_EVENTS) {
+      smf->cut++;
       break;
     }
-    const int64_t tick = ticks(s, at);
-    if (tick > DAW_SMF_TICKS) { /* in DAW_PPQN, as it's kept */
-      s->cut++;
+
+    const int64_t tick = ticks(smf, at);
+    if (tick > DAW_SMF_TICKS) {
+      /* in DAW_PPQN, as it's kept */
+      smf->cut++;
       break;
     }
-    uint8_t st = b[i];
-    if (st == 0xff) { /* a meta */
-      if (i + 2 > n) {
-        s->cut++;
+
+    uint8_t status = bytes[i];
+    if (status == 0xff) {
+      /* a meta */
+      if (i + 2 > byte_len) {
+        smf->cut++;
         break;
       }
-      const uint8_t type = b[i + 1];
+
+      const uint8_t type = bytes[i + 1];
       i += 2;
       uint32_t len;
-      if (!vlq(b, n, &i, &len) || len > n - i) {
-        s->cut++;
+
+      if (!vlq(bytes, byte_len, &i, &len) || len > byte_len - i) {
+        smf->cut++;
         break;
       }
-      const size_t k = keep(s, b + i, len);
-      if (k == (size_t)-1 ||
-          !put(r, t, (DAW_SMF_EVENT){tick, 0xff, type, 0, len, k})) {
+
+      const size_t idx = keep(smf, bytes + i, len);
+      if (idx == (size_t)-1 ||
+          !put(the_read, track,
+               (DAW_SMF_EVENT){tick, 0xff, type, 0, len, idx})) {
         return 0;
       }
+
       i += len;
       if (type == DAW_SMF_META_END) {
         break;
       }
+
       continue;
     }
-    if (st == 0xf0 || st == 0xf7) {
+
+    if (status == 0xf0 || status == 0xf7) {
       i++;
       uint32_t len;
-      if (!vlq(b, n, &i, &len) || len > n - i) {
-        s->cut++;
+
+      if (!vlq(bytes, byte_len, &i, &len) || len > byte_len - i) {
+        smf->cut++;
         break;
       }
+
       running = 0;
-      const uint8_t *d = b + i;
+      const uint8_t *data = bytes + i;
+
       i += len;
-      if (st == 0xf0) {
+      if (status == 0xf0) {
         /* F0 and its data; the data's F7 ends it, else packets follow */
-        const size_t k = keep(s, (const uint8_t[]){0xf0}, 1);
-        if (k == (size_t)-1 || keep(s, d, len) == (size_t)-1 ||
-            !put(r, t, (DAW_SMF_EVENT){tick, 0xf0, 0, 0, len + 1, k})) {
+        const size_t idx = keep(smf, (const uint8_t[]){0xf0}, 1);
+        if (idx == (size_t)-1 || keep(smf, data, len) == (size_t)-1 ||
+            !put(the_read, track,
+                 (DAW_SMF_EVENT){tick, 0xf0, 0, 0, len + 1, idx})) {
           return 0;
         }
-        open = len && d[len - 1] == 0xf7 ? -1 : (long)t->n - 1;
-      } else if (open >= 0 && t->ev[open].at + t->ev[open].len == s->n_bytes) {
-        /* a packet of the open one: its bytes after the rest */
-        if (keep(s, d, len) == (size_t)-1) {
-          return 0;
-        }
-        t->ev[open].len += len;
-        open = len && d[len - 1] == 0xf7 ? -1 : open;
-      } else {
-        s->skipped += len; /* an escape: bytes sent as they are */
+
+        open = len && data[len - 1] == 0xf7 ? -1 : (long)track->n - 1;
       }
+
+      else if (open >= 0 &&
+               track->ev[open].at + track->ev[open].len == smf->n_bytes) {
+        /* a packet of the open one: its bytes after the rest */
+        if (keep(smf, data, len) == (size_t)-1) {
+          return 0;
+        }
+
+        track->ev[open].len += len;
+        open = len && data[len - 1] == 0xf7 ? -1 : open;
+      }
+
+      else {
+        smf->skipped += len; /* an escape: bytes sent as they are */
+      }
+
       continue;
     }
-    if (st & 0x80) {
-      if (st > 0xf0) { /* system common or real-time: no place here */
+
+    if (status & 0x80) {
+      if (status > 0xf0) {
+        /* system common or real-time: no place here */
         i++;
-        s->skipped++;
+        smf->skipped++;
         continue;
       }
-      running = st;
+
+      running = status;
       i++;
-    } else if (!running) {
-      i++; /* a data byte with no status */
-      s->skipped++;
-      continue;
-    } else {
-      st = running;
     }
-    const int two = (st & 0xf0) != 0xc0 && (st & 0xf0) != 0xd0;
-    if (i + (two ? 2u : 1u) > n) {
-      s->cut++;
+
+    else if (!running) {
+      i++; /* a data byte with no status */
+      smf->skipped++;
+      continue;
+    }
+
+    else {
+      status = running;
+    }
+
+    const int two = (status & 0xf0) != 0xc0 && (status & 0xf0) != 0xd0;
+    if (i + (two ? 2u : 1u) > byte_len) {
+      smf->cut++;
       break;
     }
-    const uint8_t d1 = b[i] & 0x7f, d2 = two ? b[i + 1] & 0x7f : 0;
+
+    const uint8_t data1 = bytes[i] & 0x7f;
+    const uint8_t data2 = two ? bytes[i + 1] & 0x7f : 0;
+
     i += two ? 2 : 1;
-    if (!put(r, t, (DAW_SMF_EVENT){tick, st, d1, d2, 0, 0})) {
+    if (!put(the_read, track,
+             (DAW_SMF_EVENT){tick, status, data1, data2, 0, 0})) {
       return 0;
     }
   }
-  if (open >= 0) { /* never ended: not a message */
-    t->ev[open].len = 0;
+
+  if (open >= 0) {
+    /* never ended: not a message */
+    track->ev[open].len = 0;
   }
+
   return 1;
 }
 
-int daw_smf_parse(const uint8_t *b, size_t n, DAW_SMF *out, char *err,
-                  size_t errlen) {
+int daw_smf_parse(const uint8_t *bytes, size_t byte_len, DAW_SMF *out,
+                  char *err, size_t errlen) {
   memset(out, 0, sizeof *out);
-  if (n < 14 || memcmp(b, "MThd", 4)) {
+  if (byte_len < 14 || memcmp(bytes, "MThd", 4)) {
     snprintf(err, errlen, "not a MIDI file");
     return 0;
   }
-  const uint32_t hl = be32(b + 4);
-  if (hl < 6 || hl > n - 8) {
+
+  const uint32_t hl = be32(bytes + 4);
+  if (hl < 6 || hl > byte_len - 8) {
     snprintf(err, errlen, "not a MIDI file (its header)");
     return 0;
   }
-  out->format = b[8] << 8 | b[9];
-  const uint16_t div = (uint16_t)(b[12] << 8 | b[13]);
+
+  out->format = bytes[8] << 8 | bytes[9];
+  const uint16_t div = (uint16_t)(bytes[12] << 8 | bytes[13]);
+
   if (div & 0x8000) {
     const int fps = -(int8_t)(div >> 8);
     const int sub = div & 0xff;
+
     if ((fps != 24 && fps != 25 && fps != 29 && fps != 30) || !sub) {
       snprintf(err, errlen, "a MIDI file with a timing it can't have");
       return 0;
     }
+
     out->smpte = 1;
     out->division = (uint32_t)(fps == 29 ? 30 : fps) * (uint32_t)sub;
-  } else {
+  }
+
+  else {
     out->division = div;
   }
+
   if (out->format > 2 || !out->division) {
     snprintf(err, errlen, "a MIDI file of a kind it can't read (format %d)",
              out->format);
     return 0;
   }
-  READ r = {out, 0};
+
+  READ the_read = {out, 0};
   size_t at = 8 + hl;
-  while (at + 8 <= n && out->n_tracks < DAW_SMF_TRACKS) {
-    const uint32_t len = be32(b + at + 4);
+
+  while (at + 8 <= byte_len && out->n_tracks < DAW_SMF_TRACKS) {
+    const uint32_t len = be32(bytes + at + 4);
     const size_t body = at + 8;
-    const size_t have = len <= n - body ? len : n - body;
-    if (!memcmp(b + at, "MTrk", 4)) {
+    const size_t have = len <= byte_len - body ? len : byte_len - body;
+
+    if (!memcmp(bytes + at, "MTrk", 4)) {
       const size_t was = out->cut;
-      if (!track(&r, b + body, have)) {
+      if (!track(&the_read, bytes + body, have)) {
         snprintf(err, errlen, "out of memory");
         daw_smf_free(out);
         return 0;
       }
+
       out->cut += have < len && out->cut == was; /* once a track */
     }
+
     if (have < len) {
       break;
     }
+
     at = body + len;
   }
+
   if (!out->n_tracks) {
     snprintf(err, errlen, "a MIDI file with no tracks");
     daw_smf_free(out);
     return 0;
   }
+
   return 1;
 }
 
 int daw_smf_read(const char *path, DAW_SMF *out, char *err, size_t errlen) {
   memset(out, 0, sizeof *out);
-  size_t n = 0;
-  char *b = daw_file_bytes(path, DAW_SMF_MAX, &n, "a MIDI file", err, errlen);
-  if (!b) {
+  size_t len = 0;
+  char *text =
+      daw_file_bytes(path, DAW_SMF_MAX, &len, "a MIDI file", err, errlen);
+
+  if (!text) {
     return 0;
   }
-  const int ok = daw_smf_parse((const uint8_t *)b, n, out, err, errlen);
-  free(b);
+
+  const int ok = daw_smf_parse((const uint8_t *)text, len, out, err, errlen);
+  free(text);
   return ok;
 }
 
-void daw_smf_free(DAW_SMF *s) {
-  for (size_t i = 0; i < s->n_tracks; i++) {
-    free(s->tracks[i].ev);
+void daw_smf_free(DAW_SMF *smf) {
+  for (size_t i = 0; i < smf->n_tracks; i++) {
+    free(smf->tracks[i].ev);
   }
-  free(s->tracks);
-  free(s->bytes);
-  memset(s, 0, sizeof *s);
+
+  free(smf->tracks);
+  free(smf->bytes);
+  memset(smf, 0, sizeof *smf);
 }
 
 int daw_smf_is(const char *path) {

@@ -65,227 +65,319 @@ typedef struct {
 
 static double RATE = 48000.0;
 #define BLOCK 256
-static TIME tm;
+static TIME host_time;
 
-static intptr_t host(AEffect *e, int32_t op, int32_t i, intptr_t v, void *p,
-                     float o) {
-  (void)e;
+static intptr_t host(AEffect *aeffect, int32_t op, int32_t i, intptr_t intptr,
+                     void *ptr, float out) {
+  (void)aeffect;
   (void)i;
-  (void)v;
-  (void)o;
-  if (op == 1)
+  (void)intptr;
+  (void)out;
+
+  if (op == 1) {
     return 2400; /* audioMasterVersion */
-  if (op == 7)
-    return (intptr_t)&tm; /* audioMasterGetTime */
-  if (op == 16)
+  }
+
+  if (op == 7) {
+    return (intptr_t)&host_time; /* audioMasterGetTime */
+  }
+
+  if (op == 16) {
     return (intptr_t)RATE; /* audioMasterGetSampleRate */
-  if (op == 17)
+  }
+
+  if (op == 17) {
     return BLOCK; /* audioMasterGetBlockSize */
+  }
+
   if (op == 32) {
-    strcpy(p, "probe");
+    strcpy(ptr, "probe");
     return 1;
   }
+
   if (op == 33) {
-    strcpy(p, "probe");
+    strcpy(ptr, "probe");
     return 1;
   }
-  if (op == 34)
+
+  if (op == 34) {
     return 1;
+  }
+
   return 0;
 }
 
-static void *slurp(const char *path, long *n) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
+static void *slurp(const char *path, long *count) {
+  FILE *file = fopen(path, "rb");
+  if (!file) {
     fprintf(stderr, "can't open %s\n", path);
     exit(1);
   }
-  fseek(f, 0, SEEK_END);
-  *n = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  void *b = malloc(*n);
-  if (fread(b, 1, *n, f) != (size_t)*n)
+
+  fseek(file, 0, SEEK_END);
+  *count = ftell(file);
+  fseek(file, 0, SEEK_SET);
+  void *b = malloc(*count);
+
+  if (fread(b, 1, *count, file) != (size_t)*count) {
     exit(1);
-  fclose(f);
+  }
+
+  fclose(file);
   return b;
 }
 
-static void display(AEffect *e, int k, char *d) {
-  d[0] = 0;
-  e->dispatcher(e, 7, k, 0, d, 0);
+static void display(AEffect *aeffect, int idx, char *dir) {
+  dir[0] = 0;
+  aeffect->dispatcher(aeffect, 7, idx, 0, dir, 0);
 }
 
 int main(int argc, char **argv) {
-  if (argc < 4)
+  if (argc < 4) {
     return 2;
+  }
+
   _setmode(_fileno(stdout), _O_BINARY);
-  if (getenv("RATE"))
+  if (getenv("RATE")) {
     RATE = atof(getenv("RATE"));
-  HMODULE m = LoadLibraryExA(argv[1], NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-  if (!m) {
+  }
+
+  HMODULE hmodule =
+      LoadLibraryExA(argv[1], NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+  if (!hmodule) {
     fprintf(stderr, "load failed %lu\n", GetLastError());
     return 1;
   }
-  AEffect *(*entry)(void *) = (void *)GetProcAddress(m, "VSTPluginMain");
-  if (!entry)
-    entry = (void *)GetProcAddress(m, "main");
-  AEffect *e = entry(host);
-  e->dispatcher(e, 0, 0, 0, 0, 0);
-  e->dispatcher(e, 10, 0, 0, 0, (float)RATE);
-  e->dispatcher(e, 11, 0, BLOCK, 0, 0);
+
+  AEffect *(*entry)(void *) = (void *)GetProcAddress(hmodule, "VSTPluginMain");
+  if (!entry) {
+    entry = (void *)GetProcAddress(hmodule, "main");
+  }
+
+  AEffect *aeffect = entry(host);
+  aeffect->dispatcher(aeffect, 0, 0, 0, 0, 0);
+  aeffect->dispatcher(aeffect, 10, 0, 0, 0, (float)RATE);
+  aeffect->dispatcher(aeffect, 11, 0, BLOCK, 0, 0);
   long cn;
-  if (strcmp(argv[3], "-")) { /* "-": the plugin's own defaults */
+
+  if (strcmp(argv[3], "-")) {
+    /* "-": the plugin's own defaults */
     void *chunk = slurp(argv[3], &cn);
-    e->dispatcher(e, 24, 0, cn, chunk, 0); /* effSetChunk, a bank */
+    aeffect->dispatcher(aeffect, 24, 0, cn, chunk, 0); /* effSetChunk, a bank */
   }
-  fprintf(stderr, "params %d in %d out %d flags %x id %x\n", e->numParams,
-          e->numInputs, e->numOutputs, e->flags, e->uniqueID);
-  char n[256], l[256], d[256];
+
+  fprintf(stderr, "params %d in %d out %d flags %x id %x\n", aeffect->numParams,
+          aeffect->numInputs, aeffect->numOutputs, aeffect->flags,
+          aeffect->uniqueID);
+  char name[256];
+  char line[256];
+  char dir[256];
+
   if (!strcmp(argv[2], "params")) {
-    for (int k = 0; k < e->numParams; k++) {
-      n[0] = l[0] = 0;
-      e->dispatcher(e, 8, k, 0, n, 0);
-      e->dispatcher(e, 6, k, 0, l, 0);
-      display(e, k, d);
-      printf("%d\t%s\t%s\t%.6f\t%s\n", k, n, l, e->getParameter(e, k), d);
+    for (int k = 0; k < aeffect->numParams; k++) {
+      name[0] = line[0] = 0;
+      aeffect->dispatcher(aeffect, 8, k, 0, name, 0);
+      aeffect->dispatcher(aeffect, 6, k, 0, line, 0);
+      display(aeffect, k, dir);
+      printf("%d\t%s\t%s\t%.6f\t%s\n", k, name, line,
+             aeffect->getParameter(aeffect, k), dir);
     }
+
     return 0;
   }
-  if (!strcmp(argv[2], "getchunk")) { /* host DLL getchunk CHUNK OUT [preset] */
-    for (int a = 5; a < argc; a++) {
-      int k;
-      float v;
-      if (sscanf(argv[a], "%d=%f", &k, &v) == 2)
-        e->setParameter(e, k, v);
+
+  if (!strcmp(argv[2], "getchunk")) {
+    /* host DLL getchunk CHUNK OUT [preset] */
+    for (int at = 5; at < argc; at++) {
+      int idx;
+      float value;
+
+      if (sscanf(argv[at], "%d=%f", &idx, &value) == 2) {
+        aeffect->setParameter(aeffect, idx, value);
+      }
     }
+
     void *out = NULL;
-    intptr_t len = e->dispatcher(e, 23, 0, 0, &out, 0);
-    FILE *f = fopen(argv[4], "wb");
-    fwrite(out, 1, len, f);
-    fclose(f);
+    intptr_t len = aeffect->dispatcher(aeffect, 23, 0, 0, &out, 0);
+    FILE *file = fopen(argv[4], "wb");
+
+    fwrite(out, 1, len, file);
+    fclose(file);
     fprintf(stderr, "chunk %ld bytes\n", (long)len);
+
     return 0;
   }
+
   if (!strcmp(argv[2], "sweep")) {
     /* K -1: every parameter, each put back after */
-    int k0 = atoi(argv[4]), steps = argc > 5 ? atoi(argv[5]) : 200;
-    for (int k = k0 < 0 ? 0 : k0; k < (k0 < 0 ? e->numParams : k0 + 1); k++) {
-      float old = e->getParameter(e, k);
+    int value = atoi(argv[4]);
+    int steps = argc > 5 ? atoi(argv[5]) : 200;
+
+    for (int k = value < 0 ? 0 : value;
+         k < (value < 0 ? aeffect->numParams : value + 1); k++) {
+      float old = aeffect->getParameter(aeffect, k);
       for (int s = 0; s <= steps; s++) {
-        e->setParameter(e, k, (float)s / steps);
-        display(e, k, d);
+        aeffect->setParameter(aeffect, k, (float)s / steps);
+        display(aeffect, k, dir);
         printf("%d\t%.5f\t%.6f\t%s\n", k, (double)s / steps,
-               e->getParameter(e, k), d);
+               aeffect->getParameter(aeffect, k), dir);
       }
-      e->setParameter(e, k, old);
+
+      aeffect->setParameter(aeffect, k, old);
     }
+
     return 0;
   }
-  if (!strcmp(argv[2], "proc")) { /* host DLL proc CHUNK IN OUT [k=v...]: raw
-                                     float32 stereo through */
-    for (int a = 6; a < argc; a++) {
-      int k;
-      float v;
-      if (sscanf(argv[a], "%d=%f", &k, &v) == 2)
-        e->setParameter(e, k, v);
+
+  if (!strcmp(argv[2], "proc")) {
+    /* host DLL proc CHUNK IN OUT [idx=value...]: raw
+     float32 stereo through */
+    for (int at = 6; at < argc; at++) {
+      int idx;
+      float value;
+
+      if (sscanf(argv[at], "%d=%f", &idx, &value) == 2) {
+        aeffect->setParameter(aeffect, idx, value);
+      }
     }
-    long nb;
-    float *x = slurp(argv[4], &nb);
-    long frames = nb / 8;
+
+    long bytes;
+    float *x = slurp(argv[4], &bytes);
+    long frames = bytes / 8;
     float *y = calloc(frames, 8);
-    e->dispatcher(e, 12, 0, 1, 0, 0);
-    e->dispatcher(e, 71, 0, 0, 0, 0);
-    float li[BLOCK], ri[BLOCK], lo[BLOCK], ro[BLOCK];
+
+    aeffect->dispatcher(aeffect, 12, 0, 1, 0, 0);
+    aeffect->dispatcher(aeffect, 71, 0, 0, 0, 0);
+    float left_in[BLOCK];
+    float right_in[BLOCK];
+    float lo[BLOCK];
+    float right_out[BLOCK];
+
     for (long at = 0; at < frames; at += BLOCK) {
       long cnt = frames - at < BLOCK ? frames - at : BLOCK;
-      memset(&tm, 0, sizeof tm);
-      tm.samplePos = (double)at;
-      tm.sampleRate = RATE;
-      tm.tempo = 120;
-      tm.num = 4;
-      tm.den = 4;
-      tm.flags = 2 | 512 | 1024;
+      memset(&host_time, 0, sizeof host_time);
+      host_time.samplePos = (double)at;
+      host_time.sampleRate = RATE;
+      host_time.tempo = 120;
+      host_time.num = 4;
+      host_time.den = 4;
+      host_time.flags = 2 | 512 | 1024;
+
       for (long i = 0; i < cnt; i++) {
-        li[i] = x[2 * (at + i)];
-        ri[i] = x[2 * (at + i) + 1];
+        left_in[i] = x[2 * (at + i)];
+        right_in[i] = x[2 * (at + i) + 1];
       }
-      float *in[2] = {li, ri}, *out[2] = {lo, ro};
-      e->processReplacing(e, in, out, (int32_t)cnt);
+
+      float *in[2] = {left_in, right_in};
+      float *out[2] = {lo, right_out};
+
+      aeffect->processReplacing(aeffect, in, out, (int32_t)cnt);
       for (long i = 0; i < cnt; i++) {
         y[2 * (at + i)] = lo[i];
-        y[2 * (at + i) + 1] = ro[i];
+        y[2 * (at + i) + 1] = right_out[i];
       }
     }
-    FILE *f = fopen(argv[5], "wb");
-    fwrite(y, 8, frames, f);
-    fclose(f);
-    fprintf(stderr, "latency %d, %ld frames\n", e->initialDelay, frames);
+
+    FILE *file = fopen(argv[5], "wb");
+    fwrite(y, 8, frames, file);
+    fclose(file);
+    fprintf(stderr, "latency %d, %ld frames\n", aeffect->initialDelay, frames);
+
     return 0;
   }
-  if (strcmp(argv[2], "render") || argc < 7)
+
+  if (strcmp(argv[2], "render") || argc < 7) {
     return 2;
-  double secs = atof(argv[5]), bpm = atof(argv[6]);
-  double notes[64];
-  int nn = 0;
-  for (int a = 7; a < argc; a++) {
-    int k;
-    float v;
-    if (argv[a][0] == '@' && nn < 64)
-      notes[nn++] = atof(argv[a] + 1);
-    else if (sscanf(argv[a], "%d=%f", &k, &v) == 2)
-      e->setParameter(e, k, v);
   }
+
+  double secs = atof(argv[5]);
+  double bpm = atof(argv[6]);
+  double notes[64];
+  int number = 0;
+
+  for (int at = 7; at < argc; at++) {
+    int idx;
+    float value;
+
+    if (argv[at][0] == '@' && number < 64) {
+      notes[number++] = atof(argv[at] + 1);
+    }
+
+    else if (sscanf(argv[at], "%d=%f", &idx, &value) == 2) {
+      aeffect->setParameter(aeffect, idx, value);
+    }
+  }
+
   long frames = (long)(secs * RATE);
   float *y = calloc(frames, 8);
-  e->dispatcher(e, 12, 0, 1, 0, 0); /* resume */
-  e->dispatcher(e, 71, 0, 0, 0, 0); /* start process */
-  float li[BLOCK], ri[BLOCK], lo[BLOCK], ro[BLOCK];
+
+  aeffect->dispatcher(aeffect, 12, 0, 1, 0, 0); /* resume */
+  aeffect->dispatcher(aeffect, 71, 0, 0, 0, 0); /* start process */
+  float left_in[BLOCK];
+  float right_in[BLOCK];
+  float lo[BLOCK];
+  float right_out[BLOCK];
   double spb = RATE * 60.0 / bpm; /* samples a beat */
   long len16 = (long)(spb / 4);
   static MIDIEV evs[64];
+
   for (long at = 0; at < frames; at += BLOCK) {
     long cnt = frames - at < BLOCK ? frames - at : BLOCK;
-    memset(&tm, 0, sizeof tm);
-    tm.samplePos = (double)at;
-    tm.sampleRate = RATE;
-    tm.ppqPos = at / spb;
-    tm.tempo = bpm;
-    tm.barStartPos = 4.0 * (long)(tm.ppqPos / 4.0);
-    tm.num = 4;
-    tm.den = 4;
-    tm.flags = 2 | 512 | 1024 | 2048 | 8192;
-    EVENTS ev = {0, 0, {0}};
-    for (int k = 0; k < nn; k++) {
-      long on = (long)(notes[k] * spb), off = on + len16;
+    memset(&host_time, 0, sizeof host_time);
+    host_time.samplePos = (double)at;
+    host_time.sampleRate = RATE;
+    host_time.ppqPos = at / spb;
+    host_time.tempo = bpm;
+    host_time.barStartPos = 4.0 * (long)(host_time.ppqPos / 4.0);
+    host_time.num = 4;
+    host_time.den = 4;
+    host_time.flags = 2 | 512 | 1024 | 2048 | 8192;
+    EVENTS events = {0, 0, {0}};
+
+    for (int k = 0; k < number; k++) {
+      long on = (long)(notes[k] * spb);
+      long off = on + len16;
+
       for (int w = 0; w < 2; w++) {
-        long t = w ? off : on;
-        if (t < at || t >= at + cnt || ev.n >= 64)
+        long frame = w ? off : on;
+        if (frame < at || frame >= at + cnt || events.n >= 64) {
           continue;
-        MIDIEV *me = &evs[ev.n];
-        memset(me, 0, sizeof *me);
-        me->type = 1;
-        me->byteSize = sizeof *me;
-        me->deltaFrames = (int32_t)(t - at);
-        me->data[0] = (char)(w ? 0x80 : 0x90);
-        me->data[1] = 60;
-        me->data[2] = w ? 0 : 100;
-        ev.ev[ev.n++] = me;
+        }
+
+        MIDIEV *event = &evs[events.n];
+        memset(event, 0, sizeof *event);
+        event->type = 1;
+        event->byteSize = sizeof *event;
+        event->deltaFrames = (int32_t)(frame - at);
+        event->data[0] = (char)(w ? 0x80 : 0x90);
+        event->data[1] = 60;
+        event->data[2] = w ? 0 : 100;
+        events.ev[events.n++] = event;
       }
     }
-    if (ev.n)
-      e->dispatcher(e, 25, 0, 0, &ev, 0); /* effProcessEvents */
-    for (long i = 0; i < cnt; i++)
-      li[i] = ri[i] = 1.0f;
-    float *in[2] = {li, ri}, *out[2] = {lo, ro};
-    e->processReplacing(e, in, out, (int32_t)cnt);
+
+    if (events.n) {
+      aeffect->dispatcher(aeffect, 25, 0, 0, &events, 0); /* effProcessEvents */
+    }
+
+    for (long i = 0; i < cnt; i++) {
+      left_in[i] = right_in[i] = 1.0f;
+    }
+
+    float *in[2] = {left_in, right_in};
+    float *out[2] = {lo, right_out};
+
+    aeffect->processReplacing(aeffect, in, out, (int32_t)cnt);
     for (long i = 0; i < cnt; i++) {
       y[2 * (at + i)] = lo[i];
-      y[2 * (at + i) + 1] = ro[i];
+      y[2 * (at + i) + 1] = right_out[i];
     }
   }
-  FILE *f = fopen(argv[4], "wb");
-  fwrite(y, 8, frames, f);
-  fclose(f);
+
+  FILE *file = fopen(argv[4], "wb");
+  fwrite(y, 8, frames, file);
+  fclose(file);
   fprintf(stderr, "rendered %ld frames\n", frames);
+
   return 0;
 }

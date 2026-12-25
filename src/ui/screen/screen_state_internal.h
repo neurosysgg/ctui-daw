@@ -1202,16 +1202,18 @@ typedef struct {
   CTUI_CELL st;
 } GCELL;
 
-static inline void daw_screen_glyph(GCELL *g, const char *str,
-                                    const CTUI_CELL *st) {
+static inline void daw_screen_glyph(GCELL *cell, const char *str,
+                                    const CTUI_CELL *style) {
   /* snprintf's cut, without its cost a cell */
-  char *o = g->g;
-  const char *end = g->g + sizeof g->g - 1;
-  while (*str && o < end) {
-    *o++ = *str++;
+  char *out = cell->g;
+  const char *end = cell->g + sizeof cell->g - 1;
+
+  while (*str && out < end) {
+    *out++ = *str++;
   }
-  *o = '\0';
-  g->st = *st;
+
+  *out = '\0';
+  cell->st = *style;
 }
 
 /* a braille cell's dots: 0..255 (U+2800 + bits) as UTF-8 */
@@ -1227,12 +1229,13 @@ static inline void daw_screen_braille(char out[4], unsigned bits) {
 static inline void daw_screen_dot(unsigned char *bits, int w, int x, int y) {
   static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
   static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
+
   bits[(y / 4) * w + x / 2] |= (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
 }
 
 /* the browser's columns, then the track list's: where the tracks start */
-static inline int daw_screen_left(const SCREEN *s) {
-  return s->br_on ? BROWSER_W + 1 : 0;
+static inline int daw_screen_left(const SCREEN *screen) {
+  return screen->br_on ? BROWSER_W + 1 : 0;
 }
 
 #endif

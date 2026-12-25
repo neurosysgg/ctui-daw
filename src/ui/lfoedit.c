@@ -14,118 +14,135 @@
 typedef struct {
   uint32_t shape, points;
   int custom, max;
-  float (*at)(const float *params, uint32_t points, double t);
+  float (*at)(const float *params, uint32_t points, double phase);
 } SOURCE;
 
-static int source(const DAW_DEVICE *d, int v, SOURCE *o) {
-  if (!d || v < 0) {
+static int source(const DAW_DEVICE *device, int value, SOURCE *source) {
+  if (!device || value < 0) {
     return 0;
   }
-  if (d->type->role == DAW_ROLE_RACK) {
-    if (daw_ui_rack_mod_kind(d, v) != DAW_MOD_LFO) {
+
+  if (device->type->role == DAW_ROLE_RACK) {
+    if (daw_ui_rack_mod_kind(device, value) != DAW_MOD_LFO) {
       return 0;
     }
-    *o = (SOURCE){DAW_RACK_MOD(v, DAW_MOD_SHAPE),
-                  DAW_RACK_MOD(v, DAW_MOD_POINTS), DAW_MOD_DRAWN,
-                  DAW_MOD_MAX_POINTS, daw_synth_points_at};
+
+    *source = (SOURCE){DAW_RACK_MOD(value, DAW_MOD_SHAPE),
+                       DAW_RACK_MOD(value, DAW_MOD_POINTS), DAW_MOD_DRAWN,
+                       DAW_MOD_MAX_POINTS, daw_synth_points_at};
     return 1;
   }
-  const DAW_MOD_MATRIX *m = d->type->matrix;
-  if (!m || v >= (int)m->n_sources || m->sources[v].points < 0) {
+
+  const DAW_MOD_MATRIX *matrix = device->type->matrix;
+  if (!matrix || value >= (int)matrix->n_sources ||
+      matrix->sources[value].points < 0) {
     return 0;
   }
-  *o = (SOURCE){(uint32_t)m->sources[v].shape, (uint32_t)m->sources[v].points,
-                m->sources[v].custom, (int)m->max_points, m->points_at};
+
+  *source = (SOURCE){(uint32_t)matrix->sources[value].shape,
+                     (uint32_t)matrix->sources[value].points,
+                     matrix->sources[value].custom, (int)matrix->max_points,
+                     matrix->points_at};
   return 1;
 }
 
 /* the count's parameter, then x, y, curve each */
-static uint32_t base(const DAW_DEVICE *d, int v) {
-  SOURCE o;
-  return source(d, v, &o) ? o.points : 0;
+static uint32_t base(const DAW_DEVICE *device, int value) {
+  SOURCE the_source;
+  return source(device, value, &the_source) ? the_source.points : 0;
 }
 
 static float clampf(float x, float lo, float hi) {
   return x < lo ? lo : (x > hi ? hi : x);
 }
 
-int daw_ui_lfo_has(const DAW_DEVICE *d, int v) {
-  SOURCE o;
-  return source(d, v, &o);
+int daw_ui_lfo_has(const DAW_DEVICE *device, int value) {
+  SOURCE the_source;
+  return source(device, value, &the_source);
 }
 
-int daw_ui_lfo_custom(const DAW_DEVICE *d, int v) {
-  SOURCE o;
-  return source(d, v, &o) && (int)d->params[o.shape] == o.custom;
+int daw_ui_lfo_custom(const DAW_DEVICE *device, int value) {
+  SOURCE the_source;
+  return source(device, value, &the_source) &&
+         (int)device->params[the_source.shape] == the_source.custom;
 }
 
-uint32_t daw_ui_lfo_shape(const DAW_DEVICE *d, int v) {
-  SOURCE o;
-  return source(d, v, &o) ? o.shape : 0;
+uint32_t daw_ui_lfo_shape(const DAW_DEVICE *device, int value) {
+  SOURCE the_source;
+  return source(device, value, &the_source) ? the_source.shape : 0;
 }
 
-int daw_ui_lfo_max(const DAW_DEVICE *d) {
-  if (d && d->type->role == DAW_ROLE_RACK) {
+int daw_ui_lfo_max(const DAW_DEVICE *device) {
+  if (device && device->type->role == DAW_ROLE_RACK) {
     return DAW_MOD_MAX_POINTS;
   }
-  return d && d->type->matrix ? (int)d->type->matrix->max_points : 0;
+
+  return device && device->type->matrix ? (int)device->type->matrix->max_points
+                                        : 0;
 }
 
-int daw_ui_lfo_n(const DAW_DEVICE *d, int v) {
-  const int n = (int)d->params[base(d, v)], max = daw_ui_lfo_max(d);
-  return n < 0 ? 0 : (n > max ? max : n);
+int daw_ui_lfo_n(const DAW_DEVICE *device, int value) {
+  const int n_points = (int)device->params[base(device, value)];
+  const int max = daw_ui_lfo_max(device);
+  return n_points < 0 ? 0 : (n_points > max ? max : n_points);
 }
 
-static float *pt(DAW_DEVICE *d, int v, int i) {
-  return &d->params[base(d, v) + 1 + 3 * (uint32_t)i];
+static float *pt(DAW_DEVICE *device, int value, int i) {
+  return &device->params[base(device, value) + 1 + 3 * (uint32_t)i];
 }
 
-void daw_ui_lfo_point(const DAW_DEVICE *d, int v, int i, float *x, float *y,
-                      float *curve) {
-  const float *p = &d->params[base(d, v) + 1 + 3 * (uint32_t)i];
-  *x = p[0];
-  *y = p[1];
-  *curve = p[2];
+void daw_ui_lfo_point(const DAW_DEVICE *device, int value, int i, float *x,
+                      float *y, float *curve) {
+  const float *params =
+      &device->params[base(device, value) + 1 + 3 * (uint32_t)i];
+  *x = params[0];
+  *y = params[1];
+  *curve = params[2];
 }
 
-float daw_ui_lfo_at(const DAW_DEVICE *d, int v, double x) {
-  SOURCE o;
-  if (!source(d, v, &o)) {
+float daw_ui_lfo_at(const DAW_DEVICE *device, int value, double x) {
+  SOURCE the_source;
+  if (!source(device, value, &the_source)) {
     return 0.0f;
   }
-  if ((int)d->params[o.shape] == o.custom) {
-    return o.at(d->params, o.points, x);
+
+  if ((int)device->params[the_source.shape] == the_source.custom) {
+    return the_source.at(device->params, the_source.points, x);
   }
-  UDSP_LFO l;
-  const int shape = (int)d->params[o.shape];
-  udsp_lfo_init(&l, shape < UDSP_LFO_SHAPES ? (UDSP_LFO_SHAPE)shape : 0,
+
+  UDSP_LFO lfo;
+  const int shape = (int)device->params[the_source.shape];
+
+  udsp_lfo_init(&lfo, shape < UDSP_LFO_SHAPES ? (UDSP_LFO_SHAPE)shape : 0,
                 0x2545f491u);
-  l.phase = (uint32_t)(x * 4294967295.0);
-  return udsp_lfo_value(&l);
+  lfo.phase = (uint32_t)(x * 4294967295.0);
+  return udsp_lfo_value(&lfo);
 }
 
 /* --- edits ---------------------------------------------------------------- */
 
-static void set_n(DAW_DEVICE *d, int v, int n) {
-  d->params[base(d, v)] = (float)n;
+static void set_n(DAW_DEVICE *device, int value, int count) {
+  device->params[base(device, value)] = (float)count;
 }
 
-static void put(DAW_DEVICE *d, int v, int i, float x, float y, float c) {
-  float *p = pt(d, v, i);
-  p[0] = x;
-  p[1] = y;
-  p[2] = c;
+static void put(DAW_DEVICE *device, int value, int i, float x, float y,
+                float c) {
+  float *params = pt(device, value, i);
+  params[0] = x;
+  params[1] = y;
+  params[2] = c;
 }
 
-void daw_ui_lfo_clear(DAW_DEVICE *d, int v) {
-  for (int i = 0; i < daw_ui_lfo_max(d); i++) {
-    put(d, v, i, 0.0f, 0.0f, 0.0f);
+void daw_ui_lfo_clear(DAW_DEVICE *device, int value) {
+  for (int i = 0; i < daw_ui_lfo_max(device); i++) {
+    put(device, value, i, 0.0f, 0.0f, 0.0f);
   }
-  set_n(d, v, 0);
+
+  set_n(device, value, 0);
 }
 
-void daw_ui_lfo_from_shape(DAW_DEVICE *d, int v, int shape) {
-  daw_ui_lfo_clear(d, v);
+void daw_ui_lfo_from_shape(DAW_DEVICE *device, int value, int shape) {
+  daw_ui_lfo_clear(device, value);
   /* a sine's quarters bent the way they turn (a power of ~1.7: within 3 %
    * of it) */
   static const float SINE[][3] = {{0.0f, 0.0f, -0.23f},
@@ -141,136 +158,165 @@ void daw_ui_lfo_from_shape(DAW_DEVICE *d, int v, int shape) {
                                     {0.5f, -1.0f, 0.0f},
                                     {1.0f, -1.0f, 0.0f}};
   const float (*src)[3] = SINE;
-  int n = 4;
+  int count = 4;
+
   switch (shape) {
   case UDSP_LFO_TRIANGLE:
     src = TRI;
-    n = 3;
+    count = 3;
     break;
   case UDSP_LFO_SAW_UP:
     src = UP;
-    n = 2;
+    count = 2;
     break;
   case UDSP_LFO_SAW_DOWN:
     src = DOWN;
-    n = 2;
+    count = 2;
     break;
   case UDSP_LFO_SQUARE:
     src = SQUARE;
     break;
   case UDSP_LFO_RANDOM: {
     /* eight held steps: a jump at each */
-    UDSP_LFO l;
-    udsp_lfo_init(&l, UDSP_LFO_RANDOM, 0x2545f491u);
+    UDSP_LFO lfo;
+    udsp_lfo_init(&lfo, UDSP_LFO_RANDOM, 0x2545f491u);
+
     const int steps = 8;
-    for (int k = 0, at = 0; k < steps && at + 1 < daw_ui_lfo_max(d); k++) {
-      udsp_lfo_reset(&l, 0);
-      const float y = l.held;
-      put(d, v, at++, (float)k / steps, y, 0.0f);
-      put(d, v, at++, (float)(k + 1) / steps, y, 0.0f);
-      set_n(d, v, at);
+    for (int k = 0, at = 0; k < steps && at + 1 < daw_ui_lfo_max(device); k++) {
+      udsp_lfo_reset(&lfo, 0);
+      const float y = lfo.held;
+
+      put(device, value, at++, (float)k / steps, y, 0.0f);
+      put(device, value, at++, (float)(k + 1) / steps, y, 0.0f);
+      set_n(device, value, at);
     }
+
     return;
   }
+
   default:
     break;
   }
-  for (int i = 0; i < n; i++) {
-    put(d, v, i, src[i][0], src[i][1], src[i][2]);
+
+  for (int i = 0; i < count; i++) {
+    put(device, value, i, src[i][0], src[i][1], src[i][2]);
   }
-  set_n(d, v, n);
+
+  set_n(device, value, count);
 }
 
-int daw_ui_lfo_make_custom(DAW_DEVICE *d, int v) {
-  SOURCE o;
-  if (!source(d, v, &o) || (int)d->params[o.shape] == o.custom) {
+int daw_ui_lfo_make_custom(DAW_DEVICE *device, int value) {
+  SOURCE the_source;
+  if (!source(device, value, &the_source) ||
+      (int)device->params[the_source.shape] == the_source.custom) {
     return 0;
   }
-  if (!daw_ui_lfo_n(d, v)) {
-    daw_ui_lfo_from_shape(d, v, (int)d->params[o.shape]);
+
+  if (!daw_ui_lfo_n(device, value)) {
+    daw_ui_lfo_from_shape(device, value, (int)device->params[the_source.shape]);
   }
-  d->params[o.shape] = (float)o.custom;
+
+  device->params[the_source.shape] = (float)the_source.custom;
   return 1;
 }
 
-int daw_ui_lfo_insert(DAW_DEVICE *d, int v, float x, float y) {
-  const int n = daw_ui_lfo_n(d, v);
-  if (n >= daw_ui_lfo_max(d)) {
+int daw_ui_lfo_insert(DAW_DEVICE *device, int value, float x, float y) {
+  const int count = daw_ui_lfo_n(device, value);
+  if (count >= daw_ui_lfo_max(device)) {
     return -1;
   }
+
   x = clampf(x, 0.0f, 1.0f);
   y = clampf(y, -1.0f, 1.0f);
   int at = 0;
-  while (at < n && pt(d, v, at)[0] <= x) {
+
+  while (at < count && pt(device, value, at)[0] <= x) {
     at++;
   }
-  for (int i = n; i > at; i--) {
-    const float *q = pt(d, v, i - 1);
-    put(d, v, i, q[0], q[1], q[2]);
+
+  for (int i = count; i > at; i--) {
+    const float *q = pt(device, value, i - 1);
+    put(device, value, i, q[0], q[1], q[2]);
   }
-  put(d, v, at, x, y, 0.0f);
-  set_n(d, v, n + 1);
+
+  put(device, value, at, x, y, 0.0f);
+  set_n(device, value, count + 1);
   return at;
 }
 
-void daw_ui_lfo_remove(DAW_DEVICE *d, int v, int i) {
-  const int n = daw_ui_lfo_n(d, v);
-  if (i < 0 || i >= n) {
+void daw_ui_lfo_remove(DAW_DEVICE *device, int value, int i) {
+  const int count = daw_ui_lfo_n(device, value);
+  if (i < 0 || i >= count) {
     return;
   }
-  for (int k = i; k + 1 < n; k++) {
-    const float *q = pt(d, v, k + 1);
-    put(d, v, k, q[0], q[1], q[2]);
+
+  for (int k = i; k + 1 < count; k++) {
+    const float *q = pt(device, value, k + 1);
+    put(device, value, k, q[0], q[1], q[2]);
   }
-  put(d, v, n - 1, 0.0f, 0.0f, 0.0f);
-  set_n(d, v, n - 1);
+
+  put(device, value, count - 1, 0.0f, 0.0f, 0.0f);
+  set_n(device, value, count - 1);
 }
 
-void daw_ui_lfo_move(DAW_DEVICE *d, int v, int i, float x, float y) {
-  const int n = daw_ui_lfo_n(d, v);
-  if (i < 0 || i >= n) {
+void daw_ui_lfo_move(DAW_DEVICE *device, int value, int i, float x, float y) {
+  const int count = daw_ui_lfo_n(device, value);
+  if (i < 0 || i >= count) {
     return;
   }
-  const float lo = i > 0 ? pt(d, v, i - 1)[0] : 0.0f;
-  const float hi = i + 1 < n ? pt(d, v, i + 1)[0] : 1.0f;
-  float *p = pt(d, v, i);
-  p[0] = clampf(x, lo, hi);
-  p[1] = clampf(y, -1.0f, 1.0f);
+
+  const float lo = i > 0 ? pt(device, value, i - 1)[0] : 0.0f;
+  const float hi = i + 1 < count ? pt(device, value, i + 1)[0] : 1.0f;
+  float *params = pt(device, value, i);
+
+  params[0] = clampf(x, lo, hi);
+  params[1] = clampf(y, -1.0f, 1.0f);
 }
 
-void daw_ui_lfo_curve(DAW_DEVICE *d, int v, int i, float curve) {
-  if (i >= 0 && i < daw_ui_lfo_n(d, v)) {
-    pt(d, v, i)[2] = clampf(curve, -1.0f, 1.0f);
+void daw_ui_lfo_curve(DAW_DEVICE *device, int value, int i, float curve) {
+  if (i >= 0 && i < daw_ui_lfo_n(device, value)) {
+    pt(device, value, i)[2] = clampf(curve, -1.0f, 1.0f);
   }
 }
 
 /* --- where ---------------------------------------------------------------- */
 
-int daw_ui_lfo_near(const DAW_DEVICE *d, int v, double x, double tol) {
+int daw_ui_lfo_near(const DAW_DEVICE *device, int value, double x,
+                    double tolerance) {
   int best = -1;
-  double bd = tol;
-  for (int i = 0; i < daw_ui_lfo_n(d, v); i++) {
-    float px, py, pc;
-    daw_ui_lfo_point(d, v, i, &px, &py, &pc);
+  double bd = tolerance;
+
+  for (int i = 0; i < daw_ui_lfo_n(device, value); i++) {
+    float px;
+    float py;
+    float percent;
+    daw_ui_lfo_point(device, value, i, &px, &py, &percent);
+
     const double dd = fabs(px - x);
     if (dd <= bd) {
       bd = dd;
       best = i;
     }
   }
+
   return best;
 }
 
-int daw_ui_lfo_segment(const DAW_DEVICE *d, int v, double x) {
-  const int n = daw_ui_lfo_n(d, v);
-  int at = n - 1;
-  for (int i = 0; i < n; i++) {
-    float px, py, pc;
-    daw_ui_lfo_point(d, v, i, &px, &py, &pc);
+int daw_ui_lfo_segment(const DAW_DEVICE *device, int value, double x) {
+  const int count = daw_ui_lfo_n(device, value);
+  int at = count - 1;
+
+  for (int i = 0; i < count; i++) {
+    float px;
+    float py;
+    float percent;
+    daw_ui_lfo_point(device, value, i, &px, &py, &percent);
+
     if (px <= x) {
       at = i;
     }
   }
+
   return at;
 }
 

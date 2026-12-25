@@ -24,38 +24,61 @@ static void key(WORD vk, int up) {
 
 int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) {
-    const char *a = argv[i];
-    if (!strncmp(a, "vk:", 3)) {
-      WORD vk = (WORD)strtol(a + 3, NULL, 16);
-      key(vk, 0), key(vk, 1);
-    } else if (!strncmp(a, "mod:", 4)) {
-      WORD m = (WORD)strtol(a + 4, NULL, 16);
-      const char *p = strstr(a, "+vk:");
-      WORD vk = p ? (WORD)strtol(p + 4, NULL, 16) : 0;
-      key(m, 0), key(vk, 0), key(vk, 1), key(m, 1);
-    } else if (!strncmp(a, "text:", 5)) {
-      for (const char *c = a + 5; *c; c++) {
-        SHORT s = VkKeyScanA(*c);
-        if (s & 0x100)
+    const char *arg = argv[i];
+    if (!strncmp(arg, "vk:", 3)) {
+      WORD vk = (WORD)strtol(arg + 3, NULL, 16);
+      key(vk, 0);
+      key(vk, 1);
+    }
+
+    else if (!strncmp(arg, "mod:", 4)) {
+      WORD word = (WORD)strtol(arg + 4, NULL, 16);
+      const char *found = strstr(arg, "+vk:");
+      WORD vk = found ? (WORD)strtol(found + 4, NULL, 16) : 0;
+
+      key(word, 0);
+      key(vk, 0);
+      key(vk, 1);
+      key(word, 1);
+    }
+
+    else if (!strncmp(arg, "text:", 5)) {
+      for (const char *c = arg + 5; *c; c++) {
+        SHORT the_short = VkKeyScanA(*c);
+        if (the_short & 0x100) {
           key(VK_SHIFT, 0);
-        key((WORD)(s & 0xff), 0), key((WORD)(s & 0xff), 1);
-        if (s & 0x100)
+        }
+
+        key((WORD)(the_short & 0xff), 0);
+        key((WORD)(the_short & 0xff), 1);
+
+        if (the_short & 0x100) {
           key(VK_SHIFT, 1);
+        }
       }
-    } else if (!strncmp(a, "click:", 6)) {
-      int x = atoi(a + 6), y = atoi(strchr(a, ',') + 1);
+    }
+
+    else if (!strncmp(arg, "click:", 6)) {
+      int x = atoi(arg + 6);
+      int y = atoi(strchr(arg, ',') + 1);
+
       SetCursorPos(x, y);
       Sleep(50);
       INPUT in[2] = {{.type = INPUT_MOUSE}, {.type = INPUT_MOUSE}};
+
       in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
       in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
       SendInput(1, &in[0], sizeof in[0]);
       Sleep(60);
       SendInput(1, &in[1], sizeof in[1]);
-    } else if (!strncmp(a, "wait:", 5)) {
-      Sleep((DWORD)atoi(a + 5));
     }
+
+    else if (!strncmp(arg, "wait:", 5)) {
+      Sleep((DWORD)atoi(arg + 5));
+    }
+
     Sleep(80);
   }
+
   return 0;
 }

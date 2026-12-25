@@ -40,28 +40,30 @@
 #define RATE 48000
 #define LEN 8192
 
-static float g_x[2 * LEN], g_y[2 * LEN];
+static float g_in[2 * LEN], g_out[2 * LEN];
 
 /* a response of frames frames, channels channels, at rate: a unit
  * impulse at at[k] in channel k (-1: none), scaled by amp */
 static DAW_SAMPLE *ir_of(uint32_t frames, uint32_t channels, uint32_t rate,
                          const int *at, float amp) {
-  DAW_SAMPLE *s = calloc(1, sizeof(*s));
-  s->frames = calloc((size_t)frames * channels, sizeof(float));
-  s->frame_count = frames;
-  s->channels = channels;
-  s->rate = rate;
+  DAW_SAMPLE *sample = calloc(1, sizeof(*sample));
+  sample->frames = calloc((size_t)frames * channels, sizeof(float));
+  sample->frame_count = frames;
+  sample->channels = channels;
+  sample->rate = rate;
+
   for (uint32_t k = 0; k < channels; k++) {
     if (at[k] >= 0) {
-      s->frames[(size_t)at[k] * channels + k] = amp;
+      sample->frames[(size_t)at[k] * channels + k] = amp;
     }
   }
-  return s;
+
+  return sample;
 }
 
-static void ir_free(DAW_SAMPLE *s) {
-  free(s->frames);
-  free(s);
+static void ir_free(DAW_SAMPLE *sample) {
+  free(sample->frames);
+  free(sample);
 }
 
 static const DAW_DEVICE_TYPE *T = &daw_convolver_type;
@@ -69,36 +71,42 @@ static const DAW_DEVICE_TYPE *T = &daw_convolver_type;
 /* an instance on ir at its defaults, wet only, then the overrides
  * (index, value pairs ending at -1), prepared */
 static void *inst(const DAW_SAMPLE *ir, const float *set) {
-  float p[CONV_PARAMS];
+  float params[CONV_PARAMS];
   for (uint32_t i = 0; i < T->n_params; i++) {
-    p[i] = T->params[i].def;
+    params[i] = T->params[i].def;
   }
-  p[CONV_MIX] = 100.0f;
+
+  params[CONV_MIX] = 100.0f;
   for (int i = 0; set && set[i] >= 0.0f; i += 2) {
-    p[(uint32_t)set[i]] = set[i + 1];
+    params[(uint32_t)set[i]] = set[i + 1];
   }
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, T, ir, p};
-  void *st = calloc(1, T->size(&su));
-  T->init(st, &su, ir);
+
+  DAW_SETUP setup = {RATE, DAW_MAX_BLOCK, NULL, T, ir, params};
+  void *state = calloc(1, T->size(&setup));
+
+  T->init(state, &setup, ir);
   for (uint32_t i = 0; i < T->n_params; i++) {
-    T->set_param(st, i, p[i]);
+    T->set_param(state, i, params[i]);
   }
-  T->prepare(st);
-  return st;
+
+  T->prepare(state);
+  return state;
 }
 
 static DAW_TRANSPORT g_tr = {RATE, 1, 0, 0.0, 120.0, 4, 0, 0,
                              0,    0, 4, 0.0, NULL,  0, 0};
 
-static void run(void *st, float *io, uint32_t frames, uint32_t block) {
+static void run(void *state, float *io, uint32_t frames, uint32_t block) {
   for (uint32_t at = 0; at < frames; at += block) {
-    uint32_t k = frames - at < block ? frames - at : block;
+    uint32_t part = frames - at < block ? frames - at : block;
     float *x = io + 2 * (size_t)at;
-    DAW_BUS in[1] = {{x, 2, 1, 0}}, out[1] = {{x, 2, 1, 0}};
-    DAW_PROCESS p = {x, k,   NULL, 0,    NULL, 0, &g_tr, in,
-                     1, out, 1,    NULL, NULL, 0, NULL};
+    DAW_BUS in[1] = {{x, 2, 1, 0}};
+    DAW_BUS out[1] = {{x, 2, 1, 0}};
+    DAW_PROCESS proc = {x, part, NULL, 0,    NULL, 0, &g_tr, in,
+                        1, out,  1,    NULL, NULL, 0, NULL};
+
     daw_rt_guarded = 1;
-    T->process(st, &p);
+    T->process(state, &proc);
     daw_rt_guarded = 0;
   }
 }
@@ -118,78 +126,89 @@ static int peak_at(const float *y, uint32_t frames, int ch) {
   for (uint32_t i = 1; i < frames; i++) {
     at = fabsf(y[2 * i + ch]) > fabsf(y[2 * at + ch]) ? (int)i : at;
   }
+
   return at;
 }
 
 /* the worst |a[i] - b[i - shift]| over channel ch (b zero before 0) */
-static float shifted(const float *a, const float *b, uint32_t frames, int shift,
-                     int ch) {
+static float shifted(const float *a, const float *band, uint32_t frames,
+                     int shift, int ch) {
   float worst = 0.0f;
   for (uint32_t i = 0; i < frames; i++) {
-    float want = (int)i >= shift ? b[2 * (i - shift) + ch] : 0.0f;
-    float e = fabsf(a[2 * i + ch] - want);
-    worst = e > worst ? e : worst;
+    float want = (int)i >= shift ? band[2 * (i - shift) + ch] : 0.0f;
+    float err = fabsf(a[2 * i + ch] - want);
+
+    worst = err > worst ? err : worst;
   }
+
   return worst;
 }
 
 static void test_impulse(void) {
   /* a mono impulse, loud: normalised to one, the input at once */
   DAW_SAMPLE *ir = ir_of(100, 1, RATE, (int[]){0}, 4.0f);
-  void *st = inst(ir, NULL);
+  void *state = inst(ir, NULL);
   uint32_t layout;
-  DAW_TEST_ASSERT(daw_convolver_frames(st, &layout) == 100 && layout == 1,
+  DAW_TEST_ASSERT(daw_convolver_frames(state, &layout) == 100 && layout == 1,
                   "a mono response of 100 frames");
   DAW_TEST_ASSERT(!T->latency, "no latency");
-  noise(g_x, LEN, 7);
-  memcpy(g_y, g_x, sizeof g_x);
-  run(st, g_y, LEN, 256);
-  float e = fmaxf(shifted(g_y, g_x, LEN, 0, 0), shifted(g_y, g_x, LEN, 0, 1));
-  DAW_TEST_ASSERT(e < 1e-6f, "an impulse: the input at once (%g)", (double)e);
-  free(st);
+  noise(g_in, LEN, 7);
+  memcpy(g_out, g_in, sizeof g_in);
+  run(state, g_out, LEN, 256);
+  float err =
+      fmaxf(shifted(g_out, g_in, LEN, 0, 0), shifted(g_out, g_in, LEN, 0, 1));
+
+  DAW_TEST_ASSERT(err < 1e-6f, "an impulse: the input at once (%g)",
+                  (double)err);
+  free(state);
   /* dry only: the input, to the bit */
-  st = inst(ir, (const float[]){CONV_MIX, 0, -1});
-  memcpy(g_y, g_x, sizeof g_x);
-  run(st, g_y, LEN, 300);
-  DAW_TEST_ASSERT(!memcmp(g_y, g_x, sizeof g_x), "dry: the same bits");
-  free(st);
+  state = inst(ir, (const float[]){CONV_MIX, 0, -1});
+  memcpy(g_out, g_in, sizeof g_in);
+  run(state, g_out, LEN, 300);
+  DAW_TEST_ASSERT(!memcmp(g_out, g_in, sizeof g_in), "dry: the same bits");
+  free(state);
   ir_free(ir);
 }
 
 static void test_stereo(void) {
   /* stereo: the right side's impulse 10 frames later */
   DAW_SAMPLE *ir = ir_of(64, 2, RATE, (int[]){0, 10}, 1.0f);
-  void *st = inst(ir, NULL);
-  noise(g_x, LEN, 3);
-  memcpy(g_y, g_x, sizeof g_x);
-  run(st, g_y, LEN, 512);
-  float l = shifted(g_y, g_x, LEN, 0, 0);
-  float r = shifted(g_y, g_x, LEN, 10, 1);
+  void *state = inst(ir, NULL);
+
+  noise(g_in, LEN, 3);
+  memcpy(g_out, g_in, sizeof g_in);
+  run(state, g_out, LEN, 512);
+  float l = shifted(g_out, g_in, LEN, 0, 0);
+  float r = shifted(g_out, g_in, LEN, 10, 1);
+
   DAW_TEST_ASSERT(l < 1e-5f && r < 1e-5f,
                   "stereo: each side its own response (%g, %g)", (double)l,
                   (double)r);
-  free(st);
+  free(state);
   ir_free(ir);
   /* true stereo: only left to right, 5 frames late -- the left side
    * silent, the right the left input */
   ir = ir_of(64, 4, RATE, (int[]){-1, 5, -1, -1}, 1.0f);
-  st = inst(ir, NULL);
+  state = inst(ir, NULL);
   uint32_t layout;
-  daw_convolver_frames(st, &layout);
-  memcpy(g_y, g_x, sizeof g_x);
-  run(st, g_y, LEN, 1024);
+  daw_convolver_frames(state, &layout);
+  memcpy(g_out, g_in, sizeof g_in);
+  run(state, g_out, LEN, 1024);
   float quiet = 0.0f;
+
   for (uint32_t i = 0; i < LEN; i++) {
-    quiet = fmaxf(quiet, fabsf(g_y[2 * i]));
+    quiet = fmaxf(quiet, fabsf(g_out[2 * i]));
   }
+
   float cross = 0.0f;
   for (uint32_t i = 5; i < LEN; i++) {
-    cross = fmaxf(cross, fabsf(g_y[2 * i + 1] - g_x[2 * (i - 5)]));
+    cross = fmaxf(cross, fabsf(g_out[2 * i + 1] - g_in[2 * (i - 5)]));
   }
+
   DAW_TEST_ASSERT(layout == 4 && quiet < 1e-6f && cross < 1e-5f,
                   "true stereo: left in to right out only (%g, %g)",
                   (double)quiet, (double)cross);
-  free(st);
+  free(state);
   ir_free(ir);
 }
 
@@ -199,29 +218,34 @@ static void test_stereo(void) {
 static void against_direct(int H, int N) {
   DAW_SAMPLE *ir = ir_of(H, 1, RATE, (int[]){-1}, 1.0f);
   noise(ir->frames, H / 2, 17); /* H mono frames */
-  void *st = inst(ir, NULL);
-  double g = 0.0; /* normalised: the response's energy one */
+  void *state = inst(ir, NULL);
+  double gain = 0.0; /* normalised: the response's energy one */
+
   for (int j = 0; j < H; j++) {
-    g += (double)ir->frames[j] * ir->frames[j];
+    gain += (double)ir->frames[j] * ir->frames[j];
   }
-  g = 1.0 / sqrt(g);
-  noise(g_x, N, 4);
-  memcpy(g_y, g_x, sizeof g_y);
-  run(st, g_y, N, 100);
+
+  gain = 1.0 / sqrt(gain);
+  noise(g_in, N, 4);
+  memcpy(g_out, g_in, sizeof g_out);
+  run(state, g_out, N, 100);
   double worst = 0.0;
+
   for (int t = 0; t < N; t++) {
     double want = 0.0;
     for (int j = 0; j < H && j <= t; j++) {
-      want += (double)ir->frames[j] * g * g_x[2 * (t - j)];
+      want += (double)ir->frames[j] * gain * g_in[2 * (t - j)];
     }
-    const double e = fabs(g_y[2 * t] - want);
+
+    const double e = fabs(g_out[2 * t] - want);
     worst = e > worst ? e : worst;
   }
+
   DAW_TEST_ASSERT(worst < 1e-5,
                   "%d taps from the first frame: the direct "
                   "sum's (worst %g)",
                   H, worst);
-  free(st);
+  free(state);
   ir_free(ir);
 }
 
@@ -237,22 +261,28 @@ static void burst(const float *set, double *hz, uint32_t *len) {
   for (uint32_t i = 0; i < RATE / 4; i++) {
     ir->frames[i] = (float)sin(2.0 * M_PI * 1000.0 * i / RATE);
   }
-  void *st = inst(ir, set);
+
+  void *state = inst(ir, set);
   static float y[2 * 2 * RATE];
+
   memset(y, 0, sizeof y);
   y[0] = y[1] = 1.0f;
-  run(st, y, 2 * RATE, 512);
-  *len = daw_convolver_frames(st, NULL);
-  uint32_t first = 0, last = 0, n = 0;
+  run(state, y, 2 * RATE, 512);
+  *len = daw_convolver_frames(state, NULL);
+  uint32_t first = 0;
+  uint32_t last = 0;
+  uint32_t count = 0;
+
   for (uint32_t i = *len / 4; i < 3 * *len / 4; i++) {
     if (y[2 * i] < 0.0f && y[2 * i + 2] >= 0.0f) {
-      first = n ? first : i;
+      first = count ? first : i;
       last = i;
-      n++;
+      count++;
     }
   }
-  *hz = n > 1 ? (double)(n - 1) * RATE / (last - first) : 0.0;
-  free(st);
+
+  *hz = count > 1 ? (double)(count - 1) * RATE / (last - first) : 0.0;
+  free(state);
   ir_free(ir);
 }
 
@@ -283,19 +313,23 @@ static void test_pitch(void) {
  * parameters, the largest */
 static void test_size(void) {
   DAW_SAMPLE *ir = ir_of(RATE, 4, RATE, (int[]){0, 0, 0, 0}, 1.0f);
-  float p[CONV_PARAMS];
+  float params[CONV_PARAMS];
+
   for (uint32_t i = 0; i < T->n_params; i++) {
-    p[i] = T->params[i].def;
+    params[i] = T->params[i].def;
   }
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, T, ir, p};
-  const size_t def = T->size(&su);
-  p[CONV_STRETCH] = 400.0f;
-  const size_t big = T->size(&su);
-  p[CONV_STRETCH] = 100.0f;
-  p[CONV_END] = 50.0f;
-  const size_t half = T->size(&su);
-  su.params = NULL;
-  const size_t none = T->size(&su);
+
+  DAW_SETUP setup = {RATE, DAW_MAX_BLOCK, NULL, T, ir, params};
+  const size_t def = T->size(&setup);
+  params[CONV_STRETCH] = 400.0f;
+  const size_t big = T->size(&setup);
+
+  params[CONV_STRETCH] = 100.0f;
+  params[CONV_END] = 50.0f;
+  const size_t half = T->size(&setup);
+  setup.params = NULL;
+  const size_t none = T->size(&setup);
+
   DAW_TEST_ASSERT(big > 3 * def && half < def && none >= big,
                   "sized by stretch and span, without its knobs the largest "
                   "(%zu, %zu, %zu, %zu)",
@@ -310,20 +344,23 @@ static void test_fade_out(void) {
   for (uint32_t i = 0; i < 100; i++) {
     ir->frames[i] = 1.0f;
   }
-  void *st = inst(ir, (const float[]){CONV_FADE_OUT, 50, -1});
-  memset(g_y, 0, sizeof g_y);
-  g_y[0] = g_y[1] = 1.0f;
-  run(st, g_y, 256, 256);
-  const float a = g_y[0];
+
+  void *state = inst(ir, (const float[]){CONV_FADE_OUT, 50, -1});
+  memset(g_out, 0, sizeof g_out);
+  g_out[0] = g_out[1] = 1.0f;
+  run(state, g_out, 256, 256);
+  const float a = g_out[0];
   const double mid = exp(-5.36 * pow(0.5, 1.657)) * pow(0.5, 0.069);
-  DAW_TEST_ASSERT(a > 0 && fabsf(g_y[2 * 49] - a) < 1e-6f &&
-                      fabsf(g_y[2 * 50] - a) < 1e-6f &&
-                      fabs(g_y[2 * 75] - mid * a) < 1e-5 &&
-                      g_y[2 * 99] < 0.01f * a && fabsf(g_y[2 * 100]) < 1e-6f,
+
+  DAW_TEST_ASSERT(a > 0 && fabsf(g_out[2 * 49] - a) < 1e-6f &&
+                      fabsf(g_out[2 * 50] - a) < 1e-6f &&
+                      fabs(g_out[2 * 75] - mid * a) < 1e-5 &&
+                      g_out[2 * 99] < 0.01f * a &&
+                      fabsf(g_out[2 * 100]) < 1e-6f,
                   "fade out 50 %%: flat to the middle, then its curve to 0 "
                   "(%.3f at three quarters)",
-                  g_y[2 * 75] / a);
-  free(st);
+                  g_out[2 * 75] / a);
+  free(state);
   ir_free(ir);
 }
 
@@ -335,52 +372,63 @@ static void test_fade_out(void) {
 static void test_feedback(void) {
   DAW_SAMPLE *ir = ir_of(1, 1, RATE, (int[]){0}, 1.0f);
   for (int sign = 1; sign >= -1; sign -= 2) {
-    void *st = inst(ir, (const float[]){CONV_FEEDBACK, 90.0f * (float)sign,
-                                        CONV_PREDELAY, 1, -1});
-    const uint32_t n = daw_convolver_frames(st, NULL);
-    memset(g_y, 0, sizeof g_y);
-    g_y[0] = g_y[1] = 1.0f;
-    run(st, g_y, LEN, 256);
+    void *state = inst(ir, (const float[]){CONV_FEEDBACK, 90.0f * (float)sign,
+                                           CONV_PREDELAY, 1, -1});
+    const uint32_t frames = daw_convolver_frames(state, NULL);
+
+    memset(g_out, 0, sizeof g_out);
+    g_out[0] = g_out[1] = 1.0f;
+    run(state, g_out, LEN, 256);
     /* the wet: the response after the predelay, normalised before */
     int comb = 1;
+
     for (uint32_t i = 0; i < 48 + 20 * 113; i++) {
-      const uint32_t k = i >= 48 ? (i - 48) / 113 : 0;
+      const uint32_t part = i >= 48 ? (i - 48) / 113 : 0;
       const double want =
-          i >= 48 && (i - 48) % 113 == 0 ? pow(0.9 * sign, (double)k) : 0.0;
-      comb &= fabs(g_y[2 * i] - want) < 1e-5 && g_y[2 * i] == g_y[2 * i + 1];
+          i >= 48 && (i - 48) % 113 == 0 ? pow(0.9 * sign, (double)part) : 0.0;
+
+      comb &=
+          fabs(g_out[2 * i] - want) < 1e-5 && g_out[2 * i] == g_out[2 * i + 1];
     }
-    DAW_TEST_ASSERT(n == 1 + 99 * 114 && comb,
+
+    DAW_TEST_ASSERT(frames == 1 + 99 * 114 && comb,
                     "feedback %+d %%: a comb every 113 frames, each %+.1f the "
                     "last, %u frames (-90 dB)",
-                    90 * sign, 0.9 * sign, n);
-    free(st);
+                    90 * sign, 0.9 * sign, frames);
+    free(state);
   }
-  float p[CONV_PARAMS];
+
+  float params[CONV_PARAMS];
   for (uint32_t i = 0; i < T->n_params; i++) {
-    p[i] = T->params[i].def;
+    params[i] = T->params[i].def;
   }
-  DAW_SETUP su = {RATE, DAW_MAX_BLOCK, NULL, T, ir, p};
-  const size_t none = T->size(&su);
-  p[CONV_FEEDBACK] = 50.0f;
-  const size_t some = T->size(&su);
-  void *st =
+
+  DAW_SETUP setup = {RATE, DAW_MAX_BLOCK, NULL, T, ir, params};
+  const size_t none = T->size(&setup);
+  params[CONV_FEEDBACK] = 50.0f;
+  const size_t some = T->size(&setup);
+  void *state =
       inst(ir, (const float[]){CONV_FEEDBACK, 100, CONV_PREDELAY, 250, -1});
-  const uint32_t full = daw_convolver_frames(st, NULL);
+  const uint32_t full = daw_convolver_frames(state, NULL);
+
   DAW_TEST_ASSERT(some > none && full >= CONV_MAX_SECONDS * RATE,
                   "sized for its feedback; 100 %% to the cap (%u frames)",
                   full);
-  free(st);
+  free(state);
   ir_free(ir);
 }
 
 /* channel 0's level in dB at hz over frames frames (a DFT's bin) */
 static double level_db(const float *y, uint32_t frames, double hz) {
-  double re = 0.0, im = 0.0;
+  double re = 0.0;
+  double im = 0.0;
+
   for (uint32_t i = 0; i < frames; i++) {
     const double w = 2.0 * M_PI * hz * i / RATE;
     re += y[2 * i] * cos(w);
     im -= y[2 * i] * sin(w);
   }
+
   return 10.0 * log10(re * re + im * im + 1e-30);
 }
 
@@ -390,21 +438,26 @@ static double level_db(const float *y, uint32_t frames, double hz) {
  * predelay and the loop's 65) tilted the same */
 static void test_tone(void) {
   DAW_SAMPLE *ir = ir_of(1, 1, RATE, (int[]){0}, 1.0f);
-  double tilt[2], looped[2];
+  double tilt[2];
+  double looped[2];
+
   for (int j = 0; j < 2; j++) {
     const float tone = j ? -100.0f : 100.0f;
     for (int fb = 0; fb < 2; fb++) {
-      void *st = inst(ir, (const float[]){CONV_TONE, tone, CONV_FEEDBACK,
-                                          fb ? 90.0f : 0.0f, CONV_PREDELAY,
-                                          175.0f / 48.0f, -1});
-      memset(g_y, 0, sizeof g_y);
-      g_y[0] = g_y[1] = 1.0f;
-      run(st, g_y, LEN, 256);
-      const double d = level_db(g_y, LEN, 10000.0) - level_db(g_y, LEN, 200.0);
+      void *state = inst(ir, (const float[]){CONV_TONE, tone, CONV_FEEDBACK,
+                                             fb ? 90.0f : 0.0f, CONV_PREDELAY,
+                                             175.0f / 48.0f, -1});
+      memset(g_out, 0, sizeof g_out);
+      g_out[0] = g_out[1] = 1.0f;
+      run(state, g_out, LEN, 256);
+      const double d =
+          level_db(g_out, LEN, 10000.0) - level_db(g_out, LEN, 200.0);
+
       *(fb ? &looped[j] : &tilt[j]) = d;
-      free(st);
+      free(state);
     }
   }
+
   DAW_TEST_ASSERT(fabs(tilt[0] - 22.6) < 0.3 && fabs(tilt[1] + 22.6) < 0.3,
                   "tone +-100 %%: 10 kHz over 200 Hz %+.1f / %+.1f dB", tilt[0],
                   tilt[1]);
@@ -422,24 +475,30 @@ static void test_blocks(void) {
   static float ref[2 * LEN];
   static const uint32_t BLOCKS[] = {1024, 333, 64, 1};
   int same = 1;
+
   for (size_t b = 0; b < sizeof BLOCKS / sizeof *BLOCKS; b++) {
-    void *st = inst(ir, (const float[]){CONV_PREDELAY, 3, CONV_WIDTH, 150,
-                                        CONV_LOW_CUT, 200, CONV_PITCH, 3,
-                                        CONV_MIX, 50, -1});
-    noise(g_y, LEN, 5);
-    run(st, g_y, LEN, BLOCKS[b]);
+    void *state = inst(ir, (const float[]){CONV_PREDELAY, 3, CONV_WIDTH, 150,
+                                           CONV_LOW_CUT, 200, CONV_PITCH, 3,
+                                           CONV_MIX, 50, -1});
+    noise(g_out, LEN, 5);
+    run(state, g_out, LEN, BLOCKS[b]);
+
     if (b == 0) {
-      memcpy(ref, g_y, sizeof ref);
-    } else {
-      same = same && !memcmp(ref, g_y, sizeof ref);
+      memcpy(ref, g_out, sizeof ref);
     }
-    free(st);
+
+    else {
+      same = same && !memcmp(ref, g_out, sizeof ref);
+    }
+
+    free(state);
   }
+
   /* its hash: the same in every build (-march=x86-64-v3, clang, scalar) */
-  const uint64_t h = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
+  const uint64_t hash = daw_fnv(DAW_FNV_BASIS, ref, sizeof ref);
   DAW_TEST_ASSERT(same,
                   "blocks of 1024, 333, 64 and 1: the same bits (%016llx)",
-                  (unsigned long long)h);
+                  (unsigned long long)hash);
   ir_free(ir);
 }
 
@@ -447,20 +506,23 @@ static void test_blocks(void) {
  * with the knobs set */
 static int lands(uint32_t rate, const float *set) {
   DAW_SAMPLE *ir = ir_of(1000, 1, rate, (int[]){100}, 1.0f);
-  void *st = inst(ir, set);
-  memset(g_y, 0, sizeof g_y);
-  g_y[0] = g_y[1] = 1.0f;
-  run(st, g_y, LEN, 256);
-  free(st);
+  void *state = inst(ir, set);
+
+  memset(g_out, 0, sizeof g_out);
+  g_out[0] = g_out[1] = 1.0f;
+  run(state, g_out, LEN, 256);
+  free(state);
   ir_free(ir);
-  const int at = peak_at(g_y, LEN, 0);
-  return g_y[2 * at] != 0.0f ? at : -1;
+  const int at = peak_at(g_out, LEN, 0);
+
+  return g_out[2 * at] != 0.0f ? at : -1;
 }
 
 static void test_shape(void) {
   DAW_TEST_ASSERT(lands(RATE, NULL) == 100, "at its own place (%d)",
                   lands(RATE, NULL));
   int at = lands(RATE, (const float[]){CONV_STRETCH, 200, -1});
+
   DAW_TEST_ASSERT(at == 200, "stretch 200 %%: twice as far (%d)", at);
   at = lands(RATE, (const float[]){CONV_STRETCH, 400, -1});
   DAW_TEST_ASSERT(at == 400, "stretch 400 %%: four times (%d)", at);
@@ -484,32 +546,39 @@ static double tail_share(const float *set) {
   for (uint32_t i = 0; i < RATE; i++) {
     ir->frames[i] = (float)((i * 2654435761u >> 16) & 0xff) / 128.0f - 1.0f;
   }
-  void *st = inst(ir, set);
+
+  void *state = inst(ir, set);
   static float y[2 * 2 * RATE];
+
   memset(y, 0, sizeof y);
   y[0] = y[1] = 1.0f;
-  run(st, y, 2 * RATE, 1024);
-  double head = 0.0, tail = 0.0, first = 0.0;
+  run(state, y, 2 * RATE, 1024);
+  double head = 0.0;
+  double tail = 0.0;
+  double first = 0.0;
+
   for (uint32_t i = 0; i < RATE; i++) {
-    double v = (double)y[2 * i] * y[2 * i];
-    *(i < RATE / 2 ? &head : &tail) += v;
-    first += i < 480 ? v : 0.0;
+    double value = (double)y[2 * i] * y[2 * i];
+    *(i < RATE / 2 ? &head : &tail) += value;
+    first += i < 480 ? value : 0.0;
   }
-  free(st);
+
+  free(state);
   ir_free(ir);
   return set && set[0] == CONV_ATTACK ? first / (head + tail)
                                       : tail / (head + tail);
 }
 
 static void test_envelope(void) {
-  double full = tail_share(NULL),
-         half = tail_share((const float[]){CONV_DECAY, 50, -1});
+  double full = tail_share(NULL);
+  double half = tail_share((const float[]){CONV_DECAY, 50, -1});
   DAW_TEST_ASSERT(full > 0.45 && half < 0.01,
                   "decay 50 %%: the second half ~30 dB down (%.3f, %.5f)", full,
                   half);
-  double att = tail_share((const float[]){CONV_ATTACK, 100, -1});
-  DAW_TEST_ASSERT(att < 0.001, "a 100 ms attack: its first 10 ms quiet (%.5f)",
-                  att);
+  double attack = tail_share((const float[]){CONV_ATTACK, 100, -1});
+
+  DAW_TEST_ASSERT(attack < 0.001,
+                  "a 100 ms attack: its first 10 ms quiet (%.5f)", attack);
 }
 
 /* noise through a noise response at two levels: the same loudness */
@@ -518,25 +587,32 @@ static void test_normalised(void) {
   for (int k = 0; k < 2; k++) {
     DAW_SAMPLE *ir = ir_of(2000, 1, RATE, (int[]){-1}, 1.0f);
     noise(ir->frames, 1000, 9); /* 2000 mono frames */
+
     for (uint32_t i = 0; i < 2000; i++) {
       ir->frames[i] *= k ? 0.01f : 3.0f;
     }
-    void *st = inst(ir, NULL);
-    noise(g_y, LEN, 21);
-    run(st, g_y, LEN, 512);
+
+    void *state = inst(ir, NULL);
+    noise(g_out, LEN, 21);
+    run(state, g_out, LEN, 512);
     double s = 0.0;
+
     for (uint32_t i = 4096; i < LEN; i++) {
-      s += (double)g_y[2 * i] * g_y[2 * i];
+      s += (double)g_out[2 * i] * g_out[2 * i];
     }
+
     rms[k] = sqrt(s / (LEN - 4096));
-    free(st);
+    free(state);
     ir_free(ir);
   }
-  noise(g_x, LEN, 21);
+
+  noise(g_in, LEN, 21);
   double in = 0.0;
+
   for (uint32_t i = 4096; i < LEN; i++) {
-    in += (double)g_x[2 * i] * g_x[2 * i];
+    in += (double)g_in[2 * i] * g_in[2 * i];
   }
+
   in = sqrt(in / (LEN - 4096));
   DAW_TEST_ASSERT(
       fabs(rms[0] / rms[1] - 1.0) < 1e-4 && fabs(rms[0] / in - 1.0) < 0.15,
@@ -547,44 +623,49 @@ static void test_normalised(void) {
 
 /* no response (none given, or an empty file): the wet silent */
 static void test_none(void) {
-  void *st = inst(NULL, NULL);
-  noise(g_y, LEN, 1);
-  run(st, g_y, LEN, 512);
-  float m = 0.0f;
+  void *state = inst(NULL, NULL);
+  noise(g_out, LEN, 1);
+  run(state, g_out, LEN, 512);
+  float top = 0.0f;
+
   for (uint32_t i = 0; i < 2 * LEN; i++) {
-    m = fmaxf(m, fabsf(g_y[i]));
+    top = fmaxf(top, fabsf(g_out[i]));
   }
-  DAW_TEST_ASSERT(m == 0.0f && daw_convolver_frames(st, NULL) == 0,
+
+  DAW_TEST_ASSERT(top == 0.0f && daw_convolver_frames(state, NULL) == 0,
                   "no response: silence wet");
-  free(st);
+  free(state);
 }
 
 /* in a plan: its latency, a response's knob a new instance, a live knob
  * the same one */
 static void test_plan(void) {
-  DAW_PROJECT *p = daw_project_new(RATE);
-  DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
+  DAW_PROJECT *project = daw_project_new(RATE);
+  DAW_TRACK *audio_track = daw_track_add(project, "audio", DAW_TRACK_AUDIO, -1);
   DAW_SAMPLE *ir = ir_of(5000, 2, RATE, (int[]){0, 0}, 1.0f);
-  DAW_SAMPLE *s =
-      daw_sample_add(p, "ir.wav", ir->frames, ir->frame_count, RATE, 2);
+  DAW_SAMPLE *sample =
+      daw_sample_add(project, "ir.wav", ir->frames, ir->frame_count, RATE, 2);
   free(ir);
-  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.convolver");
-  d->data = s;
+  DAW_DEVICE *convolver = daw_chain_add(&audio_track->chain, "daw.convolver");
+  convolver->data = sample;
   char err[256];
-  DAW_PLAN *a = daw_plan_build(p, NULL, err, sizeof err);
-  DAW_TEST_ASSERT(a && daw_plan_device_latency(a, d->id) == 0,
+  DAW_PLAN *a = daw_plan_build(project, NULL, err, sizeof err);
+
+  DAW_TEST_ASSERT(a && daw_plan_device_latency(a, convolver->id) == 0,
                   "a plan: no latency");
-  d->params[CONV_MIX] = 80.0f;
-  DAW_PLAN *b = daw_plan_build(p, a, err, sizeof err);
+  convolver->params[CONV_MIX] = 80.0f;
+  DAW_PLAN *b = daw_plan_build(project, a, err, sizeof err);
+
   DAW_TEST_ASSERT(b && daw_plan_kept(b) == 1, "dry / wet moved: kept");
-  d->params[CONV_STRETCH] = 150.0f;
-  DAW_PLAN *c = daw_plan_build(p, b, err, sizeof err);
+  convolver->params[CONV_STRETCH] = 150.0f;
+  DAW_PLAN *c = daw_plan_build(project, b, err, sizeof err);
+
   DAW_TEST_ASSERT(c && daw_plan_kept(c) == 0, "stretch moved: a new instance");
   /* in the order the realtime side hands them back */
   daw_plan_free(a);
   daw_plan_free(b);
   daw_plan_free(c);
-  daw_project_free(p);
+  daw_project_free(project);
 }
 
 /* the factory set into a scratch folder, a file of it on a convolver in
@@ -594,92 +675,107 @@ static void test_files(void) {
   if (!mkdtemp(tmp)) {
     return;
   }
-  char dir[512], err[512], warn[1024] = "", path[1024], song[600];
+
+  char dir[512];
+  char err[512];
+  char warn[1024] = "";
+  char path[1024];
+  char song[600];
   snprintf(dir, sizeof dir, "%s/Impulses", tmp);
   int made = daw_impulses_make(dir, err, sizeof err);
   int again = daw_impulses_make(dir, err, sizeof err);
+
   DAW_TEST_ASSERT(made == (int)daw_irgen_count() && again == 0,
                   "the factory set written, then nothing (%d, %d)", made,
                   again);
   snprintf(path, sizeof path, "%s/Factory/Halls/Large Hall TS.flac", dir);
-  DAW_PROJECT *p = daw_project_new(RATE);
-  DAW_SAMPLE *ir = daw_sample_load_ir(p, path, err, sizeof err);
+  DAW_PROJECT *project = daw_project_new(RATE);
+  DAW_SAMPLE *ir = daw_sample_load_ir(project, path, err, sizeof err);
   DAW_TEST_ASSERT(ir && ir->channels == 4 && ir->rate == RATE &&
                       ir->frame_count == RATE * 9 / 2 &&
-                      daw_sample_load_ir(p, path, err, sizeof err) == ir,
+                      daw_sample_load_ir(project, path, err, sizeof err) == ir,
                   "true stereo read with its four channels, once");
-  DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
-  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.convolver");
-  d->data = ir;
-  d->params[CONV_STRETCH] = 80.0f;
-  d->params[CONV_PITCH] = -5.5f;
+  DAW_TRACK *audio_track = daw_track_add(project, "audio", DAW_TRACK_AUDIO, -1);
+  DAW_DEVICE *convolver = daw_chain_add(&audio_track->chain, "daw.convolver");
+
+  convolver->data = ir;
+  convolver->params[CONV_STRETCH] = 80.0f;
+  convolver->params[CONV_PITCH] = -5.5f;
   snprintf(song, sizeof song, "%s/Song", tmp);
-  int saved = daw_project_save(p, song, err, sizeof err);
+  int saved = daw_project_save(project, song, err, sizeof err);
   snprintf(song, sizeof song, "%s/Song", tmp);
-  DAW_PROJECT *q =
+  DAW_PROJECT *reloaded =
       saved ? daw_project_load(song, 0, err, sizeof err, warn, sizeof warn)
             : NULL;
-  const DAW_DEVICE *e = q ? q->tracks[0]->chain.devices[0] : NULL;
-  const DAW_SAMPLE *back = e ? e->data : NULL;
+  const DAW_DEVICE *device =
+      reloaded ? reloaded->tracks[0]->chain.devices[0] : NULL;
+  const DAW_SAMPLE *back = device ? device->data : NULL;
   char want[700];
+
   snprintf(want, sizeof want, "%s/Song/samples/Large Hall TS.flac", tmp);
   DAW_TEST_ASSERT(back && back->channels == 4 && !strcmp(back->path, want) &&
-                      e->params[CONV_STRETCH] == 80.0f &&
-                      e->params[CONV_PITCH] == -5.5f,
+                      device->params[CONV_STRETCH] == 80.0f &&
+                      device->params[CONV_PITCH] == -5.5f,
                   "saved into the project's samples and read back (%s)",
                   back ? back->path : err);
   /* the copy gone: a line in warn, the device silent, its path kept */
   remove(want);
   warn[0] = '\0';
-  DAW_PROJECT *r =
+  DAW_PROJECT *other =
       daw_project_load(song, 0, err, sizeof err, warn, sizeof warn);
-  const DAW_DEVICE *f = r ? r->tracks[0]->chain.devices[0] : NULL;
-  const DAW_SAMPLE *gone = f ? f->data : NULL;
-  char *text = r ? daw_project_text(r, NULL, err, sizeof err) : NULL;
+  const DAW_DEVICE *track = other ? other->tracks[0]->chain.devices[0] : NULL;
+  const DAW_SAMPLE *gone = track ? track->data : NULL;
+  char *text = other ? daw_project_text(other, NULL, err, sizeof err) : NULL;
+
   DAW_TEST_ASSERT(gone && !gone->frame_count && warn[0] && text &&
                       strstr(text, "samples/Large Hall TS.flac"),
                   "missing: warned, kept as it was (%s)", warn);
   free(text);
-  daw_project_free(r);
-  daw_project_free(q);
-  daw_project_free(p);
+  daw_project_free(other);
+  daw_project_free(reloaded);
+  daw_project_free(project);
   DAW_TEST_ASSERT(daw_test_rm_rf(tmp) == 0, "the scratch folder removed");
 }
 
 /* the panel's picture: an impulse at the start, at the end reversed */
 static void test_picture(void) {
-  DAW_PROJECT *p = daw_project_new(RATE);
-  DAW_TRACK *t = daw_track_add(p, "audio", DAW_TRACK_AUDIO, -1);
+  DAW_PROJECT *project = daw_project_new(RATE);
+  DAW_TRACK *audio_track = daw_track_add(project, "audio", DAW_TRACK_AUDIO, -1);
   DAW_SAMPLE *ir = ir_of(1000, 1, RATE, (int[]){0}, 0.5f);
-  DAW_SAMPLE *s = daw_sample_add(p, "/x/Plate.wav", ir->frames, 1000, RATE, 1);
+  DAW_SAMPLE *sample =
+      daw_sample_add(project, "/x/Plate.wav", ir->frames, 1000, RATE, 1);
   free(ir);
-  DAW_DEVICE *d = daw_chain_add(&t->chain, "daw.convolver");
+  DAW_DEVICE *convolver = daw_chain_add(&audio_track->chain, "daw.convolver");
   float y[16];
-  char name[64], what[32];
-  daw_ui_ir_name(d, name, sizeof name);
-  daw_ui_ir_what(d, what, sizeof what);
-  DAW_TEST_ASSERT(!daw_ui_ir_levels(d, y, 16) && !strcmp(name, "No IR"),
+  char name[64];
+  char what[32];
+
+  daw_ui_ir_name(convolver, name, sizeof name);
+  daw_ui_ir_what(convolver, what, sizeof what);
+  DAW_TEST_ASSERT(!daw_ui_ir_levels(convolver, y, 16) && !strcmp(name, "No IR"),
                   "none: no picture, \"No IR\"");
-  d->data = s;
-  daw_ui_ir_name(d, name, sizeof name);
-  daw_ui_ir_what(d, what, sizeof what);
-  int ok = daw_ui_ir_levels(d, y, 16);
+  convolver->data = sample;
+  daw_ui_ir_name(convolver, name, sizeof name);
+  daw_ui_ir_what(convolver, what, sizeof what);
+  int ok = daw_ui_ir_levels(convolver, y, 16);
+
   DAW_TEST_ASSERT(ok && y[0] == 1.0f && y[15] == 0.0f &&
                       !strcmp(name, "Plate") && !strcmp(what, "0.0s mono"),
                   "the impulse at the start, its loudest (%s, %s)", name, what);
-  d->params[CONV_REVERSE] = 1.0f;
-  d->params[CONV_STRETCH] = 200.0f;
-  ok = daw_ui_ir_levels(d, y, 16);
-  daw_ui_ir_what(d, what, sizeof what);
+  convolver->params[CONV_REVERSE] = 1.0f;
+  convolver->params[CONV_STRETCH] = 200.0f;
+  ok = daw_ui_ir_levels(convolver, y, 16);
+  daw_ui_ir_what(convolver, what, sizeof what);
   DAW_TEST_ASSERT(ok && y[0] == 0.0f && y[15] == 1.0f &&
                       !strcmp(what, "0.0s mono"),
                   "reversed: at the end (%s)", what);
-  daw_project_free(p);
+  daw_project_free(project);
 }
 
 int main(void) {
   printf("convolver_test\n");
   int before = atomic_load(&daw_rt_violations);
+
   test_impulse();
   test_stereo();
   test_against_direct();
@@ -698,5 +794,6 @@ int main(void) {
   test_picture();
   DAW_TEST_ASSERT(atomic_load(&daw_rt_violations) == before,
                   "nothing allocated or locked on the realtime side");
+
   return daw_test_summary();
 }

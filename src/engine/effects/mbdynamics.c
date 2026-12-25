@@ -46,9 +46,9 @@ static const char *const COUNTS[] = {"1", "2", "3", "4"};
 static const char *const DETECTORS[] = {"peak", "rms"};
 
 /* band b's thirteen (shown as n = b + 1); ids 5 + 13 b + k */
-#define BAND(b, n)                                                             \
-  {5 + 13 * (b),                                                               \
-   "band" #n " threshold",                                                     \
+#define BAND(index, number)                                                    \
+  {5 + 13 * (index),                                                           \
+   "band" #number " threshold",                                                \
    "dB",                                                                       \
    -60,                                                                        \
    0,                                                                          \
@@ -56,10 +56,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
    LIN,                                                                        \
    NULL,                                                                       \
    A,                                                                          \
-   G_B1 + (b),                                                                 \
+   G_B1 + (index),                                                             \
    "thresh"},                                                                  \
-      {6 + 13 * (b),                                                           \
-       "band" #n " ratio",                                                     \
+      {6 + 13 * (index),                                                       \
+       "band" #number " ratio",                                                \
        "",                                                                     \
        1,                                                                      \
        100,                                                                    \
@@ -67,10 +67,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LOG,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "ratio"},                                                               \
-      {7 + 13 * (b),                                                           \
-       "band" #n " knee",                                                      \
+      {7 + 13 * (index),                                                       \
+       "band" #number " knee",                                                 \
        "dB",                                                                   \
        0,                                                                      \
        30,                                                                     \
@@ -78,10 +78,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LIN,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "knee"},                                                                \
-      {8 + 13 * (b),                                                           \
-       "band" #n " attack",                                                    \
+      {8 + 13 * (index),                                                       \
+       "band" #number " attack",                                               \
        "ms",                                                                   \
        0.1f,                                                                   \
        1000,                                                                   \
@@ -89,10 +89,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LOG,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "attack"},                                                              \
-      {9 + 13 * (b),                                                           \
-       "band" #n " release",                                                   \
+      {9 + 13 * (index),                                                       \
+       "band" #number " release",                                              \
        "ms",                                                                   \
        1,                                                                      \
        5000,                                                                   \
@@ -100,10 +100,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LOG,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "release"},                                                             \
-      {10 + 13 * (b),                                                          \
-       "band" #n " lim on",                                                    \
+      {10 + 13 * (index),                                                      \
+       "band" #number " lim on",                                               \
        "",                                                                     \
        0,                                                                      \
        1,                                                                      \
@@ -111,10 +111,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        TOGGLE,                                                                 \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "lim"},                                                                 \
-      {11 + 13 * (b),                                                          \
-       "band" #n " lim threshold",                                             \
+      {11 + 13 * (index),                                                      \
+       "band" #number " lim threshold",                                        \
        "dB",                                                                   \
        -60,                                                                    \
        0,                                                                      \
@@ -122,10 +122,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LIN,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "lim thr"},                                                             \
-      {12 + 13 * (b),                                                          \
-       "band" #n " lim ratio",                                                 \
+      {12 + 13 * (index),                                                      \
+       "band" #number " lim ratio",                                            \
        "",                                                                     \
        1,                                                                      \
        30,                                                                     \
@@ -133,10 +133,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LOG,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "lim rat"},                                                             \
-      {13 + 13 * (b),                                                          \
-       "band" #n " lim knee",                                                  \
+      {13 + 13 * (index),                                                      \
+       "band" #number " lim knee",                                             \
        "dB",                                                                   \
        0,                                                                      \
        30,                                                                     \
@@ -144,10 +144,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LIN,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "lim kn"},                                                              \
-      {14 + 13 * (b),                                                          \
-       "band" #n " lim attack",                                                \
+      {14 + 13 * (index),                                                      \
+       "band" #number " lim attack",                                           \
        "ms",                                                                   \
        0.1f,                                                                   \
        1000,                                                                   \
@@ -155,10 +155,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LOG,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "lim att"},                                                             \
-      {15 + 13 * (b),                                                          \
-       "band" #n " lim release",                                               \
+      {15 + 13 * (index),                                                      \
+       "band" #number " lim release",                                          \
        "ms",                                                                   \
        1,                                                                      \
        5000,                                                                   \
@@ -166,10 +166,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LOG,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "lim rel"},                                                             \
-      {16 + 13 * (b),                                                          \
-       "band" #n " gain",                                                      \
+      {16 + 13 * (index),                                                      \
+       "band" #number " gain",                                                 \
        "dB",                                                                   \
        -24,                                                                    \
        24,                                                                     \
@@ -177,10 +177,10 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LIN,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "gain"},                                                                \
-      {17 + 13 * (b),                                                          \
-       "band" #n " mix",                                                       \
+      {17 + 13 * (index),                                                      \
+       "band" #number " mix",                                                  \
        "%",                                                                    \
        0,                                                                      \
        100,                                                                    \
@@ -188,7 +188,7 @@ static const char *const DETECTORS[] = {"peak", "rms"};
        LIN,                                                                    \
        NULL,                                                                   \
        A,                                                                      \
-       G_B1 + (b),                                                             \
+       G_B1 + (index),                                                         \
        "mix"}
 
 static const DAW_PARAM_INFO INFO[MBD_PARAMS] = {
@@ -234,324 +234,384 @@ typedef struct {
   float mem[];
 } MB;
 
-static uint32_t pow2(uint32_t n) {
+static uint32_t pow2(uint32_t count) {
   uint32_t p = 1;
-  while (p < n) {
+  while (p < count) {
     p <<= 1;
   }
+
   return p;
 }
 
-static void geometry(uint32_t rate, uint32_t *c, size_t *parts) {
-  *c = (uint32_t)(rate * MBD_CENTRE_MS / 1000.0 + 0.5);
-  *c = *c < MB_BLOCK ? MB_BLOCK : *c;
-  *parts = udsp_conv_parts(2 * (size_t)*c + 1 - MB_BLOCK, MB_BLOCK);
+static void geometry(uint32_t rate, uint32_t *cur, size_t *parts) {
+  *cur = (uint32_t)(rate * MBD_CENTRE_MS / 1000.0 + 0.5);
+  *cur = *cur < MB_BLOCK ? MB_BLOCK : *cur;
+  *parts = udsp_conv_parts(2 * (size_t)*cur + 1 - MB_BLOCK, MB_BLOCK);
 }
 
-static size_t layout(MB *m, uint32_t rate) {
+static size_t layout(MB *mb, uint32_t rate) {
   uint32_t c;
   size_t parts;
   geometry(rate, &c, &parts);
+
   const uint32_t hist = pow2(c + MB_BLOCK);
   const size_t spec = UDSP_CONV_SPECTRUM(MB_BLOCK);
   size_t used = 0;
-#define TAKE(ptr, n)                                                           \
+#define TAKE(ptr, count)                                                       \
   do {                                                                         \
-    if (m) {                                                                   \
-      (ptr) = m->mem + used;                                                   \
+    if (mb) {                                                                  \
+      (ptr) = mb->mem + used;                                                  \
     }                                                                          \
-    used += (n);                                                               \
+    used += (count);                                                           \
   } while (0)
-  TAKE(m->hist[0], hist);
-  TAKE(m->hist[1], hist);
-  TAKE(m->table, UDSP_FFT_TABLE_FLOATS(2 * MB_BLOCK));
-  TAKE(m->spectra, LOWS * parts * spec);
-  TAKE(m->lines, 2 * parts * spec);
-  TAKE(m->frames, 2 * 2 * MB_BLOCK);
-  TAKE(m->acc, spec);
-  TAKE(m->scratch, 2 * MB_BLOCK);
+  TAKE(mb->hist[0], hist);
+  TAKE(mb->hist[1], hist);
+  TAKE(mb->table, UDSP_FFT_TABLE_FLOATS(2 * MB_BLOCK));
+  TAKE(mb->spectra, LOWS * parts * spec);
+  TAKE(mb->lines, 2 * parts * spec);
+  TAKE(mb->frames, 2 * 2 * MB_BLOCK);
+  TAKE(mb->acc, spec);
+  TAKE(mb->scratch, 2 * MB_BLOCK);
+
   for (int ch = 0; ch < 2; ch++) {
     for (int k = 0; k < LOWS; k++) {
-      TAKE(m->lo[ch][k], MB_BLOCK);
+      TAKE(mb->lo[ch][k], MB_BLOCK);
     }
   }
-  TAKE(m->gtable, UDSP_FFT_TABLE_FLOATS(MB_GRID));
-  TAKE(m->gscratch, 2 * MB_GRID + 2);
-  TAKE(m->lp, 2 * c + 1);
-  TAKE(m->kern, 2 * c + 1);
+
+  TAKE(mb->gtable, UDSP_FFT_TABLE_FLOATS(MB_GRID));
+  TAKE(mb->gscratch, 2 * MB_GRID + 2);
+  TAKE(mb->lp, 2 * c + 1);
+  TAKE(mb->kern, 2 * c + 1);
 #undef TAKE
-  if (m) {
-    m->c = c;
-    m->parts = parts;
-    m->hmask = hist - 1;
+  if (mb) {
+    mb->c = c;
+    mb->parts = parts;
+    mb->hmask = hist - 1;
   }
+
   return used;
 }
 
-static size_t mb_size(const DAW_SETUP *s) {
-  return sizeof(MB) + layout(NULL, s->rate) * sizeof(float);
+static size_t mb_size(const DAW_SETUP *setup) {
+  return sizeof(MB) + layout(NULL, setup->rate) * sizeof(float);
 }
 
 /* band b's compressor from its knobs */
-static void tune(MB *m, int b) {
-  const float *p = m->p + MBD_BAND(b);
-  const int rms = m->p[MBD_DETECTOR] >= 0.5f;
-  const float up = rms ? RMS_UP : 0.0f, att = p[MBD_ATTACK];
-  UDSP_COMP *c = &m->comp[b];
-  udsp_comp_set(c, p[MBD_THRESHOLD] - up, p[MBD_RATIO], p[MBD_KNEE],
-                ATTACK_TAU * att, RELEASE_TAU * p[MBD_RELEASE], rms, m->rate);
-  if (p[MBD_LIM_ON] >= 0.5f) {
-    udsp_comp_set_second(c, p[MBD_LIM_THRESHOLD] - up, p[MBD_LIM_RATIO],
-                         p[MBD_LIM_KNEE], LIM_ATTACK_TAU * p[MBD_LIM_ATTACK],
-                         LIM_RELEASE_TAU * p[MBD_LIM_RELEASE],
-                         LIM_TAIL_TAU * p[MBD_RELEASE], m->rate);
+static void tune(MB *mb, int b) {
+  const float *params = mb->p + MBD_BAND(b);
+  const int rms = mb->p[MBD_DETECTOR] >= 0.5f;
+  const float up = rms ? RMS_UP : 0.0f;
+  const float attack = params[MBD_ATTACK];
+  UDSP_COMP *comp = &mb->comp[b];
+
+  udsp_comp_set(comp, params[MBD_THRESHOLD] - up, params[MBD_RATIO],
+                params[MBD_KNEE], ATTACK_TAU * attack,
+                RELEASE_TAU * params[MBD_RELEASE], rms, mb->rate);
+  if (params[MBD_LIM_ON] >= 0.5f) {
+    udsp_comp_set_second(comp, params[MBD_LIM_THRESHOLD] - up,
+                         params[MBD_LIM_RATIO], params[MBD_LIM_KNEE],
+                         LIM_ATTACK_TAU * params[MBD_LIM_ATTACK],
+                         LIM_RELEASE_TAU * params[MBD_LIM_RELEASE],
+                         LIM_TAIL_TAU * params[MBD_RELEASE], mb->rate);
   }
-  udsp_comp_set_smooth(c, POST_TAU * att, m->rate);
-  udsp_comp_set_hold(c, HOLD_TAU * p[MBD_RELEASE], m->rate);
-  udsp_comp_set_window(c, WINDOW_MS, m->rate);
+
+  udsp_comp_set_smooth(comp, POST_TAU * attack, mb->rate);
+  udsp_comp_set_hold(comp, HOLD_TAU * params[MBD_RELEASE], mb->rate);
+  udsp_comp_set_window(comp, WINDOW_MS, mb->rate);
 }
 
-static void mb_init(void *st, const DAW_SETUP *s, const void *data) {
+static void mb_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  MB *m = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  m->rate = s->rate;
-  m->nb = s->params ? (int)s->params[MBD_N_BANDS] : MB_LP_BANDS;
-  layout(m, s->rate);
-  udsp_fft_table(m->table, 2 * MB_BLOCK);
+  MB *mb = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  mb->rate = setup->rate;
+  mb->nb = setup->params ? (int)setup->params[MBD_N_BANDS] : MB_LP_BANDS;
+  layout(mb, setup->rate);
+  udsp_fft_table(mb->table, 2 * MB_BLOCK);
+
   for (int k = 0; k < 2; k++) {
-    udsp_conv_in_init(&m->in[k], MB_BLOCK, m->parts,
-                      m->lines +
-                          (size_t)k * m->parts * UDSP_CONV_SPECTRUM(MB_BLOCK),
-                      m->frames + 2 * k * MB_BLOCK);
+    udsp_conv_in_init(&mb->in[k], MB_BLOCK, mb->parts,
+                      mb->lines +
+                          (size_t)k * mb->parts * UDSP_CONV_SPECTRUM(MB_BLOCK),
+                      mb->frames + 2 * k * MB_BLOCK);
   }
+
   for (uint32_t i = 0; i < MBD_PARAMS; i++) {
-    m->p[i] = INFO[i].def;
+    mb->p[i] = INFO[i].def;
   }
+
   for (int b = 0; b < MB_LP_BANDS; b++) {
-    udsp_comp_reset(&m->comp[b]);
-    tune(m, b);
-    udsp_smooth_init(&m->gain[b], 1.0f, f);
-    udsp_smooth_init(&m->bmix[b], 1.0f, f);
-    m->last[b] = 1.0f;
-    daw_fx_publish(&m->shown[MB_LP_BANDS + b], 1.0f);
+    udsp_comp_reset(&mb->comp[b]);
+    tune(mb, b);
+    udsp_smooth_init(&mb->gain[b], 1.0f, frames);
+    udsp_smooth_init(&mb->bmix[b], 1.0f, frames);
+    mb->last[b] = 1.0f;
+    daw_fx_publish(&mb->shown[MB_LP_BANDS + b], 1.0f);
   }
-  udsp_smooth_init(&m->mix, 1.0f, f);
-  udsp_smooth_init(&m->out, 1.0f, f);
+
+  udsp_smooth_init(&mb->mix, 1.0f, frames);
+  udsp_smooth_init(&mb->out, 1.0f, frames);
 }
 
-static void mb_set(void *st, uint32_t i, float x) {
-  MB *m = st;
-  m->p[i] = x;
+static void mb_set(void *state, uint32_t i, float x) {
+  MB *mb = state;
+  mb->p[i] = x;
+
   if (i == MBD_DETECTOR) {
     for (int b = 0; b < MB_LP_BANDS; b++) {
-      tune(m, b);
+      tune(mb, b);
     }
-  } else if (i == MBD_MIX) {
-    daw_fx_glide(&m->mix, x * 0.01f, m->live);
-  } else if (i == MBD_OUTPUT) {
-    daw_fx_glide(&m->out, daw_fx_db(x), m->live);
-  } else if (i >= MBD_BAND0 && i < MBD_DETECTOR) {
+  }
+
+  else if (i == MBD_MIX) {
+    daw_fx_glide(&mb->mix, x * 0.01f, mb->live);
+  }
+
+  else if (i == MBD_OUTPUT) {
+    daw_fx_glide(&mb->out, daw_fx_db(x), mb->live);
+  }
+
+  else if (i >= MBD_BAND0 && i < MBD_DETECTOR) {
     const int b = (int)(i - MBD_BAND0) / MBD_PER_BAND;
-    const int k = (int)(i - MBD_BAND0) % MBD_PER_BAND;
-    if (k == MBD_GAIN) {
-      daw_fx_glide(&m->gain[b], daw_fx_db(x), m->live);
-    } else if (k == MBD_BAND_MIX) {
-      daw_fx_glide(&m->bmix[b], x * 0.01f, m->live);
-    } else {
-      tune(m, b);
+    const int part = (int)(i - MBD_BAND0) % MBD_PER_BAND;
+
+    if (part == MBD_GAIN) {
+      daw_fx_glide(&mb->gain[b], daw_fx_db(x), mb->live);
+    }
+
+    else if (part == MBD_BAND_MIX) {
+      daw_fx_glide(&mb->bmix[b], x * 0.01f, mb->live);
+    }
+
+    else {
+      tune(mb, b);
     }
   }
 }
 
 /* the low passes from the splits, each centred on the latency */
-static void mb_prepare(void *st) {
-  MB *m = st;
-  const uint32_t c = m->c, len = 2 * c + 1;
+static void mb_prepare(void *state) {
+  MB *mb = state;
+  const uint32_t c = mb->c;
+  const uint32_t len = 2 * c + 1;
   const size_t spec = UDSP_CONV_SPECTRUM(MB_BLOCK);
-  udsp_fft_table(m->gtable, MB_GRID);
+  udsp_fft_table(mb->gtable, MB_GRID);
   float lo = 20.0f;
-  for (int k = 0; k < m->nb - 1; k++) {
-    float hz = m->p[MBD_SPLIT + k];
+
+  for (int k = 0; k < mb->nb - 1; k++) {
+    float hz = mb->p[MBD_SPLIT + k];
     hz = hz < lo ? lo : (hz > 20000.0f ? 20000.0f : hz);
     lo = hz;
-    udsp_xover_fir(m->lp, len, hz, m->rate, MB_GRID, m->gtable, m->gscratch);
-    memcpy(m->kern, m->lp, len * sizeof(float));
+    udsp_xover_fir(mb->lp, len, hz, mb->rate, MB_GRID, mb->gtable,
+                   mb->gscratch);
+    memcpy(mb->kern, mb->lp, len * sizeof(float));
     /* its first block dropped: its output comes a block early, the
      * convolution's block late */
-    udsp_conv_ir(m->kern + MB_BLOCK, len - MB_BLOCK, 1, MB_BLOCK,
-                 m->spectra + (size_t)k * m->parts * spec, m->table,
-                 m->scratch);
+    udsp_conv_ir(mb->kern + MB_BLOCK, len - MB_BLOCK, 1, MB_BLOCK,
+                 mb->spectra + (size_t)k * mb->parts * spec, mb->table,
+                 mb->scratch);
   }
 }
 
-static void filter(MB *m, const UDSP_CONV_IN *in, int k, float *out) {
+static void filter(MB *mb, const UDSP_CONV_IN *in, int idx, float *out) {
   const size_t spec = UDSP_CONV_SPECTRUM(MB_BLOCK);
-  memset(m->acc, 0, spec * sizeof(float));
-  udsp_conv_mac(in, m->spectra + (size_t)k * m->parts * spec, m->parts, m->acc);
-  udsp_conv_out(m->acc, MB_BLOCK, out, 1, m->table, m->scratch);
+  memset(mb->acc, 0, spec * sizeof(float));
+  udsp_conv_mac(in, mb->spectra + (size_t)idx * mb->parts * spec, mb->parts,
+                mb->acc);
+  udsp_conv_out(mb->acc, MB_BLOCK, out, 1, mb->table, mb->scratch);
 }
 
 /* every gain the block's mix reads at its value */
-static int settled(const MB *m) {
-  for (int b = 0; b < m->nb; b++) {
-    if (!udsp_smooth_settled(&m->gain[b]) ||
-        !udsp_smooth_settled(&m->bmix[b])) {
+static int settled(const MB *mb) {
+  for (int b = 0; b < mb->nb; b++) {
+    if (!udsp_smooth_settled(&mb->gain[b]) ||
+        !udsp_smooth_settled(&mb->bmix[b])) {
       return 0;
     }
   }
-  return udsp_smooth_settled(&m->mix) && udsp_smooth_settled(&m->out);
+
+  return udsp_smooth_settled(&mb->mix) && udsp_smooth_settled(&mb->out);
 }
 
 /* the readings of the block's bands: their peaks, the gain at its end */
-static void measure(MB *m) {
-  for (int b = 0; b < m->nb; b++) {
-    const float *x = m->band[b];
-    float peak = m->peak[b];
+static void measure(MB *mb) {
+  for (int b = 0; b < mb->nb; b++) {
+    const float *x = mb->band[b];
+    float peak = mb->peak[b];
+
     for (uint32_t i = 0; i < 2 * MB_BLOCK; i++) {
       const float a = fabsf(x[i]);
       peak = a > peak ? a : peak;
     }
-    m->peak[b] = peak;
-    m->last[b] = 1.0f + m->bmix[b].value * (m->g[b][MB_BLOCK - 1] - 1.0f);
+
+    mb->peak[b] = peak;
+    mb->last[b] = 1.0f + mb->bmix[b].value * (mb->g[b][MB_BLOCK - 1] - 1.0f);
   }
-  m->made = 1;
+
+  mb->made = 1;
 }
 
-/* the block in (m->x) made into the block heard next */
-static void block(MB *m) {
-  const int nb = m->nb;
+/* the block in (mb->x) made into the block heard next */
+static void block(MB *mb) {
+  const int bytes = mb->nb;
   float ch[MB_BLOCK];
+
   for (int c = 0; c < 2; c++) {
     for (uint32_t i = 0; i < MB_BLOCK; i++) {
-      ch[i] = m->x[2 * i + c];
-      m->hist[c][(m->hpos + i) & m->hmask] = ch[i];
+      ch[i] = mb->x[2 * i + c];
+      mb->hist[c][(mb->hpos + i) & mb->hmask] = ch[i];
     }
-    udsp_conv_in_push(&m->in[c], ch, 1, m->table);
-    for (int k = 0; k < nb - 1; k++) {
-      filter(m, &m->in[c], k, m->lo[c][k]);
+
+    udsp_conv_in_push(&mb->in[c], ch, 1, mb->table);
+    for (int k = 0; k < bytes - 1; k++) {
+      filter(mb, &mb->in[c], k, mb->lo[c][k]);
     }
   }
+
   /* the bands (a block early: against the inputs a latency back from
    * the next block): the first low pass, each minus the one below, the
    * input minus the last */
   for (uint32_t i = 0; i < MB_BLOCK; i++) {
-    const uint32_t h = (m->hpos + i + MB_BLOCK - m->c) & m->hmask;
+    const uint32_t hist_at = (mb->hpos + i + MB_BLOCK - mb->c) & mb->hmask;
     for (int c = 0; c < 2; c++) {
       float below = 0.0f;
-      for (int b = 0; b < nb; b++) {
-        const float hi = b < nb - 1 ? m->lo[c][b][i] : m->hist[c][h];
-        m->band[b][2 * i + c] = hi - below;
+      for (int band = 0; band < bytes; band++) {
+        const float hi =
+            band < bytes - 1 ? mb->lo[c][band][i] : mb->hist[c][hist_at];
+        mb->band[band][2 * i + c] = hi - below;
         below = hi;
       }
     }
   }
-  for (int b = 0; b < nb; b++) {
-    udsp_comp_gain(&m->comp[b], m->band[b], m->g[b], MB_BLOCK);
+
+  for (int band = 0; band < bytes; band++) {
+    udsp_comp_gain(&mb->comp[band], mb->band[band], mb->g[band], MB_BLOCK);
   }
-  measure(m);
-  if (settled(m)) {
+
+  measure(mb);
+  if (settled(mb)) {
     /* the held values: the same sums, band by band, a band's frames as
      * vectors */
     float wet[2 * MB_BLOCK] = {0};
-    for (int b = 0; b < nb; b++) {
-      const float gb = m->gain[b].value, mx = m->bmix[b].value;
-      const float *g = m->g[b], *x = m->band[b];
+    for (int band = 0; band < bytes; band++) {
+      const float gb = mb->gain[band].value;
+      const float mx = mb->bmix[band].value;
+      const float *gains = mb->g[band];
+      const float *x = mb->band[band];
+
       for (uint32_t i = 0; i < MB_BLOCK; i++) {
-        const float k = gb * (1.0f + mx * (g[i] - 1.0f));
-        wet[2 * i] += k * x[2 * i];
-        wet[2 * i + 1] += k * x[2 * i + 1];
+        const float factor = gb * (1.0f + mx * (gains[i] - 1.0f));
+        wet[2 * i] += factor * x[2 * i];
+        wet[2 * i + 1] += factor * x[2 * i + 1];
       }
     }
-    const float mix = m->mix.value, o = m->out.value;
+
+    const float mix = mb->mix.value;
+    const float out = mb->out.value;
+
     for (uint32_t i = 0; i < MB_BLOCK; i++) {
-      const uint32_t h = (m->hpos + i + MB_BLOCK - m->c) & m->hmask;
+      const uint32_t hist_at = (mb->hpos + i + MB_BLOCK - mb->c) & mb->hmask;
       for (int c = 0; c < 2; c++) {
-        const float dry = m->hist[c][h];
-        m->out_[2 * i + c] = (dry + mix * (wet[2 * i + c] - dry)) * o;
+        const float dry = mb->hist[c][hist_at];
+        mb->out_[2 * i + c] = (dry + mix * (wet[2 * i + c] - dry)) * out;
       }
     }
-    m->hpos = (m->hpos + MB_BLOCK) & m->hmask;
+
+    mb->hpos = (mb->hpos + MB_BLOCK) & mb->hmask;
     return;
   }
+
   for (uint32_t i = 0; i < MB_BLOCK; i++) {
-    const uint32_t h = (m->hpos + i + MB_BLOCK - m->c) & m->hmask;
+    const uint32_t hist_at = (mb->hpos + i + MB_BLOCK - mb->c) & mb->hmask;
     float wet[2] = {0.0f, 0.0f};
-    for (int b = 0; b < nb; b++) {
-      const float gb = udsp_smooth_next(&m->gain[b]),
-                  mx = udsp_smooth_next(&m->bmix[b]);
-      const float k = gb * (1.0f + mx * (m->g[b][i] - 1.0f));
-      wet[0] += k * m->band[b][2 * i];
-      wet[1] += k * m->band[b][2 * i + 1];
+
+    for (int band = 0; band < bytes; band++) {
+      const float gb = udsp_smooth_next(&mb->gain[band]);
+      const float mx = udsp_smooth_next(&mb->bmix[band]);
+      const float factor = gb * (1.0f + mx * (mb->g[band][i] - 1.0f));
+
+      wet[0] += factor * mb->band[band][2 * i];
+      wet[1] += factor * mb->band[band][2 * i + 1];
     }
-    const float mix = udsp_smooth_next(&m->mix), o = udsp_smooth_next(&m->out);
+
+    const float mix = udsp_smooth_next(&mb->mix);
+    const float out = udsp_smooth_next(&mb->out);
+
     for (int c = 0; c < 2; c++) {
-      const float dry = m->hist[c][h];
-      m->out_[2 * i + c] = (dry + mix * (wet[c] - dry)) * o;
+      const float dry = mb->hist[c][hist_at];
+      mb->out_[2 * i + c] = (dry + mix * (wet[c] - dry)) * out;
     }
   }
-  m->hpos = (m->hpos + MB_BLOCK) & m->hmask;
+
+  mb->hpos = (mb->hpos + MB_BLOCK) & mb->hmask;
 }
 
-static void mb_render(void *st, float *io, uint32_t frames) {
-  MB *m = st;
+static void mb_render(void *state, float *io, uint32_t frames) {
+  MB *mb = state;
   for (uint32_t i = 0; i < frames; i++) {
-    m->x[2 * m->pos] = io[2 * i];
-    m->x[2 * m->pos + 1] = io[2 * i + 1];
-    io[2 * i] = m->out_[2 * m->pos];
-    io[2 * i + 1] = m->out_[2 * m->pos + 1];
-    if (++m->pos == MB_BLOCK) {
-      block(m);
-      m->pos = 0;
+    mb->x[2 * mb->pos] = io[2 * i];
+    mb->x[2 * mb->pos + 1] = io[2 * i + 1];
+    io[2 * i] = mb->out_[2 * mb->pos];
+    io[2 * i + 1] = mb->out_[2 * mb->pos + 1];
+
+    if (++mb->pos == MB_BLOCK) {
+      block(mb);
+      mb->pos = 0;
     }
   }
 }
 
 static const DAW_SPLIT SPLIT = {mb_set, NULL, mb_render, NULL};
 
-static void mb_process(void *st, const DAW_PROCESS *p) {
-  MB *m = st;
-  m->live = 1;
-  daw_process_split(st, p, &SPLIT);
-  if (!m->made) {
+static void mb_process(void *state, const DAW_PROCESS *proc) {
+  MB *mb = state;
+  mb->live = 1;
+  daw_process_split(state, proc, &SPLIT);
+
+  if (!mb->made) {
     return;
   }
+
   for (int b = 0; b < MB_LP_BANDS; b++) {
-    daw_fx_publish(&m->shown[b], m->peak[b]);
-    daw_fx_publish(&m->shown[MB_LP_BANDS + b], m->last[b]);
-    m->peak[b] = 0.0f;
+    daw_fx_publish(&mb->shown[b], mb->peak[b]);
+    daw_fx_publish(&mb->shown[MB_LP_BANDS + b], mb->last[b]);
+    mb->peak[b] = 0.0f;
   }
-  m->made = 0;
-  atomic_fetch_add_explicit(&m->blocks, 1, memory_order_relaxed);
+
+  mb->made = 0;
+  atomic_fetch_add_explicit(&mb->blocks, 1, memory_order_relaxed);
 }
 
 void daw_mbdynamics_read(const void *state, DAW_MBD_READING *out) {
-  const MB *m = state;
+  const MB *mb = state;
   for (int b = 0; b < MB_LP_BANDS; b++) {
-    out->level[b] = daw_fx_reading(&m->shown[b]);
-    out->gain[b] = daw_fx_reading(&m->shown[MB_LP_BANDS + b]);
+    out->level[b] = daw_fx_reading(&mb->shown[b]);
+    out->gain[b] = daw_fx_reading(&mb->shown[MB_LP_BANDS + b]);
   }
-  out->blocks = atomic_load_explicit((_Atomic uint32_t *)&m->blocks,
+
+  out->blocks = atomic_load_explicit((_Atomic uint32_t *)&mb->blocks,
                                      memory_order_relaxed);
 }
 
-static void mb_idle(void *st, uint32_t frames) {
-  MB *m = st;
-  m->pos = (uint32_t)((m->pos + frames) % MB_BLOCK);
+static void mb_idle(void *state, uint32_t frames) {
+  MB *mb = state;
+  mb->pos = (uint32_t)((mb->pos + frames) % MB_BLOCK);
 }
 
-static uint32_t mb_latency(const void *st) { return ((const MB *)st)->c; }
+static uint32_t mb_latency(const void *state) { return ((const MB *)state)->c; }
 
 /* the kernels' length, a block's wait, the slowest release's settling */
-static uint32_t mb_tail(const void *st) {
-  const MB *m = st;
-  return 2 * m->c + 2 * MB_BLOCK + m->rate * 5;
+static uint32_t mb_tail(const void *state) {
+  const MB *mb = state;
+  return 2 * mb->c + 2 * MB_BLOCK + mb->rate * 5;
 }
 
 /* the band display (src/ui/bands.h): the splits, then each band's
  * threshold and its limiter's, the high band's first (drawn on top) */
-#define THRESHOLDS(b)                                                          \
-  MBD_BAND(b) + MBD_THRESHOLD, MBD_BAND(b) + MBD_LIM_THRESHOLD
+#define THRESHOLDS(band)                                                       \
+  MBD_BAND(band) + MBD_THRESHOLD, MBD_BAND(band) + MBD_LIM_THRESHOLD
 static const uint32_t HANDLES[] = {MBD_SPLIT,     MBD_SPLIT + 1, MBD_SPLIT + 2,
                                    THRESHOLDS(3), THRESHOLDS(2), THRESHOLDS(1),
                                    THRESHOLDS(0)};
@@ -559,12 +619,13 @@ static const DAW_PICTURE PICTURES[] = {
     {G_BANDS, DAW_PICTURE_BANDS, 0, 3, HANDLES, N(HANDLES), G_B1, MB_LP_BANDS}};
 
 /* its bands past its count: not on its panel */
-static uint32_t mb_unused(const float *p) {
-  uint32_t f = 0;
-  for (int b = (int)p[MBD_N_BANDS]; b < MB_LP_BANDS; b++) {
-    f |= 1u << (G_B1 + b);
+static uint32_t mb_unused(const float *params) {
+  uint32_t groups = 0;
+  for (int band = (int)params[MBD_N_BANDS]; band < MB_LP_BANDS; band++) {
+    groups |= 1u << (G_B1 + band);
   }
-  return f;
+
+  return groups;
 }
 
 const DAW_DEVICE_TYPE daw_mbdynamics_type = {

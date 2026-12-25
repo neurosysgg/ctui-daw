@@ -28,31 +28,31 @@ typedef struct {
   size_t n;
 } DAW_ZIP;
 
-/* path's directory into z; 0 with the reason in err */
-int daw_zip_open(DAW_ZIP *z, const char *path, char *err, size_t errlen);
-/* the same over n bytes at data, which outlive z (not copied) */
-int daw_zip_open_mem(DAW_ZIP *z, const void *data, size_t n, char *err,
+/* path's directory into `zip`; 0 with the reason in err */
+int daw_zip_open(DAW_ZIP *zip, const char *path, char *err, size_t errlen);
+/* the same over `len` bytes at data, which outlive `zip` (not copied) */
+int daw_zip_open_mem(DAW_ZIP *zip, const void *data, size_t len, char *err,
                      size_t errlen);
-void daw_zip_close(DAW_ZIP *z);
+void daw_zip_close(DAW_ZIP *zip);
 
 /* the member called name, or NULL */
-const DAW_ZIP_ENTRY *daw_zip_find(const DAW_ZIP *z, const char *name);
+const DAW_ZIP_ENTRY *daw_zip_find(const DAW_ZIP *zip, const char *name);
 
-/* the member's bytes (malloc'd, NUL-terminated, *n long) if at most max,
+/* the member's bytes (malloc'd, NUL-terminated, *len long) if at most max,
  * else NULL with the reason in err */
-char *daw_zip_read(const DAW_ZIP *z, const DAW_ZIP_ENTRY *e, uint64_t max,
-                   size_t *n, char *err, size_t errlen);
+char *daw_zip_read(const DAW_ZIP *zip, const DAW_ZIP_ENTRY *entry, uint64_t max,
+                   size_t *len, char *err, size_t errlen);
 
 /* the member written to path (path.tmp first, then renamed; a stored
  * one copied in pieces, a deflated one inflated whole); 0 with the
  * reason in err */
-int daw_zip_extract(const DAW_ZIP *z, const DAW_ZIP_ENTRY *e, const char *path,
-                    char *err, size_t errlen);
+int daw_zip_extract(const DAW_ZIP *zip, const DAW_ZIP_ENTRY *entry,
+                    const char *path, char *err, size_t errlen);
 
-/* a central directory (cd_len bytes, as read from the file) into z->e /
- * z->n -- what daw_zip_open does with it, for the fuzzer to call
+/* a central directory (cd_len bytes, as read from the file) into zip->e /
+ * zip->n -- what daw_zip_open does with it, for the fuzzer to call
  * directly; 0 with err */
-int daw_zip_directory(DAW_ZIP *z, const unsigned char *cd, size_t cd_len,
+int daw_zip_directory(DAW_ZIP *zip, const unsigned char *cd, size_t cd_len,
                       char *err, size_t errlen);
 /* where the central directory is and how long, from the end of the file
  * (tail, tail_len bytes, ending at the file's end, tail_at its offset); 0
@@ -60,7 +60,7 @@ int daw_zip_directory(DAW_ZIP *z, const unsigned char *cd, size_t cd_len,
 int daw_zip_locate(const unsigned char *tail, size_t tail_len, uint64_t tail_at,
                    uint64_t *cd_at, uint64_t *cd_len, char *err, size_t errlen);
 
-/* the CRC-32 (zip's, IEEE) of n bytes after crc (0 to start) */
-uint32_t daw_crc32(uint32_t crc, const unsigned char *p, size_t n);
+/* the CRC-32 (zip's, IEEE) of `len` bytes after crc (0 to start) */
+uint32_t daw_crc32(uint32_t crc, const unsigned char *bytes, size_t len);
 
 #endif

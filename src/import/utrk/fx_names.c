@@ -38,12 +38,13 @@ const UTRK_PLUGIN *utrk_fx_at(uint32_t index) {
   return index < COUNT ? &PLUGINS[index] : 0;
 }
 
-static int name_eq(const char *a, const char *b) {
-  while (*a && *a == *b) {
-    a++;
-    b++;
+static int name_eq(const char *arg, const char *text) {
+  while (*arg && *arg == *text) {
+    arg++;
+    text++;
   }
-  return *a == *b;
+
+  return *arg == *text;
 }
 
 const UTRK_PLUGIN *utrk_fx_find(const char *name) {
@@ -52,27 +53,31 @@ const UTRK_PLUGIN *utrk_fx_find(const char *name) {
       return &PLUGINS[i];
     }
   }
+
   return 0;
 }
 
-int utrk_fx_param_index(const UTRK_PLUGIN *p, const char *name,
+int utrk_fx_param_index(const UTRK_PLUGIN *plugin, const char *name,
                         uint32_t name_len) {
-  for (uint32_t i = 0; p && i < p->param_count; i++) {
-    const char *pn = p->params[i].name;
-    uint32_t k = 0;
-    while (pn[k] && k < name_len && pn[k] == name[k]) {
-      k++;
+  for (uint32_t i = 0; plugin && i < plugin->param_count; i++) {
+    const char *pn = plugin->params[i].name;
+    uint32_t idx = 0;
+
+    while (pn[idx] && idx < name_len && pn[idx] == name[idx]) {
+      idx++;
     }
-    if (k == name_len && pn[k] == '\0') {
+
+    if (idx == name_len && pn[idx] == '\0') {
       return (int)i;
     }
   }
+
   return -1;
 }
 
-void utrk_fx_set_param(const UTRK_PLUGIN *p, void *inst, uint32_t id,
+void utrk_fx_set_param(const UTRK_PLUGIN *plugin, void *inst, uint32_t id,
                        int32_t value) {
-  (void)p;
+  (void)plugin;
   (void)inst;
   (void)id;
   (void)value;

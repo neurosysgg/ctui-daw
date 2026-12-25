@@ -44,28 +44,28 @@ typedef struct {
   uint32_t lim[DAW_UI_BANDS_MAX], lim_on[DAW_UI_BANDS_MAX];
 } DAW_UI_BANDS;
 
-/* the band display pic of d's type: its parameters, its bands as d's
+/* the band display `picture` of d's type: its parameters, its bands as d's
  * count says; 0 when it isn't one (or its handles don't say one) */
-int daw_ui_bands(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+int daw_ui_bands(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                  DAW_UI_BANDS *out);
 
 /* d's band of its parameter i (one of a band display's thresholds, a
  * curve's node's, a graphic EQ's curve's), -1 none; and the band picked (a band
  * display's or a curve's) and the groups hidden for it -- the curve's too */
-int daw_ui_bands_band_of(const DAW_DEVICE *d, uint32_t i);
+int daw_ui_bands_band_of(const DAW_DEVICE *device, uint32_t i);
 
 /* the band whose knobs d's panel shows (DAW_DEVICE.band within its bands
  * shown), -1 none (no band display naming its bands' groups) */
-int daw_ui_bands_selected(const DAW_DEVICE *d);
+int daw_ui_bands_selected(const DAW_DEVICE *device);
 
 /* group g of d's: a band's whose knobs aren't shown (not the selected
  * band's) */
-int daw_ui_bands_hidden(const DAW_DEVICE *d, uint32_t g);
+int daw_ui_bands_hidden(const DAW_DEVICE *device, uint32_t g);
 
-/* a band's name, by its index of n (low first): "All" for one, "Low",
+/* a band's name, by its index of `count` (low first): "All" for one, "Low",
  * "High" for two, "Low", "Mid", "High" for three; "Low", "LMid", "HMid", "High"
  * for four */
-const char *daw_ui_bands_name(int band, int n);
+const char *daw_ui_bands_name(int band, int count);
 
 /* where the parts sit in a picture w x h cells, rows from its top: the
  * crossover's track (its splits' values on the row under it when labels),
@@ -80,7 +80,7 @@ typedef struct {
   int axis;
   int track_col, track_w;
 } DAW_UI_BANDS_GEO;
-void daw_ui_bands_geo(int n, int w, int h, DAW_UI_BANDS_GEO *g);
+void daw_ui_bands_geo(int count, int w, int h, DAW_UI_BANDS_GEO *bands_geo);
 
 /* a level's meter zone: 0 below DAW_UI_BANDS_WARM_DB (green), 1 below
  * DAW_UI_BANDS_HOT_DB (yellow), 2 at or over it (red) */
@@ -114,9 +114,9 @@ typedef struct {
   float lim;  /* its limiter's threshold, dB */
   int lim_is; /* 0 no limiter, 1 one on, 2 one off */
 } DAW_UI_BAND_PAINT;
-void daw_ui_bands_paint(const DAW_UI_BAND_PAINT *b,
-                        const DAW_UI_BANDS_COLORS *c, int cols, int rows,
-                        int cw, int ch, unsigned char *rgba);
+void daw_ui_bands_paint(const DAW_UI_BAND_PAINT *paint,
+                        const DAW_UI_BANDS_COLORS *bands_colors, int cols,
+                        int rows, int cell_w, int ch, unsigned char *rgba);
 
 /* the readings as shown, the screen's for each band display on it */
 typedef struct {
@@ -128,8 +128,9 @@ typedef struct {
 } DAW_UI_BANDS_SHOWN;
 
 /* dt seconds on: state the instance's (daw_plan_state; NULL not playing:
- * what's shown falls away), t its type */
-void daw_ui_bands_update(DAW_UI_BANDS_SHOWN *v, const DAW_DEVICE_TYPE *t,
-                         const void *state, double dt);
+ * what's shown falls away), `type` its type */
+void daw_ui_bands_update(DAW_UI_BANDS_SHOWN *bands_shown,
+                         const DAW_DEVICE_TYPE *type, const void *state,
+                         double dt);
 
 #endif

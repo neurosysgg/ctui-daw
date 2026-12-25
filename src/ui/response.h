@@ -32,9 +32,9 @@ typedef struct {
   int eq_on, filter_on, bank; /* the formants (else the comb) */
 } DAW_UI_RESPONSE;
 
-/* the response pic of d's type: its handles, its modules as set; 0 when
+/* the response `picture` of d's type: its handles, its modules as set; 0 when
  * it isn't one */
-int daw_ui_response(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+int daw_ui_response(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                     DAW_UI_RESPONSE *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
@@ -47,12 +47,12 @@ typedef struct {
   int plot_col, plot_w;
   int axis;
 } DAW_UI_RESPONSE_GEO;
-void daw_ui_response_geo(int w, int h, DAW_UI_RESPONSE_GEO *g);
+void daw_ui_response_geo(int w, int h, DAW_UI_RESPONSE_GEO *response_geo);
 
 /* a frequency's place (fractional, a cell's middle its whole number)
- * across n cells, by log; a level's up n */
-double daw_ui_response_x(float hz, int n);
-double daw_ui_response_y(float db, int n);
+ * across `count` cells, by log; a level's up `count` */
+double daw_ui_response_x(float hz, int count);
+double daw_ui_response_y(float db, int count);
 
 /* d's response at n points across, kept: worked out again only when its
  * parameters, the rate or n change. The screen's for each one on it */
@@ -62,9 +62,9 @@ typedef struct {
   int n, valid;
   float db[DAW_UI_RESPONSE_MAX];
 } DAW_UI_RESPONSE_KEPT;
-const DAW_UI_RESPONSE_KEPT *daw_ui_response_kept(DAW_UI_RESPONSE_KEPT *r,
-                                                 const DAW_DEVICE *d,
-                                                 uint32_t rate, int n);
+const DAW_UI_RESPONSE_KEPT *
+daw_ui_response_kept(DAW_UI_RESPONSE_KEPT *response_kept,
+                     const DAW_DEVICE *device, uint32_t rate, int count);
 
 /* what it's painted in: the well, the grid, 0 dB, the curve, a lift, a
  * cut, a filter's frequency's line, a node, a focused one */
@@ -75,15 +75,17 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_RESPONSE_COLORS daw_ui_response_colors;
 
-/* the plot w x h cells of cw x ch px into rgba (every pixel written,
+/* the plot w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque): the grid (100 Hz, 1 k, 10 k; every 12 dB), the filter's
- * frequencies' lines (dim while it's off), the curve (r at w cw points)
- * with what's raised and cut tinted, the shelves' nodes (dim while the EQ's
- * off) -- focus the focused handle's index in the picture's (-1 none);
- * off: grey */
-void daw_ui_response_paint(const DAW_DEVICE *d, const DAW_UI_RESPONSE *rs,
-                           const DAW_UI_RESPONSE_KEPT *r, int focus, int off,
-                           const DAW_UI_RESPONSE_COLORS *k, int w, int h,
-                           int cw, int ch, unsigned char *rgba);
+ * frequencies' lines (dim while it's off), the curve (`response_kept` at w
+ * `cell_w` points) with what's raised and cut tinted, the shelves' nodes (dim
+ * while the EQ's off) -- focus the focused handle's index in the picture's
+ * (-1 none); off: grey */
+void daw_ui_response_paint(const DAW_DEVICE *device,
+                           const DAW_UI_RESPONSE *response,
+                           const DAW_UI_RESPONSE_KEPT *response_kept, int focus,
+                           int off,
+                           const DAW_UI_RESPONSE_COLORS *response_colors, int w,
+                           int h, int cell_w, int ch, unsigned char *rgba);
 
 #endif

@@ -25,30 +25,31 @@ typedef struct {
   double ph[2], inc[2];
 } TONE;
 
-static size_t tone_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t tone_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(TONE);
 }
 
-static void tone_init(void *st, const DAW_SETUP *s, const void *data) {
+static void tone_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  TONE *t = st;
-  t->ph[0] = t->ph[1] = 0.0;
-  t->inc[0] = 6.283185307179586 * tone_l / s->rate;
-  t->inc[1] = 6.283185307179586 * tone_r / s->rate;
+  TONE *tone = state;
+
+  tone->ph[0] = tone->ph[1] = 0.0;
+  tone->inc[0] = 6.283185307179586 * tone_l / setup->rate;
+  tone->inc[1] = 6.283185307179586 * tone_r / setup->rate;
 }
 
-static void tone_set(void *st, uint32_t i, float v) {
-  (void)st, (void)i, (void)v;
+static void tone_set(void *state, uint32_t i, float value) {
+  (void)state, (void)i, (void)value;
 }
 
-static void tone_process(void *st, const DAW_PROCESS *p) {
-  TONE *t = st;
-  for (uint32_t i = 0; i < p->frames; i++) {
-    p->io[2 * i] = (float)(0.5 * sin(t->ph[0]));
-    p->io[2 * i + 1] = (float)(0.25 * sin(t->ph[1]));
-    t->ph[0] += t->inc[0];
-    t->ph[1] += t->inc[1];
+static void tone_process(void *state, const DAW_PROCESS *proc) {
+  TONE *tone = state;
+  for (uint32_t i = 0; i < proc->frames; i++) {
+    proc->io[2 * i] = (float)(0.5 * sin(tone->ph[0]));
+    proc->io[2 * i + 1] = (float)(0.25 * sin(tone->ph[1]));
+    tone->ph[0] += tone->inc[0];
+    tone->ph[1] += tone->inc[1];
   }
 }
 
@@ -66,54 +67,62 @@ typedef struct {
 
 static OUT got, want;
 
-/* an audio track: the tone, then an effect rack of n empty chains split
+/* an audio track: the tone, then an effect rack of `count` empty chains split
  * by mode */
-static DAW_PROJECT *project(int mode, size_t n, DAW_DEVICE **rack) {
-  DAW_PROJECT *p = daw_project_new(RATE);
-  p->length = 8 * DAW_PPQN;
-  DAW_TRACK *t = daw_track_add(p, "t", DAW_TRACK_AUDIO, -1);
-  daw_chain_add(&t->chain, "udsp.clip")->type = &TONE_TYPE;
-  DAW_DEVICE *r = daw_chain_add(&t->chain, DAW_EFFECT_RACK);
-  r->split = mode;
-  for (size_t k = 0; k < n; k++) {
-    daw_rack_add_chain(r, "c");
+static DAW_PROJECT *project(int mode, size_t count, DAW_DEVICE **rack) {
+  DAW_PROJECT *project = daw_project_new(RATE);
+  project->length = 8 * DAW_PPQN;
+  DAW_TRACK *track = daw_track_add(project, "t", DAW_TRACK_AUDIO, -1);
+  daw_chain_add(&track->chain, "udsp.clip")->type = &TONE_TYPE;
+  DAW_DEVICE *receive = daw_chain_add(&track->chain, DAW_EFFECT_RACK);
+
+  receive->split = mode;
+  for (size_t k = 0; k < count; k++) {
+    daw_rack_add_chain(receive, "c");
   }
-  *rack = r;
-  return p;
+
+  *rack = receive;
+  return project;
 }
 
-static void render(DAW_PROJECT *p, OUT *o) {
-  DAW_RENDER r;
+static void render(DAW_PROJECT *project, OUT *output) {
+  DAW_RENDER render;
   char err[256];
-  memset(o, 0, sizeof(*o));
-  if (!daw_render_open(&r, p, 0, err, sizeof(err))) {
+
+  memset(output, 0, sizeof(*output));
+  if (!daw_render_open(&render, project, 0, err, sizeof(err))) {
     printf("  render: %s\n", err);
     return;
   }
-  daw_render_next(&r, o->s, FRAMES);
-  daw_render_close(&r);
+
+  daw_render_next(&render, output->s, FRAMES);
+  daw_render_close(&render);
 }
 
 /* what the rack was given: its output with it switched off */
-static void input(DAW_PROJECT *p, DAW_DEVICE *r, OUT *o) {
-  r->bypass = 1;
-  render(p, o);
-  r->bypass = 0;
+static void input(DAW_PROJECT *project, DAW_DEVICE *rack, OUT *output) {
+  rack->bypass = 1;
+  render(project, output);
+  rack->bypass = 0;
 }
 
 /* the most a channel (0, 1; 2 both) differs from f(want's frame) */
-static float worst(const OUT *o, int ch, float (*f)(float l, float r, int c)) {
+static float worst(const OUT *output, int ch,
+                   float (*f)(float l, float r, int c)) {
   float w = 0.0f;
   for (int i = 0; i < FRAMES; i++) {
     for (int c = 0; c < 2; c++) {
       if (ch != 2 && c != ch) {
         continue;
       }
+
       const float x = f(want.s[2 * i], want.s[2 * i + 1], c);
-      const float d = fabsf(o->s[2 * i + c] - x);
-      w = d > w ? d : w;
+      const float diff = fabsf(output->s[2 * i + c] - x);
+
+      w = diff > w ? diff : w;
     }
   }
+
   return w;
 }
 
@@ -131,77 +140,85 @@ static float zero(float l, float r, int c) {
 }
 
 static void test_mid_side(void) {
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_MID_SIDE, 2, &r);
-  input(p, r, &want);
-  render(p, &got);
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_MID_SIDE, 2, &rack);
+
+  input(song, rack, &want);
+  render(song, &got);
   DAW_TEST_ASSERT(worst(&got, 2, as_is) < 1e-6f,
                   "mid / side, two empty chains: the input back (%g)",
                   (double)worst(&got, 2, as_is));
-  r->chains[1]->mixer.mute = 1;
-  render(p, &got);
+  rack->chains[1]->mixer.mute = 1;
+  render(song, &got);
   DAW_TEST_ASSERT(worst(&got, 2, mid) < 1e-6f,
                   "the side muted: the mid in both channels (%g)",
                   (double)worst(&got, 2, mid));
-  r->chains[1]->mixer.mute = 0;
-  r->chains[0]->mixer.mute = 1;
-  render(p, &got);
+  rack->chains[1]->mixer.mute = 0;
+  rack->chains[0]->mixer.mute = 1;
+  render(song, &got);
   DAW_TEST_ASSERT(worst(&got, 2, side) < 1e-6f,
                   "the mid muted: the side, the right turned over (%g)",
                   (double)worst(&got, 2, side));
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 static void test_left_right(void) {
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_LEFT_RIGHT, 2, &r);
-  input(p, r, &want);
-  render(p, &got);
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_LEFT_RIGHT, 2, &rack);
+
+  input(song, rack, &want);
+  render(song, &got);
   DAW_TEST_ASSERT(!memcmp(&got, &want, sizeof got),
                   "left / right, two empty chains: the input, the same bits");
-  r->chains[1]->mixer.mute = 1;
-  render(p, &got);
+  rack->chains[1]->mixer.mute = 1;
+  render(song, &got);
   DAW_TEST_ASSERT(worst(&got, 0, as_is) == 0.0f && worst(&got, 1, zero) == 0.0f,
                   "the right muted: the left as it was, the right silent");
   /* a chain's own devices see its channel in both: a soft clip on the
    * left's leaves the right untouched */
-  daw_chain_add(r->chains[0], "udsp.clip");
-  r->chains[1]->mixer.mute = 0;
-  render(p, &got);
+  daw_chain_add(rack->chains[0], "udsp.clip");
+  rack->chains[1]->mixer.mute = 0;
+  render(song, &got);
   DAW_TEST_ASSERT(worst(&got, 1, as_is) == 0.0f && worst(&got, 0, as_is) > 0.0f,
                   "a saturator on the left's chain: the right the same bits");
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 /* the chains past the parts get nothing; whole, every chain all of it */
 static void test_parts(void) {
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_MID_SIDE, 3, &r);
-  input(p, r, &want);
-  r->chains[0]->mixer.mute = r->chains[1]->mixer.mute = 1;
-  render(p, &got);
-  DAW_TEST_ASSERT(worst(&got, 2, zero) == 0.0f && daw_rack_parts(r) == 2,
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_MID_SIDE, 3, &rack);
+
+  input(song, rack, &want);
+  rack->chains[0]->mixer.mute = rack->chains[1]->mixer.mute = 1;
+  render(song, &got);
+  DAW_TEST_ASSERT(worst(&got, 2, zero) == 0.0f && daw_rack_parts(rack) == 2,
                   "mid / side, three chains: the third gets nothing");
-  r->split = DAW_RACK_WHOLE;
-  render(p, &got);
-  DAW_TEST_ASSERT(!memcmp(&got, &want, sizeof got) && daw_rack_parts(r) == 3,
+  rack->split = DAW_RACK_WHOLE;
+  render(song, &got);
+  DAW_TEST_ASSERT(!memcmp(&got, &want, sizeof got) && daw_rack_parts(rack) == 3,
                   "whole: the third all of it");
-  r->split = DAW_RACK_BANDS;
+  rack->split = DAW_RACK_BANDS;
+
   for (int k = 0; k < 3; k++) {
-    daw_rack_add_chain(r, "more");
+    daw_rack_add_chain(rack, "more");
   }
-  DAW_TEST_ASSERT(daw_rack_parts(r) == DAW_RACK_BANDS_MAX,
+
+  DAW_TEST_ASSERT(daw_rack_parts(rack) == DAW_RACK_BANDS_MAX,
                   "six chains in bands: five parts");
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 /* the level over the second half (settled), in dB over the input's */
-static double level(const OUT *o, const OUT *in) {
-  double a = 0.0, b = 0.0;
+static double level(const OUT *output, const OUT *in) {
+  double a = 0.0;
+  double b = 0.0;
+
   for (int i = FRAMES; i < 2 * FRAMES; i++) {
-    a += (double)o->s[i] * o->s[i];
+    a += (double)output->s[i] * output->s[i];
     b += (double)in->s[i] * in->s[i];
   }
+
   return 10.0 * log10((a + 1e-30) / (b + 1e-30));
 }
 
@@ -209,20 +226,24 @@ static void tone(float hz) { tone_l = tone_r = hz; }
 
 static void test_bands(void) {
   static const float HZ[] = {60.0f, 1000.0f, 8000.0f};
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_BANDS, 3, &r);
-  double flat = 0.0, notch[3];
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_BANDS, 3, &rack);
+  double flat = 0.0;
+  double notch[3];
+
   for (int k = 0; k < 3; k++) {
     tone(HZ[k]);
-    input(p, r, &want);
-    render(p, &got);
+    input(song, rack, &want);
+    render(song, &got);
     const double l = fabs(level(&got, &want));
+
     flat = l > flat ? l : flat;
-    r->chains[1]->mixer.mute = 1;
-    render(p, &got);
+    rack->chains[1]->mixer.mute = 1;
+    render(song, &got);
     notch[k] = level(&got, &want);
-    r->chains[1]->mixer.mute = 0;
+    rack->chains[1]->mixer.mute = 0;
   }
+
   DAW_TEST_ASSERT(flat < 0.05, "three bands sum flat: 60 Hz, 1k, 8k (%.4f dB)",
                   flat);
   DAW_TEST_ASSERT(notch[1] < -30.0 && fabs(notch[0]) < 1.0 &&
@@ -231,64 +252,72 @@ static void test_bands(void) {
                   "kept (%.2f, %.2f)",
                   notch[1], notch[0], notch[2]);
   /* the high split down under 1k: it's the high band's now */
-  daw_device_set(r, "split 2", 500.0f);
+  daw_device_set(rack, "split 2", 500.0f);
   tone(1000.0f);
-  input(p, r, &want);
-  r->chains[1]->mixer.mute = 1;
-  render(p, &got);
+  input(song, rack, &want);
+  rack->chains[1]->mixer.mute = 1;
+  render(song, &got);
   const double moved = level(&got, &want);
+
   DAW_TEST_ASSERT(fabs(moved) < 1.0,
                   "split 2 at 500 Hz: 1k in the high band, kept (%.2f dB)",
                   moved);
   /* five bands from five chains */
-  r->chains[1]->mixer.mute = 0;
-  daw_device_set(r, "split 2", 2500.0f);
-  daw_rack_add_chain(r, "c");
-  daw_rack_add_chain(r, "c");
+  rack->chains[1]->mixer.mute = 0;
+  daw_device_set(rack, "split 2", 2500.0f);
+  daw_rack_add_chain(rack, "c");
+  daw_rack_add_chain(rack, "c");
   flat = 0.0;
+
   for (int k = 0; k < 3; k++) {
     tone(HZ[k]);
-    input(p, r, &want);
-    render(p, &got);
+    input(song, rack, &want);
+    render(song, &got);
     const double l = fabs(level(&got, &want));
+
     flat = l > flat ? l : flat;
   }
+
   DAW_TEST_ASSERT(flat < 0.05, "five bands sum flat too (%.4f dB)", flat);
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 /* bands at 12 dB (LFOTool's split): two at 500 Hz -- an octave under,
  * the low band 1 / (1 + w^2) (-1.94 dB) and the high -13.98, summed flat */
 static void test_bands_12(void) {
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_BANDS_12, 2, &r);
-  daw_device_set(r, "split 1", 500.0f);
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_BANDS_12, 2, &rack);
+
+  daw_device_set(rack, "split 1", 500.0f);
   tone(250.0f);
-  input(p, r, &want);
-  render(p, &got);
+  input(song, rack, &want);
+  render(song, &got);
   const double sum = level(&got, &want);
-  r->chains[1]->mixer.mute = 1;
-  render(p, &got);
+
+  rack->chains[1]->mixer.mute = 1;
+  render(song, &got);
   const double low = level(&got, &want);
-  r->chains[1]->mixer.mute = 0;
-  r->chains[0]->mixer.mute = 1;
-  render(p, &got);
+
+  rack->chains[1]->mixer.mute = 0;
+  rack->chains[0]->mixer.mute = 1;
+  render(song, &got);
   const double high = level(&got, &want);
   DAW_TEST_ASSERT(fabs(sum) < 0.01 && fabs(low + 1.938) < 0.02 &&
                       fabs(high + 13.979) < 0.05,
                   "250 Hz: summed flat (%.4f dB), the low %.3f, the high %.3f",
                   sum, low, high);
-  char *text = daw_preset_text(r);
+  char *text = daw_preset_text(rack);
   char err[256];
-  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
-                                             0, err, sizeof err)
+  DAW_DEVICE *back = text ? daw_preset_build(song, &song->tracks[0]->chain, 2,
+                                             text, 0, err, sizeof err)
                           : NULL;
+
   DAW_TEST_ASSERT(text && strstr(text, "\"split\": \"bands_12\"") && back &&
                       back->split == DAW_RACK_BANDS_12 &&
                       daw_rack_parts(back) == 2,
                   "saved as \"bands_12\", read back");
   free(text);
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 /* bands at linear phase (Kilohearts' Multipass): two at 500 Hz -- an
@@ -296,77 +325,92 @@ static void test_bands_12(void) {
  * and the high w^4 / (1 + w^4) (-24.6), in phase: their sum the input
  * itself, 784 frames late (the plan aligns it) */
 static void test_bands_linear(void) {
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_BANDS_LINEAR, 2, &r);
-  daw_device_set(r, "split 1", 500.0f);
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_BANDS_LINEAR, 2, &rack);
+
+  daw_device_set(rack, "split 1", 500.0f);
   tone(250.0f);
-  input(p, r, &want);
-  render(p, &got);
+  input(song, rack, &want);
+  render(song, &got);
   const float sum = worst(&got, 2, as_is);
   char err[256];
-  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
-  const int64_t lat = pl ? daw_plan_latency(pl) : -1;
-  daw_plan_free(pl);
-  r->chains[1]->mixer.mute = 1;
-  render(p, &got);
+  DAW_PLAN *plan = daw_plan_build(song, NULL, err, sizeof err);
+  const int64_t lat = plan ? daw_plan_latency(plan) : -1;
+
+  daw_plan_free(plan);
+  rack->chains[1]->mixer.mute = 1;
+  render(song, &got);
   const double low = level(&got, &want);
-  r->chains[1]->mixer.mute = 0;
-  r->chains[0]->mixer.mute = 1;
-  render(p, &got);
+
+  rack->chains[1]->mixer.mute = 0;
+  rack->chains[0]->mixer.mute = 1;
+  render(song, &got);
   const double high = level(&got, &want);
-  r->chains[0]->mixer.mute = 0;
+
+  rack->chains[0]->mixer.mute = 0;
   DAW_TEST_ASSERT(sum < 1e-5f && lat == 784,
                   "summed: the input itself (%g off), %lld frames late", sum,
                   (long long)lat);
   DAW_TEST_ASSERT(fabs(low + 0.527) < 0.02 && fabs(high + 24.6) < 0.3,
                   "250 Hz: the low band %.3f dB, the high %.2f", low, high);
-  char *text = daw_preset_text(r);
-  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
-                                             0, err, sizeof err)
+  char *text = daw_preset_text(rack);
+  DAW_DEVICE *back = text ? daw_preset_build(song, &song->tracks[0]->chain, 2,
+                                             text, 0, err, sizeof err)
                           : NULL;
+
   DAW_TEST_ASSERT(text && strstr(text, "\"split\": \"bands_linear\"") && back &&
                       back->split == DAW_RACK_BANDS_LINEAR &&
                       daw_rack_parts(back) == 2,
                   "saved as \"bands_linear\", read back");
   free(text);
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 /* a split point moved on a running plan glides there; a rebuild keeps
  * the bands' instance */
 static void test_live(void) {
-  DAW_DEVICE *r;
+  DAW_DEVICE *rack;
   tone(1000.0f);
-  DAW_PROJECT *p = project(DAW_RACK_BANDS, 3, &r);
-  r->chains[1]->mixer.mute = 1;
+  DAW_PROJECT *song = project(DAW_RACK_BANDS, 3, &rack);
+  rack->chains[1]->mixer.mute = 1;
   char err[256];
-  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
-  DAW_TEST_ASSERT(pl != NULL, "built (%s)", pl ? "" : err);
-  if (!pl) {
-    daw_project_free(p);
+  DAW_PLAN *plan = daw_plan_build(song, NULL, err, sizeof err);
+
+  DAW_TEST_ASSERT(plan != NULL, "built (%s)", plan ? "" : err);
+  if (!plan) {
+    daw_project_free(song);
     return;
   }
-  DAW_TRANSPORT tr;
-  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+
+  DAW_TRANSPORT transport;
+  daw_transport_at(&transport, &song->tempo, song->rate, 0, 1);
+
   static float out[1024 * 2];
-  double before = 0.0, after = 0.0;
+  double before = 0.0;
+  double after = 0.0;
+
   daw_rt_guarded = 1;
-  daw_plan_start(pl);
+  daw_plan_start(plan);
+
   for (int b = 0; b < 8; b++) {
-    daw_plan_process(pl, out, 1024, &tr);
+    daw_plan_process(plan, out, 1024, &transport);
   }
+
   for (int i = 0; i < 2048; i++) {
     before += (double)out[i] * out[i];
   }
-  const int took = daw_plan_param(pl, r->id, DAW_RACK_SPLIT(1), 500.0f) &&
-                   !daw_plan_param(pl, r->id, DAW_RACK_ALL_FX, 1.0f);
+
+  const int took = daw_plan_param(plan, rack->id, DAW_RACK_SPLIT(1), 500.0f) &&
+                   !daw_plan_param(plan, rack->id, DAW_RACK_ALL_FX, 1.0f);
   for (int b = 0; b < 8; b++) {
-    daw_plan_process(pl, out, 1024, &tr);
+    daw_plan_process(plan, out, 1024, &transport);
   }
+
   daw_rt_guarded = 0;
   for (int i = 0; i < 2048; i++) {
     after += (double)out[i] * out[i];
   }
+
   DAW_TEST_ASSERT(took, "the rack's split point taken, past them not");
   DAW_TEST_ASSERT(after > 1000.0 * before && after > 100.0,
                   "1k muted with the middle band, back once split 2 is at "
@@ -374,50 +418,53 @@ static void test_live(void) {
                   before, after);
   DAW_TEST_ASSERT(daw_rt_violations == 0, "no allocation or lock (%d)",
                   daw_rt_violations);
-  r->params[DAW_RACK_SPLIT(1)] = 500.0f;
-  DAW_PLAN *next = daw_plan_build(p, pl, err, sizeof err);
+  rack->params[DAW_RACK_SPLIT(1)] = 500.0f;
+  DAW_PLAN *next = daw_plan_build(song, plan, err, sizeof err);
+
   DAW_TEST_ASSERT(
       next && daw_plan_kept(next) == 3,
       "built again: the tone, the bands and the rack's mix kept (%zu)",
       next ? daw_plan_kept(next) : 0);
-  daw_plan_free(pl);
+  daw_plan_free(plan);
   daw_plan_free(next);
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 static void test_saved(void) {
-  DAW_DEVICE *r;
-  DAW_PROJECT *p = project(DAW_RACK_BANDS, 3, &r);
-  daw_device_set(r, "split 1", 300.0f);
-  char *text = daw_preset_text(r);
+  DAW_DEVICE *rack;
+  DAW_PROJECT *song = project(DAW_RACK_BANDS, 3, &rack);
+  daw_device_set(rack, "split 1", 300.0f);
+  char *text = daw_preset_text(rack);
   char err[256];
-  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
-                                             0, err, sizeof err)
+  DAW_DEVICE *back = text ? daw_preset_build(song, &song->tracks[0]->chain, 2,
+                                             text, 0, err, sizeof err)
                           : NULL;
+
   DAW_TEST_ASSERT(text && strstr(text, "\"split\": \"bands\"") && back &&
                       back->split == DAW_RACK_BANDS && back->n_chains == 3 &&
                       back->params[DAW_RACK_SPLIT(0)] == 300.0f,
                   "saved as \"bands\", read back with its split point");
   free(text);
-  r->split = DAW_RACK_WHOLE;
-  text = daw_preset_text(r);
+  rack->split = DAW_RACK_WHOLE;
+  text = daw_preset_text(rack);
   DAW_TEST_ASSERT(text && !strstr(text, "\"split\""), "whole: nothing written");
   free(text);
-  r->split = DAW_RACK_LEFT_RIGHT;
-  text = daw_preset_text(r);
-  back = text ? daw_preset_build(p, &p->tracks[0]->chain, 3, text, 0, err,
+  rack->split = DAW_RACK_LEFT_RIGHT;
+  text = daw_preset_text(rack);
+  back = text ? daw_preset_build(song, &song->tracks[0]->chain, 3, text, 0, err,
                                  sizeof err)
               : NULL;
   DAW_TEST_ASSERT(back && back->split == DAW_RACK_LEFT_RIGHT,
                   "left / right read back");
   free(text);
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
-/* the last of n blocks of pl's output into out (1024 frames) */
-static void blocks(DAW_PLAN *pl, DAW_TRANSPORT *tr, int n, float *out) {
-  for (int b = 0; b < n; b++) {
-    daw_plan_process(pl, out, 1024, tr);
+/* the last of `count` blocks of `plan`'s output into out (1024 frames) */
+static void blocks(DAW_PLAN *plan, DAW_TRANSPORT *transport, int count,
+                   float *out) {
+  for (int b = 0; b < count; b++) {
+    daw_plan_process(plan, out, 1024, transport);
   }
 }
 
@@ -428,78 +475,93 @@ static void blocks(DAW_PLAN *pl, DAW_TRANSPORT *tr, int n, float *out) {
 static void test_dry_bands(void) {
   DAW_DEVICE *outer;
   tone(1000.0f);
-  DAW_PROJECT *p = project(DAW_RACK_WHOLE, 1, &outer);
+  DAW_PROJECT *song = project(DAW_RACK_WHOLE, 1, &outer);
   DAW_DEVICE *in = daw_chain_add(outer->chains[0], DAW_EFFECT_RACK);
+
   in->split = DAW_RACK_BANDS;
   for (int k = 0; k < 3; k++) {
     daw_rack_add_chain(in, "c");
   }
+
   daw_device_set(in, "split 1", 500.0f);
   daw_device_set(in, "split 2", 1100.0f);
-  render(p, &want); /* the bands summed, all wet */
+  render(song, &want); /* the bands summed, all wet */
   const float ap = worst(&want, 2, zero);
+
   outer->params[DAW_RACK_MIX] = 0.0f;
-  render(p, &got);
+  render(song, &got);
   const float plain = worst(&got, 2, as_is);
+
   outer->dry_bands = 1;
-  render(p, &got);
+  render(song, &got);
   const float dry = worst(&got, 2, as_is);
   OUT x;
-  input(p, outer, &x);
+  input(song, outer, &x);
+
   float moved = 0.0f; /* how far the crossover's sum is from the input */
   for (int i = 0; i < 2 * FRAMES; i++) {
-    const float d = fabsf(want.s[i] - x.s[i]);
-    moved = d > moved ? d : moved;
+    const float diff = fabsf(want.s[i] - x.s[i]);
+    moved = diff > moved ? diff : moved;
   }
+
   DAW_TEST_ASSERT(ap > 0.2f && moved > 0.1f && plain > 0.1f && dry < 1e-6f,
                   "mix 0: the input (%g off the bands' sum), with dry_bands "
                   "the bands' sum (%g off; it %g off the input)",
                   plain, dry, moved);
   char *text = daw_preset_text(outer);
   char err[256];
-  DAW_DEVICE *back = text ? daw_preset_build(p, &p->tracks[0]->chain, 2, text,
-                                             0, err, sizeof err)
+  DAW_DEVICE *back = text ? daw_preset_build(song, &song->tracks[0]->chain, 2,
+                                             text, 0, err, sizeof err)
                           : NULL;
+
   DAW_TEST_ASSERT(text && strstr(text, "\"dry\": \"bands\"") && back &&
                       back->dry_bands,
                   "saved as \"dry\": \"bands\", read back");
   free(text);
+
   if (back) {
-    daw_chain_remove(&p->tracks[0]->chain, 2);
+    daw_chain_remove(&song->tracks[0]->chain, 2);
   }
+
   /* split 2 moved on a running plan: the dry where a plan built there is */
-  static float a[1024 * 2], b[1024 * 2];
-  DAW_TRANSPORT tr;
+  static float out_a[1024 * 2];
+  static float out_b[1024 * 2];
+  DAW_TRANSPORT transport;
   daw_device_set(in, "split 2", 2500.0f);
-  DAW_PLAN *pl = daw_plan_build(p, NULL, err, sizeof err);
+  DAW_PLAN *plan = daw_plan_build(song, NULL, err, sizeof err);
   daw_device_set(in, "split 2", 1100.0f);
-  DAW_PLAN *ref = daw_plan_build(p, NULL, err, sizeof err);
-  if (!pl || !ref) {
+  DAW_PLAN *ref = daw_plan_build(song, NULL, err, sizeof err);
+
+  if (!plan || !ref) {
     DAW_TEST_ASSERT(0, "built (%s)", err);
-    daw_plan_free(pl);
+    daw_plan_free(plan);
     daw_plan_free(ref);
-    daw_project_free(p);
+    daw_project_free(song);
+
     return;
   }
-  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
+
+  daw_transport_at(&transport, &song->tempo, song->rate, 0, 1);
   daw_plan_start(ref);
-  blocks(ref, &tr, 24, a);
-  daw_transport_at(&tr, &p->tempo, p->rate, 0, 1);
-  daw_plan_start(pl);
-  blocks(pl, &tr, 8, b);
-  const int took = daw_plan_param(pl, in->id, DAW_RACK_SPLIT(1), 1100.0f);
-  blocks(pl, &tr, 16, b);
+  blocks(ref, &transport, 24, out_a);
+  daw_transport_at(&transport, &song->tempo, song->rate, 0, 1);
+  daw_plan_start(plan);
+  blocks(plan, &transport, 8, out_b);
+  const int took = daw_plan_param(plan, in->id, DAW_RACK_SPLIT(1), 1100.0f);
+  blocks(plan, &transport, 16, out_b);
   float off = 0.0f;
+
   for (int i = 0; i < 2048; i++) {
-    const float d = fabsf(a[i] - b[i]);
-    off = d > off ? d : off;
+    const float diff = fabsf(out_a[i] - out_b[i]);
+    off = diff > off ? diff : off;
   }
+
   DAW_TEST_ASSERT(took && off < 1e-3f,
                   "split 2 to 1100 Hz live: the dry as built there (%g off)",
                   off);
-  daw_plan_free(pl);
+  daw_plan_free(plan);
   daw_plan_free(ref);
-  daw_project_free(p);
+  daw_project_free(song);
 }
 
 int main(void) {
@@ -512,5 +574,6 @@ int main(void) {
   test_bands();
   test_live();
   test_saved();
+
   return daw_test_summary();
 }

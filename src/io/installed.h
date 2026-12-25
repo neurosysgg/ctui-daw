@@ -17,15 +17,18 @@ static inline int daw_installed(const char *sub, const char *name, char *out,
   if (!daw_os_exe_path(self, sizeof self)) {
     return 0;
   }
+
   char *slash = strrchr(self, '/');
   if (!slash) {
     return 0;
   }
+
   *slash = '\0';
   if (snprintf(out, cap, "%s/%s", self, name) < (int)cap &&
       access(out, F_OK) == 0) {
     return 1;
   }
+
   return snprintf(out, cap, "%s/../%s/ctui-daw/%s", self, sub, name) <
              (int)cap &&
          access(out, F_OK) == 0;

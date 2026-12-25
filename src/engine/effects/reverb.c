@@ -70,212 +70,247 @@ typedef struct {
   float mem[]; /* the FDN's */
 } REV;
 
-static size_t rev_size(const DAW_SETUP *s) {
-  return sizeof(REV) + udsp_fdn_floats(s->rate) * sizeof(float);
+static size_t rev_size(const DAW_SETUP *setup) {
+  return sizeof(REV) + udsp_fdn_floats(setup->rate) * sizeof(float);
 }
 
-static void rev_init(void *st, const DAW_SETUP *s, const void *data) {
+static void rev_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  REV *r = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  r->rate = s->rate;
-  udsp_fdn_init(&r->f, r->mem, s->rate);
-  udsp_smooth_init(&r->size, 1.0f, f);
-  udsp_smooth_init(&r->decay, 2.5f, f);
-  udsp_smooth_init(&r->mix, 0.3f, f);
-  udsp_eq_reset(&r->lo);
-  udsp_eq_reset(&r->hi);
+  REV *reverb = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  reverb->rate = setup->rate;
+  udsp_fdn_init(&reverb->f, reverb->mem, setup->rate);
+  udsp_smooth_init(&reverb->size, 1.0f, frames);
+  udsp_smooth_init(&reverb->decay, 2.5f, frames);
+  udsp_smooth_init(&reverb->mix, 0.3f, frames);
+  udsp_eq_reset(&reverb->lo);
+  udsp_eq_reset(&reverb->hi);
 }
 
-static void rev_tune(REV *r) {
+static void rev_tune(REV *reverb) {
   /* the shelf: two first-order ones an octave and a bit either side of
    * the damping's frequency, shelf's loss shared out as Kilohearts'
    * Reverb's is (measured: 46 % at 588 Hz, 54 % at 2190, a total of 0.8
    * dB a second per % of its damping) */
-  const float e = r->p[REV_EARLY] * 0.01f;
+  const float early = reverb->p[REV_EARLY] * 0.01f;
   UDSP_FDN_TAP taps[N(EARLY)];
+
   for (uint32_t k = 0; k < N(EARLY); k++) {
     taps[k] = EARLY[k];
     taps[k].ms /= KHS_SIZE;
   }
-  udsp_fdn_set_early(&r->f, taps, e > 0.0f ? (int)N(EARLY) : 0, e, EARLY_KEEP,
-                     EARLY_FEED);
-  udsp_fdn_set_diffuse(&r->f, daw_fx_db(r->p[REV_DIFFUSE]));
-  const int shelf = r->p[REV_DAMP_MODE] >= 0.5f;
-  const float hz = r->p[REV_DAMPING];
-  udsp_fdn_set_shelf(&r->f, shelf, REV_SHELF_LOW * r->p[REV_SHELF],
+
+  udsp_fdn_set_early(&reverb->f, taps, early > 0.0f ? (int)N(EARLY) : 0, early,
+                     EARLY_KEEP, EARLY_FEED);
+  udsp_fdn_set_diffuse(&reverb->f, daw_fx_db(reverb->p[REV_DIFFUSE]));
+  const int shelf = reverb->p[REV_DAMP_MODE] >= 0.5f;
+  const float hz = reverb->p[REV_DAMPING];
+
+  udsp_fdn_set_shelf(&reverb->f, shelf, REV_SHELF_LOW * reverb->p[REV_SHELF],
                      hz * REV_SHELF_SPAN,
-                     (1.0f - REV_SHELF_LOW) * r->p[REV_SHELF]);
-  udsp_fdn_set(&r->f, r->size.value, r->decay.value,
-               shelf ? hz / REV_SHELF_SPAN : hz, r->p[REV_DIFFUSION] * 0.01f,
-               r->p[REV_MODULATION] * 0.01f, r->p[REV_PREDELAY],
-               r->p[REV_WIDTH] * 0.01f);
+                     (1.0f - REV_SHELF_LOW) * reverb->p[REV_SHELF]);
+  udsp_fdn_set(&reverb->f, reverb->size.value, reverb->decay.value,
+               shelf ? hz / REV_SHELF_SPAN : hz,
+               reverb->p[REV_DIFFUSION] * 0.01f,
+               reverb->p[REV_MODULATION] * 0.01f, reverb->p[REV_PREDELAY],
+               reverb->p[REV_WIDTH] * 0.01f);
 }
 
-static void rev_set(void *st, uint32_t i, float x) {
-  REV *r = st;
-  r->p[i] = x;
+static void rev_set(void *state, uint32_t i, float x) {
+  REV *reverb = state;
+  reverb->p[i] = x;
+
   switch (i) {
   case REV_SIZE:
-    daw_fx_glide(&r->size, x * 0.01f, r->live);
+    daw_fx_glide(&reverb->size, x * 0.01f, reverb->live);
     break;
   case REV_DECAY:
-    daw_fx_glide(&r->decay, x, r->live);
+    daw_fx_glide(&reverb->decay, x, reverb->live);
     break;
   case REV_MIX:
-    daw_fx_glide(&r->mix, x * 0.01f, r->live);
+    daw_fx_glide(&reverb->mix, x * 0.01f, reverb->live);
     return;
   case REV_LAW:
-    r->law = x >= 0.5f;
+    reverb->law = x >= 0.5f;
     return;
 
   case REV_LOW_CUT:
-    udsp_eq_set(&r->lo, UDSP_EQ_LOW_CUT_12, x, 0.7071f, 0.0f, r->rate);
+    udsp_eq_set(&reverb->lo, UDSP_EQ_LOW_CUT_12, x, 0.7071f, 0.0f,
+                reverb->rate);
     return;
   case REV_HIGH_CUT:
-    udsp_eq_set(&r->hi, UDSP_EQ_HIGH_CUT_12, x, 0.7071f, 0.0f, r->rate);
+    udsp_eq_set(&reverb->hi, UDSP_EQ_HIGH_CUT_12, x, 0.7071f, 0.0f,
+                reverb->rate);
     return;
   default:
     break;
   }
-  rev_tune(r);
+
+  rev_tune(reverb);
 }
 
-static void rev_render(void *st, float *io, uint32_t frames) {
-  REV *r = st;
+static void rev_render(void *state, float *io, uint32_t frames) {
+  REV *reverb = state;
   while (frames) {
-    if (r->pos == 0 &&
-        !(udsp_smooth_settled(&r->size) && udsp_smooth_settled(&r->decay))) {
-      udsp_smooth_skip(&r->size, DAW_FX_STEP);
-      udsp_smooth_skip(&r->decay, DAW_FX_STEP);
-      rev_tune(r);
+    if (reverb->pos == 0 && !(udsp_smooth_settled(&reverb->size) &&
+                              udsp_smooth_settled(&reverb->decay))) {
+      udsp_smooth_skip(&reverb->size, DAW_FX_STEP);
+      udsp_smooth_skip(&reverb->decay, DAW_FX_STEP);
+      rev_tune(reverb);
     }
+
     /* settled, the rest at once: the same bits as a period at a time */
-    const uint32_t k =
-        udsp_smooth_settled(&r->size) && udsp_smooth_settled(&r->decay)
-            ? frames
-            : daw_fx_chunk(r->pos, frames);
-    udsp_fdn_stereo(&r->f, io, r->wet, k);
-    UDSP_EQ_BAND *const cuts[2] = {&r->lo, &r->hi};
-    udsp_eq_chain(cuts, 2, r->wet, k);
-    for (uint32_t i = 0; i < k; i++) {
-      const float m = udsp_smooth_next(&r->mix);
-      float dry = 1.0f - m, wet = m;
-      if (r->law) {
+    const uint32_t idx = udsp_smooth_settled(&reverb->size) &&
+                                 udsp_smooth_settled(&reverb->decay)
+                             ? frames
+                             : daw_fx_chunk(reverb->pos, frames);
+    udsp_fdn_stereo(&reverb->f, io, reverb->wet, idx);
+    UDSP_EQ_BAND *const cuts[2] = {&reverb->lo, &reverb->hi};
+
+    udsp_eq_chain(cuts, 2, reverb->wet, idx);
+    for (uint32_t i = 0; i < idx; i++) {
+      const float mix = udsp_smooth_next(&reverb->mix);
+      float dry = 1.0f - mix;
+      float wet = mix;
+
+      if (reverb->law) {
         /* a quarter turn's share: cos and sin, c-µdsp's */
-        dry = udsp_osc_sine(0.25f * m + 0.25f);
-        wet = udsp_osc_sine(0.25f * m);
+        dry = udsp_osc_sine(0.25f * mix + 0.25f);
+        wet = udsp_osc_sine(0.25f * mix);
       }
-      io[2 * i] = io[2 * i] * dry + r->wet[2 * i] * wet;
-      io[2 * i + 1] = io[2 * i + 1] * dry + r->wet[2 * i + 1] * wet;
+
+      io[2 * i] = io[2 * i] * dry + reverb->wet[2 * i] * wet;
+      io[2 * i + 1] = io[2 * i + 1] * dry + reverb->wet[2 * i + 1] * wet;
     }
-    io += 2 * k;
-    frames -= k;
-    r->pos = (uint32_t)((r->pos + k) % DAW_FX_STEP);
+
+    io += 2 * idx;
+    frames -= idx;
+    reverb->pos = (uint32_t)((reverb->pos + idx) % DAW_FX_STEP);
   }
 }
 
 static const DAW_SPLIT REV_SPLIT = {rev_set, NULL, rev_render, NULL};
 
-static void rev_process(void *st, const DAW_PROCESS *p) {
-  ((REV *)st)->live = 1;
-  daw_process_split(st, p, &REV_SPLIT);
+static void rev_process(void *state, const DAW_PROCESS *proc) {
+  ((REV *)state)->live = 1;
+  daw_process_split(state, proc, &REV_SPLIT);
 }
 
 /* 60 dB down after the decay, the predelay before it */
-static uint32_t rev_tail(const void *st) {
-  const REV *r = st;
-  return (uint32_t)((r->decay.target + r->p[REV_PREDELAY] * 0.001f) *
-                    (float)r->rate);
+static uint32_t rev_tail(const void *state) {
+  const REV *reverb = state;
+  return (uint32_t)((reverb->decay.target + reverb->p[REV_PREDELAY] * 0.001f) *
+                    (float)reverb->rate);
 }
 
-static void rev_idle(void *st, uint32_t frames) {
-  REV *r = st;
-  udsp_fdn_idle(&r->f, frames);
-  r->pos = (uint32_t)((r->pos + frames) % DAW_FX_STEP);
+static void rev_idle(void *state, uint32_t frames) {
+  REV *reverb = state;
+  udsp_fdn_idle(&reverb->f, frames);
+  reverb->pos = (uint32_t)((reverb->pos + frames) % DAW_FX_STEP);
 }
 
-int daw_reverb_response(const float *params, uint32_t rate, int n, float lo_ms,
-                        float hi_ms, float *whole_db, float *highs_db,
-                        float *worked) {
+int daw_reverb_response(const float *params, uint32_t rate, int count,
+                        float lo_ms, float hi_ms, float *whole_db,
+                        float *highs_db, float *worked) {
   const DAW_SETUP setup = {.rate = rate, .max_block = DAW_MAX_BLOCK};
-  REV *r = calloc(1, rev_size(&setup));
-  if (!r || n < 1 || !(lo_ms > 0.0f) || hi_ms <= lo_ms) {
-    free(r);
+  REV *reverb = calloc(1, rev_size(&setup));
+
+  if (!reverb || count < 1 || !(lo_ms > 0.0f) || hi_ms <= lo_ms) {
+    free(reverb);
     return 0;
   }
-  rev_init(r, &setup, NULL);
+
+  rev_init(reverb, &setup, NULL);
   for (uint32_t i = 0; i < REV_PARAMS; i++) {
-    rev_set(r, i, params[i]);
+    rev_set(reverb, i, params[i]);
   }
-  rev_set(r, REV_MIX, 100.0f);
-  rev_set(r, REV_LAW, 0.0f);
+
+  rev_set(reverb, REV_MIX, 100.0f);
+  rev_set(reverb, REV_LAW, 0.0f);
   float end = params[REV_PREDELAY] + 1200.0f * params[REV_DECAY];
+
   end = end > DAW_REVERB_SHOWN_MS ? DAW_REVERB_SHOWN_MS : end;
   end = end > hi_ms ? hi_ms : end;
   *worked = end;
   const uint32_t frames = (uint32_t)((double)end * rate / 1000.0);
-  double *e = calloc(2 * (size_t)n, sizeof *e);
-  uint32_t *cnt = calloc((size_t)n, sizeof *cnt);
-  if (!e || !cnt) {
-    free(e);
+  double *env = calloc(2 * (size_t)count, sizeof *env);
+  uint32_t *cnt = calloc((size_t)count, sizeof *cnt);
+
+  if (!env || !cnt) {
+    free(env);
     free(cnt);
-    free(r);
+    free(reverb);
+
     return 0;
   }
+
   /* the highs: a one-pole's high pass at 4 kHz */
   const float a =
       (float)udsp_exp2(-1.4426950408889634 * 2.0 * 3.14159265 * 4000.0 / rate);
   float lp[2] = {0.0f, 0.0f};
   const double span = log((double)hi_ms / lo_ms);
   float io[2 * DAW_MAX_BLOCK];
+
   for (uint32_t f0 = 0; f0 < frames; f0 += DAW_MAX_BLOCK) {
-    const uint32_t c =
+    const uint32_t part =
         frames - f0 < DAW_MAX_BLOCK ? frames - f0 : DAW_MAX_BLOCK;
     memset(io, 0, sizeof io);
+
     if (f0 == 0) {
       io[0] = io[1] = 1.0f;
     }
-    rev_render(r, io, c);
-    for (uint32_t i = 0; i < c; i++) {
+
+    rev_render(reverb, io, part);
+    for (uint32_t i = 0; i < part; i++) {
       const double ms = (f0 + i + 0.5) * 1000.0 / rate;
       if (ms < lo_ms) {
         continue;
       }
-      int k = (int)(log(ms / lo_ms) / span * n);
-      k = k >= n ? n - 1 : k;
-      double w = 0.0, h = 0.0;
+
+      int idx = (int)(log(ms / lo_ms) / span * count);
+      idx = idx >= count ? count - 1 : idx;
+      double w = 0.0;
+      double h = 0.0;
+
       for (int ch = 0; ch < 2; ch++) {
         const float x = io[2 * i + ch];
         lp[ch] = x + a * (lp[ch] - x);
         w += (double)x * x;
         h += (double)(x - lp[ch]) * (x - lp[ch]);
       }
-      e[2 * k] += w;
-      e[2 * k + 1] += h;
-      cnt[k]++;
+
+      env[2 * idx] += w;
+      env[2 * idx + 1] += h;
+      cnt[idx]++;
     }
   }
+
   double top = 0.0;
-  for (int k = 0; k < n; k++) {
+  for (int k = 0; k < count; k++) {
     if (cnt[k]) {
-      e[2 * k] /= cnt[k];
-      e[2 * k + 1] /= cnt[k];
-      top = e[2 * k] > top ? e[2 * k] : top;
+      env[2 * k] /= cnt[k];
+      env[2 * k + 1] /= cnt[k];
+      top = env[2 * k] > top ? env[2 * k] : top;
     }
   }
-  for (int k = 0; k < n; k++) {
-    const double ms = lo_ms * exp(span * (k + 1.0) / n);
+
+  for (int k = 0; k < count; k++) {
+    const double ms = lo_ms * exp(span * (k + 1.0) / count);
     const int have = cnt[k] && ms <= end * 1.0001 && top > 0.0;
-    whole_db[k] = have && e[2 * k] > 0.0 ? (float)(10.0 * log10(e[2 * k] / top))
-                                         : -INFINITY;
-    highs_db[k] = have && e[2 * k + 1] > 0.0
-                      ? (float)(10.0 * log10(e[2 * k + 1] / top))
+
+    whole_db[k] = have && env[2 * k] > 0.0
+                      ? (float)(10.0 * log10(env[2 * k] / top))
+                      : -INFINITY;
+    highs_db[k] = have && env[2 * k + 1] > 0.0
+                      ? (float)(10.0 * log10(env[2 * k + 1] / top))
                       : -INFINITY;
   }
-  free(e);
+
+  free(env);
   free(cnt);
-  free(r);
+  free(reverb);
+
   return 1;
 }
 

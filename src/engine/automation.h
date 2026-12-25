@@ -76,10 +76,10 @@ struct DAW_ENVELOPE {
 };
 
 /* t's lane for a device's parameter / its mixer's; NULL none */
-DAW_ENVELOPE *daw_env_find(const DAW_TRACK *t, DAW_AUTO_KIND kind,
+DAW_ENVELOPE *daw_env_find(const DAW_TRACK *track, DAW_AUTO_KIND kind,
                            uint32_t device, uint32_t param);
 /* the same, made (empty) when there's none; NULL out of memory */
-DAW_ENVELOPE *daw_env_get(DAW_TRACK *t, DAW_AUTO_KIND kind, uint32_t device,
+DAW_ENVELOPE *daw_env_get(DAW_TRACK *track, DAW_AUTO_KIND kind, uint32_t device,
                           uint32_t param);
 
 /* a segment's shape: how far along (0..1) its value is at t (0..1) of
@@ -99,28 +99,30 @@ int daw_env_shape_of(const char *id);
 const char *daw_env_shape_label(uint8_t shape);
 
 /* the lane's value (0..1) at tick, -1 when it has no points */
-double daw_env_at(const DAW_ENVELOPE *e, int64_t tick);
-/* the same over points in frames (the plan's), n of them */
+double daw_env_at(const DAW_ENVELOPE *env, int64_t tick);
+/* the same over points in frames (the plan's), `count` of them */
 double daw_env_at_frames(const int64_t *frame, const float *value,
-                         const float *curve, const uint8_t *shape, size_t n,
+                         const float *curve, const uint8_t *shape, size_t count,
                          int64_t at);
 
 /* a point at tick (value 0..1): after any already at tick; its index,
  * -1 out of memory */
-int daw_env_insert(DAW_ENVELOPE *e, int64_t tick, float value);
-void daw_env_remove(DAW_ENVELOPE *e, size_t at);
+int daw_env_insert(DAW_ENVELOPE *env, int64_t tick, float value);
+void daw_env_remove(DAW_ENVELOPE *env, size_t at);
 /* the points in [from, to) out */
-void daw_env_clear(DAW_ENVELOPE *e, int64_t from, int64_t to);
+void daw_env_clear(DAW_ENVELOPE *env, int64_t from, int64_t to);
 /* points taken out where the line through their neighbours (straight
  * curves' segments) is within tolerance of their value: how many went */
-size_t daw_env_thin(DAW_ENVELOPE *e, float tolerance);
+size_t daw_env_thin(DAW_ENVELOPE *env, float tolerance);
 /* the same for the points in [from, to) only (a recorded stretch) */
-size_t daw_env_thin_range(DAW_ENVELOPE *e, int64_t from, int64_t to,
+size_t daw_env_thin_range(DAW_ENVELOPE *env, int64_t from, int64_t to,
                           float tolerance);
 
 /* the parameter a lane moves: its info (NULL: its device gone), its
  * device (NULL for the mixer's) */
-const DAW_PARAM_INFO *daw_env_info(const DAW_PROJECT *p, const DAW_TRACK *t,
-                                   const DAW_ENVELOPE *e, DAW_DEVICE **dev);
+const DAW_PARAM_INFO *daw_env_info(const DAW_PROJECT *project,
+                                   const DAW_TRACK *track,
+                                   const DAW_ENVELOPE *env,
+                                   DAW_DEVICE **device);
 
 #endif

@@ -42,23 +42,23 @@
 
 /* the files the project names: FL's paths (Windows ones) for them */
 typedef struct {
-  /* an audio clip's sample in p (at p's rate); NULL with the reason in
+  /* an audio clip's sample in `project` (at its rate); NULL with the reason in
    * err */
-  DAW_SAMPLE *(*clip)(void *user, DAW_PROJECT *p, const char *path, char *err,
-                      size_t errlen);
-  /* a sampler channel's sample as a keymap of one region in p, played
+  DAW_SAMPLE *(*clip)(void *user, DAW_PROJECT *project, const char *path,
+                      char *err, size_t errlen);
+  /* a sampler channel's sample as a keymap of one region in `project`, played
    * one shot or not; NULL with the reason in err */
-  DAW_KEYMAP *(*keymap)(void *user, DAW_PROJECT *p, const char *path,
+  DAW_KEYMAP *(*keymap)(void *user, DAW_PROJECT *project, const char *path,
                         int one_shot, char *err, size_t errlen);
   /* a plugin's state (len bytes) kept as a file called name: its path
    * (malloc'd), NULL if it couldn't be */
   char *(*state)(void *user, const char *name, const void *data, size_t len);
   void *user;
-  /* an impulse response read whole into p (a Kilohearts Convolver's): a
+  /* an impulse response read whole into `project` (a Kilohearts Convolver's): a
    * path in Kilohearts' factory content ("Impulse Responses/...", factory
    * 1: a copy under the Impulses folder's User/Kilohearts) or a
    * file's (0: one state() kept); NULL with the reason in err */
-  DAW_SAMPLE *(*impulse)(void *user, DAW_PROJECT *p, const char *path,
+  DAW_SAMPLE *(*impulse)(void *user, DAW_PROJECT *project, const char *path,
                          int factory, char *err, size_t errlen);
   /* the VST3s ours stand in for (Kilohearts', iZotope's) kept as
    * themselves: placeholders, played where they're installed (a Windows
@@ -76,11 +76,11 @@ typedef struct {
   int live;
 } DAW_FLP_FILES;
 
-/* an .flp's bytes (n of them) as a new project at rate; what didn't come
+/* an .flp's bytes (`len` of them) as a new project at rate; what didn't come
  * across in *report (malloc'd lines, "" for nothing). NULL with the
  * reason in err: not an FL project, out of memory. files NULL: no audio,
  * samples nor states (the fuzzer's). */
-DAW_PROJECT *daw_flp_parse(const void *data, size_t n, uint32_t rate,
+DAW_PROJECT *daw_flp_parse(const void *data, size_t len, uint32_t rate,
                            const DAW_FLP_FILES *files, char **report, char *err,
                            size_t errlen);
 

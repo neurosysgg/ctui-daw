@@ -64,12 +64,12 @@ typedef struct {
   size_t cut;     /* tracks cut short (the file's end, too many events) */
 } DAW_SMF;
 
-/* n bytes as a MIDI file into out (freed with daw_smf_free, also on
+/* `byte_len` bytes as a MIDI file into out (freed with daw_smf_free, also on
  * failure); 0 with the reason in err (not one, out of memory) */
-int daw_smf_parse(const uint8_t *b, size_t n, DAW_SMF *out, char *err,
-                  size_t errlen);
+int daw_smf_parse(const uint8_t *bytes, size_t byte_len, DAW_SMF *out,
+                  char *err, size_t errlen);
 int daw_smf_read(const char *path, DAW_SMF *out, char *err, size_t errlen);
-void daw_smf_free(DAW_SMF *s);
+void daw_smf_free(DAW_SMF *smf);
 /* whether path is named as one: .mid, .midi, .smf, .kar */
 int daw_smf_is(const char *path);
 
@@ -90,7 +90,7 @@ int daw_smf_is(const char *path);
  * too) and CC 74 the curves of the notes sounding on them, from the
  * channel's values at each on; the configuration no lane; format 0's zone
  * one track ("MPE"). Warnings a line each into warn, if given. */
-DAW_PROJECT *daw_smf_project(const DAW_SMF *s, uint32_t rate, char *err,
+DAW_PROJECT *daw_smf_project(const DAW_SMF *smf, uint32_t rate, char *err,
                              size_t errlen, char *warn, size_t warnlen);
 DAW_PROJECT *daw_smf_import(const char *path, uint32_t rate, char *err,
                             size_t errlen, char *warn, size_t warnlen);
@@ -122,13 +122,14 @@ typedef struct {
                          * its track's channel): no markers, no automation */
 } DAW_SMF_OUT;
 
-/* the file's bytes (malloc'd) in *out, *n; 0 with the reason in err (out
+/* the file's bytes (malloc'd) in *out, *count; 0 with the reason in err (out
  * of memory, nothing to write) */
-int daw_smf_write(const DAW_PROJECT *p, const DAW_SMF_OUT *o, uint8_t **out,
-                  size_t *n, char *err, size_t errlen, char *warn,
-                  size_t warnlen);
+int daw_smf_write(const DAW_PROJECT *project, const DAW_SMF_OUT *smf_out,
+                  uint8_t **out, size_t *count, char *err, size_t errlen,
+                  char *warn, size_t warnlen);
 /* the same written whole to path (path.tmp renamed over it) */
-int daw_smf_export(const DAW_PROJECT *p, const DAW_SMF_OUT *o, const char *path,
-                   char *err, size_t errlen, char *warn, size_t warnlen);
+int daw_smf_export(const DAW_PROJECT *project, const DAW_SMF_OUT *smf_out,
+                   const char *path, char *err, size_t errlen, char *warn,
+                   size_t warnlen);
 
 #endif

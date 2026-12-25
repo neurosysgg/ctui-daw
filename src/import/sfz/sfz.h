@@ -50,17 +50,17 @@ typedef char *(*DAW_SFZ_INCLUDE)(void *user, const char *path);
 int daw_sfz_parse(DAW_SFZ *out, const char *text, size_t len,
                   DAW_SFZ_INCLUDE include, void *user, char *err,
                   size_t errlen);
-void daw_sfz_free(DAW_SFZ *s);
+void daw_sfz_free(DAW_SFZ *sfz);
 
 /* the note an SFZ value names ("60", "c4", "C#4", "db-1"); -1 if none */
-int daw_sfz_note(const char *v);
+int daw_sfz_note(const char *value);
 
 /* the file into a keymap of p's (named after the file), its samples read
  * whole up to head frames each (0: whole; the rest streamed: e4) and
  * shared by the regions using them. Regions whose sample won't read are
  * left out and counted in *missing (unless NULL). NULL with the reason
  * in err. */
-DAW_KEYMAP *daw_sfz_load(DAW_PROJECT *p, const char *path, uint64_t head,
+DAW_KEYMAP *daw_sfz_load(DAW_PROJECT *project, const char *path, uint64_t head,
                          size_t *missing, char *err, size_t errlen);
 
 #endif

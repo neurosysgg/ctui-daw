@@ -18,33 +18,34 @@ typedef struct {
   float ring[LATE_N * 2];
 } LATE_ST;
 
-static size_t late_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t late_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(LATE_ST);
 }
 
-static void late_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)st, (void)s, (void)data;
+static void late_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)state, (void)setup, (void)data;
 }
 
-static void late_set(void *st, uint32_t i, float v) {
-  (void)st, (void)i, (void)v;
+static void late_set(void *state, uint32_t i, float value) {
+  (void)state, (void)i, (void)value;
 }
 
-static void late_process(void *st, const DAW_PROCESS *p) {
-  LATE_ST *l = st;
-  for (uint32_t i = 0; i < p->frames; i++) {
+static void late_process(void *state, const DAW_PROCESS *proc) {
+  LATE_ST *late_st = state;
+  for (uint32_t i = 0; i < proc->frames; i++) {
     for (int c = 0; c < 2; c++) {
-      const float x = p->io[2 * i + c];
-      p->io[2 * i + c] = l->ring[2 * l->pos + c];
-      l->ring[2 * l->pos + c] = x;
+      const float x = proc->io[2 * i + c];
+      proc->io[2 * i + c] = late_st->ring[2 * late_st->pos + c];
+      late_st->ring[2 * late_st->pos + c] = x;
     }
-    l->pos = (l->pos + 1) % LATE_N;
+
+    late_st->pos = (late_st->pos + 1) % LATE_N;
   }
 }
 
-static uint32_t late_latency(const void *st) {
-  (void)st;
+static uint32_t late_latency(const void *state) {
+  (void)state;
   return LATE_N;
 }
 
@@ -57,10 +58,10 @@ static const DAW_DEVICE_TYPE LATE = {.id = "test.late",
                                      .process = late_process,
                                      .latency = late_latency};
 
-static inline DAW_DEVICE *late(DAW_CHAIN *c) {
-  DAW_DEVICE *d = daw_chain_add(c, "udsp.clip");
-  d->type = &LATE;
-  return d;
+static inline DAW_DEVICE *late(DAW_CHAIN *chain) {
+  DAW_DEVICE *udsp_clip = daw_chain_add(chain, "udsp.clip");
+  udsp_clip->type = &LATE;
+  return udsp_clip;
 }
 
 /* LATER (d9c): LATE_N frames late while its parameter is on, none off
@@ -76,35 +77,38 @@ static const DAW_PARAM_INFO LATER_INFO[] = {
     {.id = 0, .name = "late", .unit = "", .max = 1, .scale = DAW_SCALE_TOGGLE},
 };
 
-static size_t later_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t later_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(LATER_ST);
 }
 
-static void later_set(void *st, uint32_t i, float v) {
+static void later_set(void *state, uint32_t i, float value) {
   (void)i;
-  ((LATER_ST *)st)->on = v >= 0.5f;
+  ((LATER_ST *)state)->on = value >= 0.5f;
 }
 
-static void later_process(void *st, const DAW_PROCESS *p) {
-  LATER_ST *l = st;
-  for (uint32_t k = 0; k < p->n_params; k++) {
-    later_set(st, p->params[k].index, p->params[k].value);
+static void later_process(void *state, const DAW_PROCESS *proc) {
+  LATER_ST *later_st = state;
+  for (uint32_t k = 0; k < proc->n_params; k++) {
+    later_set(state, proc->params[k].index, proc->params[k].value);
   }
-  for (uint32_t i = 0; i < p->frames; i++) {
+
+  for (uint32_t i = 0; i < proc->frames; i++) {
     for (int c = 0; c < 2; c++) {
-      const float x = p->io[2 * i + c];
-      if (l->on) {
-        p->io[2 * i + c] = l->l.ring[2 * l->l.pos + c];
+      const float x = proc->io[2 * i + c];
+      if (later_st->on) {
+        proc->io[2 * i + c] = later_st->l.ring[2 * later_st->l.pos + c];
       }
-      l->l.ring[2 * l->l.pos + c] = x;
+
+      later_st->l.ring[2 * later_st->l.pos + c] = x;
     }
-    l->l.pos = (l->l.pos + 1) % LATE_N;
+
+    later_st->l.pos = (later_st->l.pos + 1) % LATE_N;
   }
 }
 
-static uint32_t later_latency(const void *st) {
-  return ((const LATER_ST *)st)->on ? LATE_N : 0;
+static uint32_t later_latency(const void *state) {
+  return ((const LATER_ST *)state)->on ? LATE_N : 0;
 }
 
 static const DAW_DEVICE_TYPE LATER = {.id = "test.later",
@@ -118,12 +122,13 @@ static const DAW_DEVICE_TYPE LATER = {.id = "test.later",
                                       .process = later_process,
                                       .latency = later_latency};
 
-/* a LATER on c, off; its params the model's own (one float) */
-static inline DAW_DEVICE *later(DAW_CHAIN *c) {
-  DAW_DEVICE *d = daw_chain_add(c, "udsp.clip");
-  d->type = &LATER;
-  d->params[0] = 0.0f;
-  return d;
+/* a LATER on `chain`, off; its params the model's own (one float) */
+static inline DAW_DEVICE *later(DAW_CHAIN *chain) {
+  DAW_DEVICE *udsp_clip = daw_chain_add(chain, "udsp.clip");
+  udsp_clip->type = &LATER;
+  udsp_clip->params[0] = 0.0f;
+
+  return udsp_clip;
 }
 
 #endif

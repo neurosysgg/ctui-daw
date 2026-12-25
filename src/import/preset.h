@@ -28,15 +28,15 @@
  * the file doesn't name keeps its default, an id the type doesn't know
  * is skipped (a newer version's). */
 
-/* d as a preset's text (malloc'd); NULL out of memory */
-char *daw_preset_text(const DAW_DEVICE *d);
+/* `device` as a preset's text (malloc'd); NULL out of memory */
+char *daw_preset_text(const DAW_DEVICE *device);
 
-/* the preset in text built into chain c at index at (clamped to its
+/* the preset in text built into `chain` at index at (clamped to its
  * end): its keymaps from the project when it has them (the same source),
  * else loaded (SFZ, a folder, a file; samples' heads of head frames).
  * The device, or NULL with the reason in err (a type unknown here, a
  * keymap that won't load, broken JSON). */
-DAW_DEVICE *daw_preset_build(DAW_PROJECT *p, DAW_CHAIN *c, size_t at,
+DAW_DEVICE *daw_preset_build(DAW_PROJECT *project, DAW_CHAIN *chain, size_t at,
                              const char *text, uint64_t head, char *err,
                              size_t errlen);
 
@@ -56,9 +56,9 @@ int daw_preset_factory_dir(char *out, size_t cap);
 int daw_preset_path(const char *dir, const char *sub, const char *name,
                     char *path, size_t cap, char *err, size_t errlen);
 
-/* d saved as dir/<type>/<name>.json (the folders made), its path in
+/* `device` saved as dir/<type>/<name>.json (the folders made), its path in
  * path; 0 with the reason in err */
-int daw_preset_save(const DAW_DEVICE *d, const char *dir, const char *name,
+int daw_preset_save(const DAW_DEVICE *device, const char *dir, const char *name,
                     char *path, size_t cap, char *err, size_t errlen);
 
 /* a file's whole text (malloc'd), or NULL with the reason in err */

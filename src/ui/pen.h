@@ -27,15 +27,15 @@ typedef struct {
   float xy[2 * DAW_UI_PEN_MAX];
 } DAW_UI_PEN;
 
-void daw_ui_pen_begin(DAW_UI_PEN *p, unsigned char *rgba, int w, int h,
+void daw_ui_pen_begin(DAW_UI_PEN *pen, unsigned char *rgba, int w, int h,
                       double width, const unsigned char rgb[3]);
 /* on to (x, y): a line from the last point, or the first point */
-void daw_ui_pen_to(DAW_UI_PEN *p, double x, double y);
+void daw_ui_pen_to(DAW_UI_PEN *pen, double x, double y);
 /* the lines from here in rgb (the run so far drawn in the last; its last
  * point, where the next starts, the new colour's) */
-void daw_ui_pen_color(DAW_UI_PEN *p, const unsigned char rgb[3]);
+void daw_ui_pen_color(DAW_UI_PEN *pen, const unsigned char rgb[3]);
 /* the run so far drawn; the next point starts afresh */
-void daw_ui_pen_lift(DAW_UI_PEN *p);
+void daw_ui_pen_lift(DAW_UI_PEN *pen);
 
 /* one line, (x0, y0) to (x1, y1) */
 void daw_ui_pen_line(unsigned char *rgba, int w, int h, double x0, double y0,

@@ -16,29 +16,35 @@
 
 #define RATE 48000
 
-static DAW_SAMPLE *fake_clip(void *user, DAW_PROJECT *p, const char *path,
+static DAW_SAMPLE *fake_clip(void *user, DAW_PROJECT *project, const char *path,
                              char *err, size_t errlen) {
   (void)user;
   (void)err;
   (void)errlen;
-  const size_t n = (strlen(path) % 8 + 1) * (RATE / 8);
-  float *x = calloc(n, sizeof(float));
-  DAW_SAMPLE *s = x ? daw_sample_add(p, path, x, (uint32_t)n, RATE, 1) : NULL;
-  if (s) {
-    s->total = n;
+  const size_t len = (strlen(path) % 8 + 1) * (RATE / 8);
+  float *x = calloc(len, sizeof(float));
+  DAW_SAMPLE *sample =
+      x ? daw_sample_add(project, path, x, (uint32_t)len, RATE, 1) : NULL;
+
+  if (sample) {
+    sample->total = len;
   }
-  return s;
+
+  return sample;
 }
 
-static DAW_KEYMAP *fake_keymap(void *user, DAW_PROJECT *p, const char *path,
-                               int one_shot, char *err, size_t errlen) {
-  DAW_SAMPLE *s = fake_clip(user, p, path, err, errlen);
-  DAW_KEYMAP *k = s ? daw_keymap_add(p, "fuzz") : NULL;
-  DAW_REGION *r = k ? daw_keymap_region(k, s) : NULL;
-  if (r && one_shot) {
-    r->loop_mode = DAW_LOOP_ONE_SHOT;
+static DAW_KEYMAP *fake_keymap(void *user, DAW_PROJECT *project,
+                               const char *path, int one_shot, char *err,
+                               size_t errlen) {
+  DAW_SAMPLE *sample = fake_clip(user, project, path, err, errlen);
+  DAW_KEYMAP *keymap = sample ? daw_keymap_add(project, "fuzz") : NULL;
+  DAW_REGION *region = keymap ? daw_keymap_region(keymap, sample) : NULL;
+
+  if (region && one_shot) {
+    region->loop_mode = DAW_LOOP_ONE_SHOT;
   }
-  return r ? k : NULL;
+
+  return region ? keymap : NULL;
 }
 
 static DAW_FLP_FILES FILES = {fake_clip, fake_keymap, NULL, NULL,
@@ -47,48 +53,59 @@ static DAW_FLP_FILES FILES = {fake_clip, fake_keymap, NULL, NULL,
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-  char err[256], *report = NULL;
+  char err[256];
+  char *report = NULL;
   /* the consolidated parts played live (flp_live.c) on odd last bytes */
   FILES.live = size && (data[size - 1] & 1);
-  DAW_PROJECT *p =
+  DAW_PROJECT *project =
       daw_flp_parse(data, size, RATE, &FILES, &report, err, sizeof err);
-  if (!p) {
+
+  if (!project) {
     if (report) {
       abort(); /* no report without a project */
     }
+
     return 0;
   }
-  for (size_t i = 0; i < p->n_tracks; i++) {
-    const DAW_TRACK *t = p->tracks[i];
-    if (t->parent >= (int)i ||
-        (t->parent >= 0 && p->tracks[t->parent]->kind != DAW_TRACK_GROUP) ||
-        (t->kind == DAW_TRACK_RETURN && t->parent != -1)) {
+
+  for (size_t i = 0; i < project->n_tracks; i++) {
+    const DAW_TRACK *track = project->tracks[i];
+    if (track->parent >= (int)i ||
+        (track->parent >= 0 &&
+         project->tracks[track->parent]->kind != DAW_TRACK_GROUP) ||
+        (track->kind == DAW_TRACK_RETURN && track->parent != -1)) {
       abort();
     }
+
     for (int k = 0; k < DAW_SENDS; k++) {
-      if (!(t->chain.mixer.send[k] >= 0) || !(t->chain.mixer.volume >= 0) ||
-          !(t->chain.mixer.pan >= -1 && t->chain.mixer.pan <= 1)) {
+      if (!(track->chain.mixer.send[k] >= 0) ||
+          !(track->chain.mixer.volume >= 0) ||
+          !(track->chain.mixer.pan >= -1 && track->chain.mixer.pan <= 1)) {
         abort();
       }
     }
-    for (size_t k = 0; k < t->n_clips; k++) {
-      const DAW_CLIP *c = t->clips[k];
-      if (c->length <= 0 || c->start < 0 ||
-          (c->sample &&
-           (c->offset < 0 || c->offset > (int64_t)c->sample->total ||
-            (c->warp && (c->bpm_milli < 20000 || c->bpm_milli > 999000))))) {
+
+    for (size_t k = 0; k < track->n_clips; k++) {
+      const DAW_CLIP *clip = track->clips[k];
+      if (clip->length <= 0 || clip->start < 0 ||
+          (clip->sample &&
+           (clip->offset < 0 || clip->offset > (int64_t)clip->sample->total ||
+            (clip->warp &&
+             (clip->bpm_milli < 20000 || clip->bpm_milli > 999000))))) {
         abort();
       }
-      for (size_t j = 0; j < c->n_notes; j++) {
-        if (c->notes[j].pitch > 127 || c->notes[j].length <= 0 ||
-            c->notes[j].start < 0 || c->notes[j].start >= c->length ||
-            !(c->notes[j].velocity > 0 && c->notes[j].velocity <= 1)) {
+
+      for (size_t j = 0; j < clip->n_notes; j++) {
+        if (clip->notes[j].pitch > 127 || clip->notes[j].length <= 0 ||
+            clip->notes[j].start < 0 || clip->notes[j].start >= clip->length ||
+            !(clip->notes[j].velocity > 0 && clip->notes[j].velocity <= 1)) {
           abort();
         }
       }
     }
   }
+
   free(report);
-  daw_project_free(p);
+  daw_project_free(project);
   return 0;
 }

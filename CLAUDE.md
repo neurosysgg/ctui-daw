@@ -32,6 +32,16 @@ style: `src/import/utrk/` is utracker's song.c / song.h / fx.h (utrk_*,
 4-space indent; one change, a ternary with identical branches in
 song.c's writer), and `make format` leaves it alone.
 
+A name says what the thing is (`track`, `n_frames`, `is_recording`), a
+library's or a format's own words and the letters of a formula excepted
+(`cid`, a filter's `b0`). The short ones that stay are in `NAMES.md`: a
+new one goes there too, in plain words. Struct fields keep the names they
+have.
+
+Layout is ctui's (`.clang-format`, `make format`): always braces, `else` on
+its own line after a blank one. By hand: a declaration and a statement a
+line, a blank line between steps, a comment above what it's about.
+
 ## The one hard boundary
 
 **`src/engine/` does no I/O and never includes ctui, libsndfile or

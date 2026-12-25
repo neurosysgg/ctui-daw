@@ -29,21 +29,21 @@ typedef struct {
 } DAW_PACK_STATS;
 
 /* the folder dir packed into out (out.tmp first, then renamed), its
- * files under its own name; st (NULL: not asked) what went in. 0 with
+ * files under its own name; `stats` (NULL: not asked) what went in. 0 with
  * the reason in err. */
-int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *st,
+int daw_pack_write(const char *dir, const char *out, DAW_PACK_STATS *stats,
                    char *err, size_t errlen);
 
 /* the package pkg unpacked into the folder dir (made; it must be empty
- * or not there), the package's own top folder dropped; st what came out.
+ * or not there), the package's own top folder dropped; `stats` what came out.
  * 0 with the reason in err (what it wrote so far left there). */
-int daw_pack_read(const char *pkg, const char *dir, DAW_PACK_STATS *st,
+int daw_pack_read(const char *pkg, const char *dir, DAW_PACK_STATS *stats,
                   char *err, size_t errlen);
 
-/* n bytes of a package's gzip read in memory into dir, as daw_pack_read
+/* `len` bytes of a package's gzip read in memory into dir, as daw_pack_read
  * does with a file's: the fuzzer's way in */
-int daw_pack_read_mem(const unsigned char *data, size_t n, const char *dir,
-                      DAW_PACK_STATS *st, char *err, size_t errlen);
+int daw_pack_read_mem(const unsigned char *data, size_t len, const char *dir,
+                      DAW_PACK_STATS *stats, char *err, size_t errlen);
 
 /* where a package opened as a song unpacks (the cache's packages/, by
  * its path, size and time: daw_file_work_dir); 0 when it doesn't fit */

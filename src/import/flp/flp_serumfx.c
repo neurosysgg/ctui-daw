@@ -83,175 +83,205 @@ static const float FORMANT[SFX_FORMANTS][2] = {{328.0f, 5.29f},
                                                {3372.5f, 18.10f}};
 #define FORMANT_GAIN 1.8174
 
-static uint32_t u32(const uint8_t *p) {
-  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-         (uint32_t)p[3] << 24;
+static uint32_t u32(const uint8_t *bytes) {
+  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
-static float f32(const uint8_t *p) {
-  const uint32_t v = u32(p);
+static float f32(const uint8_t *bytes) {
+  const uint32_t value = u32(bytes);
   float f;
-  memcpy(&f, &v, sizeof f);
+  memcpy(&f, &value, sizeof f);
+
   return isfinite(f) ? f : 0.0f;
 }
 
 static int near(float a, float b) { return fabsf(a - b) < 1e-4f; }
 
 /* the layout from FL's record 53 (malloc'd; NULL not SerumFX's chunk) */
-static uint8_t *layout(const uint8_t *p, size_t n) {
-  if (n < CHUNK_AT + 8 || (int32_t)u32(p) != -9) {
+static uint8_t *layout(const uint8_t *bytes, size_t byte_len) {
+  if (byte_len < CHUNK_AT + 8 || (int32_t)u32(bytes) != -9) {
     return NULL;
   }
-  const uint32_t len = u32(p + 9);
-  if (len < 8 || len > n - CHUNK_AT) {
+
+  const uint32_t len = u32(bytes + 9);
+  if (len < 8 || len > byte_len - CHUNK_AT) {
     return NULL;
   }
-  const uint8_t *c = p + CHUNK_AT;
-  const uint32_t first = u32(c + len - 4);
+
+  const uint8_t *color = bytes + CHUNK_AT;
+  const uint32_t first = u32(color + len - 4);
   uint8_t *out = malloc(LAYOUT);
+
   if (!out || first > len - 4 ||
-      ctui_inflate_zlib(c, first, out, LAYOUT) != 0) {
+      ctui_inflate_zlib(color, first, out, LAYOUT) != 0) {
     free(out);
     return NULL;
   }
+
   return out;
 }
 
-static float param(const uint8_t *d, int i) {
-  return f32(d + (i < 228 ? PARAMS_AT + 4u * (uint32_t)i
-                          : PARAMS_2_AT + 4u * (uint32_t)(i - 228)));
+static float param(const uint8_t *data, int i) {
+  return f32(data + (i < 228 ? PARAMS_AT + 4u * (uint32_t)i
+                             : PARAMS_2_AT + 4u * (uint32_t)(i - 228)));
 }
 
-static int index_of(float v, int n) {
-  int k = (int)lroundf(fminf(fmaxf(v, 0.0f), 1.0f) * (float)(n - 1));
-  return k;
+static int index_of(float value, int count) {
+  int idx = (int)lroundf(fminf(fmaxf(value, 0.0f), 1.0f) * (float)(count - 1));
+  return idx;
 }
 
-static float eq_freq(float v) { return 21.576f * expf(6.83312f * v); }
-static float eq_q(float k) { return 0.4f + 1.742f * k * k * k; }
+static float eq_freq(float value) { return 21.576f * expf(6.83312f * value); }
+static float eq_q(float factor) {
+  return 0.4f + 1.742f * factor * factor * factor;
+}
 
 /* what keeps it a placeholder, "" none */
-static const char *unsupported(const uint8_t *d, const int *on, char *why,
+static const char *unsupported(const uint8_t *data, const int *on, char *why,
                                size_t cap) {
-  for (int m = 0; m < 10; m++) {
-    if (on[m] && m != M_DIST && m != M_EQ && m != M_FIL) {
-      snprintf(why, cap, "its %s", MODULE[m]);
+  for (int count = 0; count < 10; count++) {
+    if (on[count] && count != M_DIST && count != M_EQ && count != M_FIL) {
+      snprintf(why, cap, "its %s", MODULE[count]);
       return why;
     }
-    const int level = m == M_EQ ? -1 : m; /* the EQ has none */
-    if (on[m] && level >= 0 && !near(param(d, P_LEVEL + level), 0.5f)) {
-      snprintf(why, cap, "its %s's level", MODULE[m]);
+
+    const int level = count == M_EQ ? -1 : count; /* the EQ has none */
+    if (on[count] && level >= 0 && !near(param(data, P_LEVEL + level), 0.5f)) {
+      snprintf(why, cap, "its %s's level", MODULE[count]);
       return why;
     }
   }
-  if (on[M_DIST] && (index_of(param(d, P_DIST_MODE), 16) != MODE_DOWNSAMPLE ||
-                     param(d, P_DIST_PREPOST) >= 0.2f)) {
+
+  if (on[M_DIST] &&
+      (index_of(param(data, P_DIST_MODE), 16) != MODE_DOWNSAMPLE ||
+       param(data, P_DIST_PREPOST) >= 0.2f)) {
     return "its Distortion's mode (Downsample alone is ours) or filter";
   }
+
   if (on[M_EQ] &&
-      (param(d, P_EQ_TYPE_L) >= 0.1f || param(d, P_EQ_TYPE_H) >= 0.1f)) {
+      (param(data, P_EQ_TYPE_L) >= 0.1f || param(data, P_EQ_TYPE_H) >= 0.1f)) {
     return "its EQ's peak or pass bands (shelves alone are ours)";
   }
+
   if (on[M_FIL]) {
-    const int type = index_of(param(d, P_FIL_TYPE), 96);
-    const int comb = type == TYPE_FLG_PLUS && param(d, P_FIL_RESO) < 1e-4f &&
-                     param(d, P_FIL_DRIVE) < 1e-4f;
+    const int type = index_of(param(data, P_FIL_TYPE), 96);
+    const int comb = type == TYPE_FLG_PLUS && param(data, P_FIL_RESO) < 1e-4f &&
+                     param(data, P_FIL_DRIVE) < 1e-4f;
     const int formant = type == TYPE_FORMANT_I &&
-                        near(param(d, P_FIL_FREQ), FORMANT_AT[0]) &&
-                        near(param(d, P_FIL_RESO), FORMANT_AT[1]) &&
-                        near(param(d, P_FIL_DRIVE), FORMANT_AT[2]) &&
-                        near(param(d, P_FIL_VAR), FORMANT_AT[3]);
+                        near(param(data, P_FIL_FREQ), FORMANT_AT[0]) &&
+                        near(param(data, P_FIL_RESO), FORMANT_AT[1]) &&
+                        near(param(data, P_FIL_DRIVE), FORMANT_AT[2]) &&
+                        near(param(data, P_FIL_VAR), FORMANT_AT[3]);
+
     if (!comb && !formant) {
       return "its filter (Flg + at no resonance, Formant-I at the "
              "corpus' setting are ours)";
     }
-    if (!near(param(d, P_FIL_PAN), 0.5f)) {
+
+    if (!near(param(data, P_FIL_PAN), 0.5f)) {
       return "its filter's pan";
     }
   }
+
   /* the active ones in Serum's order */
   int last = -1;
   for (int k = 0; k < 10; k++) {
-    const int number = (int)u32(d + ORDER_AT + 4u * (uint32_t)k);
-    for (int m = 0; m < 10; m++) {
-      if (on[m] && RACK[m] == number) {
+    const int number = (int)u32(data + ORDER_AT + 4u * (uint32_t)k);
+    for (int count = 0; count < 10; count++) {
+      if (on[count] && RACK[count] == number) {
         static const int OURS[] = {[M_DIST] = 0, [M_EQ] = 1, [M_FIL] = 2};
-        if (OURS[m] < last) {
+        if (OURS[count] < last) {
           return "its modules' order";
         }
-        last = OURS[m];
+
+        last = OURS[count];
       }
     }
   }
+
   return "";
 }
 
-DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                            size_t n) {
-  uint8_t *d = layout(p, n);
-  if (!d) {
-    daw_flp_report(b->doc, "SerumFX: its state unreadable: a placeholder");
+DAW_DEVICE *daw_flp_serumfx(FLP_BUILD *build, DAW_CHAIN *chain,
+                            const uint8_t *bytes, size_t len) {
+  uint8_t *data = layout(bytes, len);
+  if (!data) {
+    daw_flp_report(build->doc, "SerumFX: its state unreadable: a placeholder");
     return NULL;
   }
+
   int on[10];
-  for (int m = 0; m < 10; m++) {
-    on[m] = param(d, P_ENABLE + m) >= 0.5f;
+  for (int count = 0; count < 10; count++) {
+    on[count] = param(data, P_ENABLE + count) >= 0.5f;
   }
-  if (on[M_COMP] && d[COMP_OFF_AT]) {
+
+  if (on[M_COMP] && data[COMP_OFF_AT]) {
     on[M_COMP] = 0;
-    daw_flp_report(b->doc, "SerumFX: its compressor switched off in its "
-                           "state: off here too");
+    daw_flp_report(build->doc, "SerumFX: its compressor switched off in its "
+                               "state: off here too");
   }
+
   char why[96];
-  const char *no = unsupported(d, on, why, sizeof why);
+  const char *no = unsupported(data, on, why, sizeof why);
+
   if (no[0]) {
-    daw_flp_report(b->doc, "SerumFX: %s not ours yet: a placeholder", no);
-    free(d);
+    daw_flp_report(build->doc, "SerumFX: %s not ours yet: a placeholder", no);
+    free(data);
     return NULL;
   }
-  DAW_DEVICE *dev = daw_chain_add(ch, "daw.multifx");
-  if (!dev) {
-    free(d);
-    daw_flp_failed(b);
+
+  DAW_DEVICE *multifx = daw_chain_add(chain, "daw.multifx");
+  if (!multifx) {
+    free(data);
+    daw_flp_failed(build);
     return NULL;
   }
-  float v[SFX_PARAMS];
+
+  float values[SFX_PARAMS];
   for (uint32_t i = 0; i < SFX_PARAMS; i++) {
-    v[i] = dev->type->params[i].def;
+    values[i] = multifx->type->params[i].def;
   }
-  const float drive = param(d, P_DIST_DRIVE);
-  v[SFX_DIST_ON] = (float)on[M_DIST];
-  v[SFX_HOLD] = floorf(1.0f + 96.0f * drive * drive);
-  v[SFX_DIST_MIX] = 100.0f * param(d, P_DIST_WET);
-  v[SFX_EQ_ON] = (float)on[M_EQ];
-  v[SFX_LO_FREQ] = eq_freq(param(d, P_EQ_FREQ_L));
-  v[SFX_LO_GAIN] = (param(d, P_EQ_VOL_L) - 0.5f) * 48.0f;
-  v[SFX_LO_Q] = eq_q(param(d, P_EQ_Q_L));
-  v[SFX_HI_FREQ] = eq_freq(param(d, P_EQ_FREQ_H));
-  v[SFX_HI_GAIN] = (param(d, P_EQ_VOL_H) - 0.5f) * 48.0f;
-  v[SFX_HI_Q] = eq_q(param(d, P_EQ_Q_H));
-  v[SFX_FIL_ON] = (float)on[M_FIL];
-  const int bank = index_of(param(d, P_FIL_TYPE), 96) == TYPE_FORMANT_I;
-  v[SFX_FIL_TYPE] = bank ? SFX_BANK : SFX_COMB;
-  v[SFX_FIL_MIX] = 100.0f * param(d, P_FIL_WET);
-  v[SFX_COMB_FREQ] = 8.183f * expf(7.39171f * param(d, P_FIL_FREQ));
+
+  const float drive = param(data, P_DIST_DRIVE);
+  values[SFX_DIST_ON] = (float)on[M_DIST];
+  values[SFX_HOLD] = floorf(1.0f + 96.0f * drive * drive);
+  values[SFX_DIST_MIX] = 100.0f * param(data, P_DIST_WET);
+  values[SFX_EQ_ON] = (float)on[M_EQ];
+  values[SFX_LO_FREQ] = eq_freq(param(data, P_EQ_FREQ_L));
+  values[SFX_LO_GAIN] = (param(data, P_EQ_VOL_L) - 0.5f) * 48.0f;
+  values[SFX_LO_Q] = eq_q(param(data, P_EQ_Q_L));
+  values[SFX_HI_FREQ] = eq_freq(param(data, P_EQ_FREQ_H));
+  values[SFX_HI_GAIN] = (param(data, P_EQ_VOL_H) - 0.5f) * 48.0f;
+  values[SFX_HI_Q] = eq_q(param(data, P_EQ_Q_H));
+  values[SFX_FIL_ON] = (float)on[M_FIL];
+  const int bank = index_of(param(data, P_FIL_TYPE), 96) == TYPE_FORMANT_I;
+
+  values[SFX_FIL_TYPE] = bank ? SFX_BANK : SFX_COMB;
+  values[SFX_FIL_MIX] = 100.0f * param(data, P_FIL_WET);
+  values[SFX_COMB_FREQ] = 8.183f * expf(7.39171f * param(data, P_FIL_FREQ));
+
   for (int k = 0; k < SFX_FORMANTS; k++) {
-    v[SFX_FORMANT + 2 * k] = FORMANT[k][0];
-    v[SFX_FORMANT + 2 * k + 1] = FORMANT[k][1];
+    values[SFX_FORMANT + 2 * k] = FORMANT[k][0];
+    values[SFX_FORMANT + 2 * k + 1] = FORMANT[k][1];
   }
-  v[SFX_FORMANT_GAIN] = (float)(20.0 * log10(FORMANT_GAIN));
-  const float master = param(d, P_MASTER);
-  v[SFX_OUTPUT] = master > 0.0f ? 60.0f * log10f(master / 0.7f) : -24.0f;
+
+  values[SFX_FORMANT_GAIN] = (float)(20.0 * log10(FORMANT_GAIN));
+  const float master = param(data, P_MASTER);
+
+  values[SFX_OUTPUT] = master > 0.0f ? 60.0f * log10f(master / 0.7f) : -24.0f;
   for (uint32_t i = 0; i < SFX_PARAMS; i++) {
-    const DAW_PARAM_INFO *in = &dev->type->params[i];
-    daw_device_set(dev, in->name, fminf(fmaxf(v[i], in->min), in->max));
+    const DAW_PARAM_INFO *info = &multifx->type->params[i];
+    daw_device_set(multifx, info->name,
+                   fminf(fmaxf(values[i], info->min), info->max));
   }
-  daw_flp_report(b->doc, "SerumFX (VST2): our Multi FX (%s%s%s)",
+
+  daw_flp_report(build->doc, "SerumFX (VST2): our Multi FX (%s%s%s)",
                  on[M_DIST] ? "Distortion's Downsample, " : "",
                  on[M_EQ] ? "EQ, " : "",
                  !on[M_FIL] ? "no filter"
                  : bank     ? "Formant-I as five band-passes"
                             : "Flg +");
-  free(d);
-  return dev;
+  free(data);
+  return multifx;
 }

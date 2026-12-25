@@ -80,59 +80,68 @@ typedef struct {
   DAW_MON_TAP tap;                /* what it puts out, for its spectrum */
 } GEQ;
 
-static size_t geq_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t geq_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(GEQ);
 }
 
-static void geq_init(void *st, const DAW_SETUP *s, const void *data) {
+static void geq_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  GEQ *e = st;
-  e->rate = s->rate;
-  e->p[GEQ_MODE] = 1.0f;
-  e->p[GEQ_AMOUNT] = 100.0f;
-  e->twin = 1;
-  e->dirty = 1;
-  udsp_geq_init(&e->q, s->rate);
+  GEQ *geq = state;
+
+  geq->rate = setup->rate;
+  geq->p[GEQ_MODE] = 1.0f;
+  geq->p[GEQ_AMOUNT] = 100.0f;
+  geq->twin = 1;
+  geq->dirty = 1;
+  udsp_geq_init(&geq->q, setup->rate);
+
   for (int c = 0; c < 2; c++) {
     for (int i = 0; i < GEQ_BANDS; i++) {
-      udsp_eq_reset(&e->band[c][i]);
-      udsp_geq_band(&e->q, i, 0.0f, &e->band[c][i]);
+      udsp_eq_reset(&geq->band[c][i]);
+      udsp_geq_band(&geq->q, i, 0.0f, &geq->band[c][i]);
     }
   }
-  udsp_smooth_init(&e->out, 1.0f, daw_fx_smooth_frames(s->rate));
+
+  udsp_smooth_init(&geq->out, 1.0f, daw_fx_smooth_frames(setup->rate));
 }
 
-static void geq_set(void *st, uint32_t i, float x) {
-  GEQ *e = st;
-  e->p[i] = x;
+static void geq_set(void *state, uint32_t i, float x) {
+  GEQ *geq = state;
+  geq->p[i] = x;
+
   if (i == GEQ_OUTPUT) {
-    daw_fx_glide(&e->out, daw_fx_db(x), e->solved);
-  } else if (i != GEQ_MODE) {
-    e->dirty = 1;
+    daw_fx_glide(&geq->out, daw_fx_db(x), geq->solved);
+  }
+
+  else if (i != GEQ_MODE) {
+    geq->dirty = 1;
   }
 }
 
-static int ramping(const UDSP_EQ_BAND *b) {
+static int ramping(const UDSP_EQ_BAND *eq_band) {
   for (int i = 0; i < GEQ_BANDS; i++) {
-    if (b[i].ramp) {
+    if (eq_band[i].ramp) {
       return 1;
     }
   }
+
   return 0;
 }
 
 /* chain c's states from left / right to mid / side (h 0.5) or back (1):
  * the bells are linear, so a state is the channels' states mixed alike */
-static void convert(GEQ *e, int c, float h) {
+static void convert(GEQ *geq, int c, float h) {
   for (int i = 0; i < GEQ_BANDS; i++) {
-    UDSP_EQ_BAND *b = &e->band[c][i];
+    UDSP_EQ_BAND *eq_band = &geq->band[c][i];
     for (int s = 0; s < UDSP_EQ_STAGES; s++) {
-      float *v[2] = {b->ic1[s], b->ic2[s]};
+      float *values[2] = {eq_band->ic1[s], eq_band->ic2[s]};
       for (int k = 0; k < 2; k++) {
-        const float x = v[k][0], y = v[k][1];
-        v[k][0] = (x + y) * h;
-        v[k][1] = (x - y) * h;
+        const float x = values[k][0];
+        const float y = values[k][1];
+
+        values[k][0] = (x + y) * h;
+        values[k][1] = (x - y) * h;
       }
     }
   }
@@ -140,157 +149,185 @@ static void convert(GEQ *e, int c, float h) {
 
 /* back to one chain: chain 1's second channel into chain 0's, both
  * channels left and right again */
-static void join(GEQ *e) {
+static void join(GEQ *geq) {
   for (int i = 0; i < GEQ_BANDS; i++) {
     for (int s = 0; s < UDSP_EQ_STAGES; s++) {
-      e->band[0][i].ic1[s][1] = e->band[1][i].ic1[s][1];
-      e->band[0][i].ic2[s][1] = e->band[1][i].ic2[s][1];
+      geq->band[0][i].ic1[s][1] = geq->band[1][i].ic1[s][1];
+      geq->band[0][i].ic2[s][1] = geq->band[1][i].ic2[s][1];
     }
   }
-  if (e->domain) {
-    convert(e, 0, 1.0f);
+
+  if (geq->domain) {
+    convert(geq, 0, 1.0f);
   }
-  e->joining = 0;
-  e->twin = 1;
+
+  geq->joining = 0;
+  geq->twin = 1;
 }
 
 /* the curves solved into the bells: at once the first time, else
  * ramping over the glide */
-static void solve(GEQ *e) {
-  const float k = e->p[GEQ_AMOUNT] * 0.01f;
+static void solve(GEQ *geq) {
+  const float factor = geq->p[GEQ_AMOUNT] * 0.01f;
   float t[2][GEQ_BANDS];
+
   for (int i = 0; i < GEQ_BANDS; i++) {
-    t[0][i] = e->p[GEQ_A0 + i] * k;
-    t[1][i] = e->p[GEQ_B0 + i] * k;
+    t[0][i] = geq->p[GEQ_A0 + i] * factor;
+    t[1][i] = geq->p[GEQ_B0 + i] * factor;
   }
+
   const int alike = !memcmp(t[0], t[1], sizeof t[0]);
-  udsp_geq_solve(&e->q, t[0], e->gain[0]);
+  udsp_geq_solve(&geq->q, t[0], geq->gain[0]);
+
   if (alike) {
-    memcpy(e->gain[1], e->gain[0], sizeof e->gain[0]);
-  } else {
-    udsp_geq_solve(&e->q, t[1], e->gain[1]);
+    memcpy(geq->gain[1], geq->gain[0], sizeof geq->gain[0]);
   }
+
+  else {
+    udsp_geq_solve(&geq->q, t[1], geq->gain[1]);
+  }
+
   /* parting: chain 1 takes up from chain 0, where both channels ran */
-  if (e->twin && !alike) {
-    e->domain = e->p[GEQ_MODE] >= 0.5f;
-    if (e->domain) {
-      convert(e, 0, 0.5f);
+  if (geq->twin && !alike) {
+    geq->domain = geq->p[GEQ_MODE] >= 0.5f;
+    if (geq->domain) {
+      convert(geq, 0, 0.5f);
     }
-    memcpy(e->band[1], e->band[0], sizeof e->band[0]);
-    e->twin = 0;
+
+    memcpy(geq->band[1], geq->band[0], sizeof geq->band[0]);
+    geq->twin = 0;
   }
-  const uint32_t glide = e->solved ? daw_fx_smooth_frames(e->rate) : 0;
-  for (int c = 0; c < (e->twin ? 1 : 2); c++) {
+
+  const uint32_t glide = geq->solved ? daw_fx_smooth_frames(geq->rate) : 0;
+  for (int c = 0; c < (geq->twin ? 1 : 2); c++) {
     for (int i = 0; i < GEQ_BANDS; i++) {
       UDSP_EQ_BAND to;
-      udsp_geq_band(&e->q, i, e->gain[c][i], &to);
-      udsp_eq_ramp(&e->band[c][i], &to, glide);
+      udsp_geq_band(&geq->q, i, geq->gain[c][i], &to);
+      udsp_eq_ramp(&geq->band[c][i], &to, glide);
     }
   }
-  e->joining = !e->twin && alike;
-  e->solved = 1;
-  e->dirty = 0;
+
+  geq->joining = !geq->twin && alike;
+  geq->solved = 1;
+  geq->dirty = 0;
 }
 
 /* chain c's bells in series over io, the flat ones (0 dB, settled) left
  * out */
-static void run(GEQ *e, int c, float *io, uint32_t frames) {
+static void run(GEQ *geq, int c, float *io, uint32_t frames) {
   UDSP_EQ_BAND *on[GEQ_BANDS];
-  int n = 0;
+  int count = 0;
+
   for (int i = 0; i < GEQ_BANDS; i++) {
-    UDSP_EQ_BAND *b = &e->band[c][i];
-    if (e->gain[c][i] != 0.0f || b->ramp) {
-      on[n++] = b;
+    UDSP_EQ_BAND *eq_band = &geq->band[c][i];
+    if (geq->gain[c][i] != 0.0f || eq_band->ramp) {
+      on[count++] = eq_band;
     }
   }
-  udsp_eq_chain(on, n, io, frames);
+
+  udsp_eq_chain(on, count, io, frames);
 }
 
 static void ms(float *io, uint32_t frames, float h) {
   for (uint32_t i = 0; i < frames; i++) {
-    const float l = io[2 * i], r = io[2 * i + 1];
+    const float l = io[2 * i];
+    const float r = io[2 * i + 1];
+
     io[2 * i] = (l + r) * h;
     io[2 * i + 1] = (l - r) * h;
   }
 }
 
-static void geq_render(void *st, float *io, uint32_t frames) {
-  GEQ *e = st;
+static void geq_render(void *state, float *io, uint32_t frames) {
+  GEQ *geq = state;
   while (frames) {
-    if (e->dirty && (!e->solved || e->pos == 0)) {
-      solve(e);
+    if (geq->dirty && (!geq->solved || geq->pos == 0)) {
+      solve(geq);
     }
-    if (e->joining && !ramping(e->band[0]) && !ramping(e->band[1])) {
-      join(e);
+
+    if (geq->joining && !ramping(geq->band[0]) && !ramping(geq->band[1])) {
+      join(geq);
     }
-    uint32_t k = GEQ_WINDOW - e->pos;
-    k = frames < k ? frames : k;
-    if (e->twin) {
-      run(e, 0, io, k);
-    } else {
-      const int mid_side = e->p[GEQ_MODE] >= 0.5f;
-      if (mid_side != e->domain) {
-        convert(e, 0, mid_side ? 0.5f : 1.0f);
-        convert(e, 1, mid_side ? 0.5f : 1.0f);
-        e->domain = mid_side;
+
+    uint32_t part = GEQ_WINDOW - geq->pos;
+    part = frames < part ? frames : part;
+
+    if (geq->twin) {
+      run(geq, 0, io, part);
+    }
+
+    else {
+      const int mid_side = geq->p[GEQ_MODE] >= 0.5f;
+      if (mid_side != geq->domain) {
+        convert(geq, 0, mid_side ? 0.5f : 1.0f);
+        convert(geq, 1, mid_side ? 0.5f : 1.0f);
+        geq->domain = mid_side;
       }
+
       if (mid_side) {
-        ms(io, k, 0.5f);
+        ms(io, part, 0.5f);
       }
-      memcpy(e->other, io, sizeof(float) * 2 * k);
-      run(e, 0, io, k);
-      run(e, 1, e->other, k);
-      for (uint32_t i = 0; i < k; i++) {
-        io[2 * i + 1] = e->other[2 * i + 1];
+
+      memcpy(geq->other, io, sizeof(float) * 2 * part);
+      run(geq, 0, io, part);
+      run(geq, 1, geq->other, part);
+
+      for (uint32_t i = 0; i < part; i++) {
+        io[2 * i + 1] = geq->other[2 * i + 1];
       }
+
       if (mid_side) {
-        ms(io, k, 1.0f);
+        ms(io, part, 1.0f);
       }
     }
+
     uint32_t i = 0;
-    for (; i < k && !udsp_smooth_settled(&e->out); i++) {
-      const float g = udsp_smooth_next(&e->out);
-      io[2 * i] *= g;
-      io[2 * i + 1] *= g;
+    for (; i < part && !udsp_smooth_settled(&geq->out); i++) {
+      const float gain = udsp_smooth_next(&geq->out);
+      io[2 * i] *= gain;
+      io[2 * i + 1] *= gain;
     }
-    if (e->out.value != 1.0f) {
-      udsp_gain_stereo(io + 2 * i, k - i, e->out.value, e->out.value);
+
+    if (geq->out.value != 1.0f) {
+      udsp_gain_stereo(io + 2 * i, part - i, geq->out.value, geq->out.value);
     }
-    io += 2 * k;
-    frames -= k;
-    e->pos = (e->pos + k) % GEQ_WINDOW;
+
+    io += 2 * part;
+    frames -= part;
+    geq->pos = (geq->pos + part) % GEQ_WINDOW;
   }
 }
 
 static const DAW_SPLIT SPLIT = {geq_set, NULL, geq_render, NULL};
 
-static void geq_process(void *st, const DAW_PROCESS *p) {
-  daw_process_split(st, p, &SPLIT);
-  daw_mon_tap_write(&((GEQ *)st)->tap, p->io, p->frames);
+static void geq_process(void *state, const DAW_PROCESS *proc) {
+  daw_process_split(state, proc, &SPLIT);
+  daw_mon_tap_write(&((GEQ *)state)->tap, proc->io, proc->frames);
 }
 
 DAW_MON_TAP *daw_graphiceq_tap(const void *state) {
   return &((GEQ *)(uintptr_t)state)->tap;
 }
 
-static void geq_idle(void *st, uint32_t frames) {
-  GEQ *e = st;
-  e->pos = (uint32_t)((e->pos + frames) % GEQ_WINDOW);
+static void geq_idle(void *state, uint32_t frames) {
+  GEQ *geq = state;
+  geq->pos = (uint32_t)((geq->pos + frames) % GEQ_WINDOW);
 }
 
 /* the lowest bell (20 Hz, Q 2.1) rings for Q / (pi f) ~ 34 ms an e: a
  * generous bound */
-static uint32_t geq_tail(const void *st) {
-  const GEQ *e = st;
-  return e->rate / 2;
+static uint32_t geq_tail(const void *state) {
+  const GEQ *geq = state;
+  return geq->rate / 2;
 }
 
 /* both curves' bands, A's first; the selected curve's on the picture */
-#define BANDS(c)                                                               \
-  c + 0, c + 1, c + 2, c + 3, c + 4, c + 5, c + 6, c + 7, c + 8, c + 9,        \
-      c + 10, c + 11, c + 12, c + 13, c + 14, c + 15, c + 16, c + 17, c + 18,  \
-      c + 19, c + 20, c + 21, c + 22, c + 23, c + 24, c + 25, c + 26, c + 27,  \
-      c + 28, c + 29, c + 30
+#define BANDS(first)                                                           \
+  first + 0, first + 1, first + 2, first + 3, first + 4, first + 5, first + 6, \
+      first + 7, first + 8, first + 9, first + 10, first + 11, first + 12,     \
+      first + 13, first + 14, first + 15, first + 16, first + 17, first + 18,  \
+      first + 19, first + 20, first + 21, first + 22, first + 23, first + 24,  \
+      first + 25, first + 26, first + 27, first + 28, first + 29, first + 30
 static const uint32_t HANDLES[] = {BANDS(GEQ_A0), BANDS(GEQ_B0)};
 static const DAW_PICTURE PICTURES[] = {
     {G_OUT, DAW_PICTURE_BARS, 0, 3, HANDLES, N(HANDLES), G_A, 2}};

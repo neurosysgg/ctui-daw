@@ -14,64 +14,76 @@ static const GUID SUB_PCM = {
 
 /* --- the control thread: opening ----------------------------------------- */
 
-static void utf8(const WCHAR *s, char *out, size_t cap) {
+static void utf8(const WCHAR *wchar, char *out, size_t cap) {
   out[0] = '\0';
-  if (s && !WideCharToMultiByte(CP_UTF8, 0, s, -1, out, (int)cap, NULL, NULL)) {
+  if (wchar &&
+      !WideCharToMultiByte(CP_UTF8, 0, wchar, -1, out, (int)cap, NULL, NULL)) {
     out[cap - 1] = '\0';
   }
 }
 
-int daw_wasapi_dev_id(IMMDevice *d, char *out, size_t cap) {
+int daw_wasapi_dev_id(IMMDevice *device, char *out, size_t cap) {
   WCHAR *id = NULL;
   out[0] = '\0';
-  if (SUCCEEDED(IMMDevice_GetId(d, &id))) {
+
+  if (SUCCEEDED(IMMDevice_GetId(device, &id))) {
     utf8(id, out, cap);
     CoTaskMemFree(id);
   }
+
   return out[0] != '\0';
 }
 
-void daw_wasapi_dev_desc(IMMDevice *d, char *out, size_t cap) {
+void daw_wasapi_dev_desc(IMMDevice *device, char *out, size_t cap) {
   IPropertyStore *ps = NULL;
   out[0] = '\0';
-  if (SUCCEEDED(IMMDevice_OpenPropertyStore(d, STGM_READ, &ps))) {
-    PROPVARIANT v;
-    PropVariantInit(&v);
-    if (SUCCEEDED(IPropertyStore_GetValue(ps, &PKEY_Device_FriendlyName, &v)) &&
-        v.vt == VT_LPWSTR) {
-      utf8(v.pwszVal, out, cap);
+
+  if (SUCCEEDED(IMMDevice_OpenPropertyStore(device, STGM_READ, &ps))) {
+    PROPVARIANT prop;
+    PropVariantInit(&prop);
+
+    if (SUCCEEDED(
+            IPropertyStore_GetValue(ps, &PKEY_Device_FriendlyName, &prop)) &&
+        prop.vt == VT_LPWSTR) {
+      utf8(prop.pwszVal, out, cap);
     }
-    PropVariantClear(&v);
+
+    PropVariantClear(&prop);
     IPropertyStore_Release(ps);
   }
+
   if (!out[0]) {
     snprintf(out, cap, "Audio device");
   }
 }
 
-HRESULT daw_wasapi_activate(IMMDevice *d, IAudioClient **c) {
-  if (*c) {
-    IAudioClient_Release(*c); /* a refused Initialize leaves it spent */
-    *c = NULL;
+HRESULT daw_wasapi_activate(IMMDevice *device, IAudioClient **client) {
+  if (*client) {
+    IAudioClient_Release(*client); /* a refused Initialize leaves it spent */
+    *client = NULL;
   }
-  return IMMDevice_Activate(d, &IID_IAudioClient, CLSCTX_ALL, NULL, (void **)c);
+
+  return IMMDevice_Activate(device, &IID_IAudioClient, CLSCTX_ALL, NULL,
+                            (void **)client);
 }
 
 static WAVEFORMATEXTENSIBLE format(uint32_t rate, uint32_t channels, DWORD mask,
-                                   SAMPLE s, WORD valid) {
-  WAVEFORMATEXTENSIBLE f = {0};
-  const WORD bytes = (WORD)daw_wasapi_sample_bytes(s);
-  f.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-  f.Format.nChannels = (WORD)channels;
-  f.Format.nSamplesPerSec = rate;
-  f.Format.wBitsPerSample = (WORD)(8 * bytes);
-  f.Format.nBlockAlign = (WORD)(channels * bytes);
-  f.Format.nAvgBytesPerSec = rate * f.Format.nBlockAlign;
-  f.Format.cbSize = sizeof f - sizeof f.Format;
-  f.Samples.wValidBitsPerSample = valid;
-  f.dwChannelMask = mask;
-  f.SubFormat = s == S_F32 ? SUB_FLOAT : SUB_PCM;
-  return f;
+                                   SAMPLE sample, WORD valid) {
+  WAVEFORMATEXTENSIBLE format = {0};
+  const WORD bytes = (WORD)daw_wasapi_sample_bytes(sample);
+
+  format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+  format.Format.nChannels = (WORD)channels;
+  format.Format.nSamplesPerSec = rate;
+  format.Format.wBitsPerSample = (WORD)(8 * bytes);
+  format.Format.nBlockAlign = (WORD)(channels * bytes);
+  format.Format.nAvgBytesPerSec = rate * format.Format.nBlockAlign;
+  format.Format.cbSize = sizeof format - sizeof format.Format;
+  format.Samples.wValidBitsPerSample = valid;
+  format.dwChannelMask = mask;
+  format.SubFormat = sample == S_F32 ? SUB_FLOAT : SUB_PCM;
+
+  return format;
 }
 
 static DWORD default_mask(uint32_t channels) {
@@ -80,181 +92,224 @@ static DWORD default_mask(uint32_t channels) {
                          : 0;
 }
 
-static int is_f32(const WAVEFORMATEX *f) {
-  return f->wBitsPerSample == 32 &&
-         (f->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
-          (f->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
-           IsEqualGUID(&((const WAVEFORMATEXTENSIBLE *)f)->SubFormat,
+static int is_f32(const WAVEFORMATEX *format) {
+  return format->wBitsPerSample == 32 &&
+         (format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
+          (format->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+           IsEqualGUID(&((const WAVEFORMATEXTENSIBLE *)format)->SubFormat,
                        &SUB_FLOAT)));
 }
 
-static uint32_t frames_of(REFERENCE_TIME t, uint32_t rate) {
-  return (uint32_t)((t * rate + 5000000) / 10000000);
+static uint32_t frames_of(REFERENCE_TIME duration, uint32_t rate) {
+  return (uint32_t)((duration * rate + 5000000) / 10000000);
 }
 
 static REFERENCE_TIME time_of(uint32_t frames, uint32_t rate) {
   return ((REFERENCE_TIME)frames * 10000000 + rate / 2) / rate;
 }
 
-static uint32_t up_to(uint32_t v, uint32_t step) {
-  return step ? (v + step - 1) / step * step : v;
+static uint32_t up_to(uint32_t value, uint32_t step) {
+  return step ? (value + step - 1) / step * step : value;
 }
 
 /* IAudioClient3's small periods: 1 when the stream has one */
-static int open_small(const WASAPI *w, STREAM *s, const WAVEFORMATEX *mix) {
+static int open_small(const WASAPI *w, STREAM *stream,
+                      const WAVEFORMATEX *mix) {
   IAudioClient3 *c3 = NULL;
-  UINT32 def, step, min, max, buffer = 0;
+  UINT32 def;
+  UINT32 step;
+  UINT32 min;
+  UINT32 max;
+  UINT32 buffer = 0;
+
   if (mix->nSamplesPerSec != w->cfg.rate || !is_f32(mix) ||
-      FAILED(IAudioClient_QueryInterface(s->client, &IID_IAudioClient3,
+      FAILED(IAudioClient_QueryInterface(stream->client, &IID_IAudioClient3,
                                          (void **)&c3))) {
     return 0;
   }
+
   int ok = SUCCEEDED(IAudioClient3_GetSharedModeEnginePeriod(
                c3, mix, &def, &step, &min, &max)) &&
            w->cfg.quantum <= max;
   if (ok) {
     const uint32_t want = up_to(w->cfg.quantum, step);
     const uint32_t p = want < min ? min : want > max ? max : want;
+
     ok = SUCCEEDED(IAudioClient3_InitializeSharedAudioStream(
-             c3, s->event ? AUDCLNT_STREAMFLAGS_EVENTCALLBACK : 0, p, mix,
+             c3, stream->event ? AUDCLNT_STREAMFLAGS_EVENTCALLBACK : 0, p, mix,
              NULL)) &&
-         SUCCEEDED(IAudioClient_GetBufferSize(s->client, &buffer)) &&
+         SUCCEEDED(IAudioClient_GetBufferSize(stream->client, &buffer)) &&
          buffer >= 2 * p;
-    s->period = s->chunk = p;
-    s->buffer = buffer;
+    stream->period = stream->chunk = p;
+    stream->buffer = buffer;
   }
+
   IAudioClient3_Release(c3);
   return ok;
 }
 
-static HRESULT open_shared(const WASAPI *w, STREAM *s, IMMDevice *d) {
+static HRESULT open_shared(const WASAPI *w, STREAM *stream, IMMDevice *device) {
   const uint32_t rate = w->cfg.rate;
   WAVEFORMATEX *mix = NULL;
-  HRESULT hr = daw_wasapi_activate(d, &s->client);
-  if (FAILED(hr) || FAILED(hr = IAudioClient_GetMixFormat(s->client, &mix))) {
+  HRESULT hr = daw_wasapi_activate(device, &stream->client);
+
+  if (FAILED(hr) ||
+      FAILED(hr = IAudioClient_GetMixFormat(stream->client, &mix))) {
     return hr;
   }
-  s->sample = S_F32;
-  s->channels = mix->nChannels;
-  if (open_small(w, s, mix)) {
+
+  stream->sample = S_F32;
+  stream->channels = mix->nChannels;
+
+  if (open_small(w, stream, mix)) {
     CoTaskMemFree(mix);
     return S_OK;
   }
+
   const DWORD mask = mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE
                          ? ((WAVEFORMATEXTENSIBLE *)(void *)mix)->dwChannelMask
                          : default_mask(mix->nChannels);
   const int convert = mix->nSamplesPerSec != rate || !is_f32(mix);
   CoTaskMemFree(mix);
   REFERENCE_TIME per = 0;
-  if (FAILED(hr = daw_wasapi_activate(d, &s->client)) ||
-      FAILED(hr = IAudioClient_GetDevicePeriod(s->client, &per, NULL))) {
+
+  if (FAILED(hr = daw_wasapi_activate(device, &stream->client)) ||
+      FAILED(hr = IAudioClient_GetDevicePeriod(stream->client, &per, NULL))) {
     return hr;
   }
-  s->period = frames_of(per, rate);
-  s->period = s->period ? s->period : rate / 100;
-  s->chunk = up_to(w->cfg.quantum, s->period);
+
+  stream->period = frames_of(per, rate);
+  stream->period = stream->period ? stream->period : rate / 100;
+  stream->chunk = up_to(w->cfg.quantum, stream->period);
   /* an input is read once a cycle: room for one that's late */
-  const uint32_t ask = s->event ? s->chunk + s->period : 4 * s->chunk;
-  const WAVEFORMATEXTENSIBLE f = format(rate, s->channels, mask, S_F32, 32);
-  const DWORD flags = (s->event ? AUDCLNT_STREAMFLAGS_EVENTCALLBACK : 0) |
+  const uint32_t ask =
+      stream->event ? stream->chunk + stream->period : 4 * stream->chunk;
+  const WAVEFORMATEXTENSIBLE the_format =
+      format(rate, stream->channels, mask, S_F32, 32);
+  const DWORD flags = (stream->event ? AUDCLNT_STREAMFLAGS_EVENTCALLBACK : 0) |
                       (convert ? AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
                                      AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
                                : 0);
-  hr = IAudioClient_Initialize(s->client, AUDCLNT_SHAREMODE_SHARED, flags,
-                               time_of(ask, rate), 0, &f.Format, NULL);
-  if (FAILED(hr) ||
-      FAILED(hr = IAudioClient_GetBufferSize(s->client, &s->buffer))) {
+
+  hr = IAudioClient_Initialize(stream->client, AUDCLNT_SHAREMODE_SHARED, flags,
+                               time_of(ask, rate), 0, &the_format.Format, NULL);
+  if (FAILED(hr) || FAILED(hr = IAudioClient_GetBufferSize(stream->client,
+                                                           &stream->buffer))) {
     return hr;
   }
-  if (s->event && s->buffer < s->chunk + s->period) {
-    if (s->buffer < 2 * s->period) {
-      s->period = s->buffer / 2;
+
+  if (stream->event && stream->buffer < stream->chunk + stream->period) {
+    if (stream->buffer < 2 * stream->period) {
+      stream->period = stream->buffer / 2;
     }
-    s->chunk = s->period;
+
+    stream->chunk = stream->period;
   }
+
   return S_OK;
 }
 
-static HRESULT open_exclusive(const WASAPI *w, STREAM *s, IMMDevice *d) {
+static HRESULT open_exclusive(const WASAPI *w, STREAM *stream,
+                              IMMDevice *device) {
   static const struct {
     SAMPLE s;
     WORD valid;
   } TRY[] = {{S_F32, 32}, {S_I32, 32}, {S_I32, 24}, {S_I24, 24}, {S_I16, 16}};
   const uint32_t rate = w->cfg.rate;
   WAVEFORMATEX *mix = NULL;
-  HRESULT hr = daw_wasapi_activate(d, &s->client);
-  if (FAILED(hr) || FAILED(hr = IAudioClient_GetMixFormat(s->client, &mix))) {
+  HRESULT hr = daw_wasapi_activate(device, &stream->client);
+
+  if (FAILED(hr) ||
+      FAILED(hr = IAudioClient_GetMixFormat(stream->client, &mix))) {
     return hr;
   }
+
   /* stereo, else as many channels as the mixer gives it (an interface that
    * only takes all of its outputs at once) */
   const uint32_t channels[2] = {2, mix->nChannels};
   CoTaskMemFree(mix);
-  WAVEFORMATEXTENSIBLE f;
+  WAVEFORMATEXTENSIBLE the_format;
   int found = 0;
+
   for (int c = 0; c < 2 && !found; c++) {
     for (size_t i = 0; i < sizeof TRY / sizeof TRY[0] && !found; i++) {
-      f = format(rate, channels[c], default_mask(channels[c]), TRY[i].s,
-                 TRY[i].valid);
-      found =
-          IAudioClient_IsFormatSupported(s->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
-                                         &f.Format, NULL) == S_OK;
-      s->sample = TRY[i].s;
-      s->channels = channels[c];
+      the_format = format(rate, channels[c], default_mask(channels[c]),
+                          TRY[i].s, TRY[i].valid);
+      found = IAudioClient_IsFormatSupported(stream->client,
+                                             AUDCLNT_SHAREMODE_EXCLUSIVE,
+                                             &the_format.Format, NULL) == S_OK;
+      stream->sample = TRY[i].s;
+      stream->channels = channels[c];
     }
   }
+
   if (!found) {
     return AUDCLNT_E_UNSUPPORTED_FORMAT;
   }
-  REFERENCE_TIME min = 0, per = time_of(w->cfg.quantum, rate);
-  if (FAILED(hr = IAudioClient_GetDevicePeriod(s->client, NULL, &min))) {
+
+  REFERENCE_TIME min = 0;
+  REFERENCE_TIME per = time_of(w->cfg.quantum, rate);
+
+  if (FAILED(hr = IAudioClient_GetDevicePeriod(stream->client, NULL, &min))) {
     return hr;
   }
+
   per = per < min ? min : per;
-  hr = IAudioClient_Initialize(s->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
+  hr = IAudioClient_Initialize(stream->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
                                AUDCLNT_STREAMFLAGS_EVENTCALLBACK, per, per,
-                               &f.Format, NULL);
+                               &the_format.Format, NULL);
+
   if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
     /* the size it would take, asked for by a client anew */
-    if (FAILED(hr = IAudioClient_GetBufferSize(s->client, &s->buffer)) ||
-        FAILED(hr = daw_wasapi_activate(d, &s->client))) {
+    if (FAILED(
+            hr = IAudioClient_GetBufferSize(stream->client, &stream->buffer)) ||
+        FAILED(hr = daw_wasapi_activate(device, &stream->client))) {
       return hr;
     }
-    per = time_of(s->buffer, rate);
-    hr = IAudioClient_Initialize(s->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
+
+    per = time_of(stream->buffer, rate);
+    hr = IAudioClient_Initialize(stream->client, AUDCLNT_SHAREMODE_EXCLUSIVE,
                                  AUDCLNT_STREAMFLAGS_EVENTCALLBACK, per, per,
-                                 &f.Format, NULL);
+                                 &the_format.Format, NULL);
   }
-  if (FAILED(hr) ||
-      FAILED(hr = IAudioClient_GetBufferSize(s->client, &s->buffer))) {
+
+  if (FAILED(hr) || FAILED(hr = IAudioClient_GetBufferSize(stream->client,
+                                                           &stream->buffer))) {
     return hr;
   }
-  s->exclusive = 1;
-  s->period = s->chunk = s->buffer;
+
+  stream->exclusive = 1;
+  stream->period = stream->chunk = stream->buffer;
   return S_OK;
 }
 
-void daw_wasapi_close(STREAM *s) {
-  if (!s) {
+void daw_wasapi_close(STREAM *stream) {
+  if (!stream) {
     return;
   }
-  if (s->client) {
-    IAudioClient_Stop(s->client);
+
+  if (stream->client) {
+    IAudioClient_Stop(stream->client);
   }
-  if (s->render) {
-    IAudioRenderClient_Release(s->render);
+
+  if (stream->render) {
+    IAudioRenderClient_Release(stream->render);
   }
-  if (s->capture) {
-    IAudioCaptureClient_Release(s->capture);
+
+  if (stream->capture) {
+    IAudioCaptureClient_Release(stream->capture);
   }
-  if (s->client) {
-    IAudioClient_Release(s->client);
+
+  if (stream->client) {
+    IAudioClient_Release(stream->client);
   }
-  if (s->event) {
-    CloseHandle(s->event);
+
+  if (stream->event) {
+    CloseHandle(stream->event);
   }
-  free(s->ring);
-  free(s);
+
+  free(stream->ring);
+  free(stream);
 }
 
 static const char *why(HRESULT hr) {
@@ -274,62 +329,81 @@ static const char *why(HRESULT hr) {
   }
 }
 
-/* d opened, an output (started by the realtime thread) or an input
+/* `device` opened, an output (started by the realtime thread) or an input
  * (running); NULL and the reason in err */
-STREAM *daw_wasapi_open(WASAPI *w, IMMDevice *d, int output, char *err,
+STREAM *daw_wasapi_open(WASAPI *w, IMMDevice *device, int output, char *err,
                         size_t errlen) {
-  STREAM *s = calloc(1, sizeof *s);
+  STREAM *stream = calloc(1, sizeof *stream);
   HRESULT hr = E_OUTOFMEMORY;
-  if (!s) {
+
+  if (!stream) {
     snprintf(err, errlen, "out of memory");
     return NULL;
   }
-  daw_wasapi_dev_id(d, s->id, sizeof s->id);
-  daw_wasapi_dev_desc(d, s->desc, sizeof s->desc);
+
+  daw_wasapi_dev_id(device, stream->id, sizeof stream->id);
+  daw_wasapi_dev_desc(device, stream->desc, sizeof stream->desc);
+
   if (output) {
-    s->event = CreateEventW(NULL, FALSE, FALSE, NULL);
-    if (s->event) {
-      hr = w->exclusive ? open_exclusive(w, s, d) : open_shared(w, s, d);
+    stream->event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (stream->event) {
+      hr = w->exclusive ? open_exclusive(w, stream, device)
+                        : open_shared(w, stream, device);
     }
+
     if (SUCCEEDED(hr)) {
-      hr = IAudioClient_SetEventHandle(s->client, s->event);
+      hr = IAudioClient_SetEventHandle(stream->client, stream->event);
     }
+
     if (SUCCEEDED(hr)) {
-      hr = IAudioClient_GetService(s->client, &IID_IAudioRenderClient,
-                                   (void **)&s->render);
+      hr = IAudioClient_GetService(stream->client, &IID_IAudioRenderClient,
+                                   (void **)&stream->render);
     }
-  } else {
-    hr = open_shared(w, s, d);
-    s->ring = SUCCEEDED(hr)
-                  ? calloc((size_t)IN_RING * s->channels, sizeof *s->ring)
-                  : NULL;
-    if (SUCCEEDED(hr) && !s->ring) {
+  }
+
+  else {
+    hr = open_shared(w, stream, device);
+    stream->ring = SUCCEEDED(hr) ? calloc((size_t)IN_RING * stream->channels,
+                                          sizeof *stream->ring)
+                                 : NULL;
+
+    if (SUCCEEDED(hr) && !stream->ring) {
       hr = E_OUTOFMEMORY;
     }
+
     if (SUCCEEDED(hr)) {
-      hr = IAudioClient_GetService(s->client, &IID_IAudioCaptureClient,
-                                   (void **)&s->capture);
+      hr = IAudioClient_GetService(stream->client, &IID_IAudioCaptureClient,
+                                   (void **)&stream->capture);
     }
+
     if (SUCCEEDED(hr)) {
-      hr = IAudioClient_Start(s->client);
+      hr = IAudioClient_Start(stream->client);
     }
   }
-  if (SUCCEEDED(hr) && (s->chunk == 0 || s->chunk > MAX_FRAMES)) {
+
+  if (SUCCEEDED(hr) && (stream->chunk == 0 || stream->chunk > MAX_FRAMES)) {
     hr = AUDCLNT_E_BUFFER_SIZE_ERROR;
   }
+
   if (FAILED(hr)) {
     const char *said = why(hr);
     if (said) {
-      snprintf(err, errlen, "%.60s: %s", s->desc, said);
-    } else {
-      snprintf(err, errlen, "%.60s: error 0x%08lx", s->desc, (unsigned long)hr);
+      snprintf(err, errlen, "%.60s: %s", stream->desc, said);
     }
-    daw_wasapi_close(s);
+
+    else {
+      snprintf(err, errlen, "%.60s: error 0x%08lx", stream->desc,
+               (unsigned long)hr);
+    }
+
+    daw_wasapi_close(stream);
     return NULL;
   }
-  REFERENCE_TIME l = 0;
-  if (SUCCEEDED(IAudioClient_GetStreamLatency(s->client, &l))) {
-    s->latency = frames_of(l, w->cfg.rate);
+
+  REFERENCE_TIME duration = 0;
+  if (SUCCEEDED(IAudioClient_GetStreamLatency(stream->client, &duration))) {
+    stream->latency = frames_of(duration, w->cfg.rate);
   }
-  return s;
+
+  return stream;
 }

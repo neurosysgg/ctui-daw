@@ -183,15 +183,15 @@ enum {
   FM_DSTS = FM_DST_AMT1 + FM_MOD_ROWS,
 };
 
-/* algorithm a (0 .. 10): which operators modulate each (a bit per
+/* algorithm `at` (0 .. 10): which operators modulate each (a bit per
  * operator, A the lowest) into mods[FM_OPS], and which are heard -- an
  * operator is modulated only by ones after it (D the top) */
-uint32_t daw_fm_algorithm(int a, uint32_t mods[FM_OPS]);
+uint32_t daw_fm_algorithm(int algorithm, uint32_t mods[FM_OPS]);
 
 extern const DAW_DEVICE_TYPE daw_fm_type;
 
 /* the voices sounding, their notes into notes (FM_VOICES of room) unless
  * NULL: for the tests and a screen */
-uint32_t daw_fm_voices(const void *st, int *notes);
+uint32_t daw_fm_voices(const void *state, int *notes);
 
 #endif

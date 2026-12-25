@@ -18,217 +18,276 @@ static void mon_path(int slot, int flip, char *out, size_t cap) {
            slot, flip);
 }
 
-static void slot_free(DAW_SCREEN_MON *m, int slot) {
-  daw_mon_view_free(m->view);
-  free(m->rgba);
-  free(m->shown);
+static void slot_free(DAW_SCREEN_MON *mon, int slot) {
+  daw_mon_view_free(mon->view);
+  free(mon->rgba);
+  free(mon->shown);
+
   for (int f = 0; f < 2; f++) {
     char path[4096];
     mon_path(slot, f, path, sizeof path);
     unlink(path);
   }
-  memset(m, 0, sizeof *m);
+
+  memset(mon, 0, sizeof *mon);
 }
 
-void daw_screen_monitors_free(SCREEN *s) {
+void daw_screen_monitors_free(SCREEN *screen) {
   for (int i = 0; i < DAW_SCREEN_MONS; i++) {
-    if (s->mon[i].view) {
-      slot_free(&s->mon[i], i);
+    if (screen->mon[i].view) {
+      slot_free(&screen->mon[i], i);
     }
   }
 }
 
-/* the slot of d, made if there's room; views long off screen go first */
-static DAW_SCREEN_MON *slot_of(SCREEN *s, const DAW_DEVICE *d) {
-  const long long tick = ++s->mon_tick;
+/* the slot of `device`, made if there's room; views long off screen go first */
+static DAW_SCREEN_MON *slot_of(SCREEN *screen, const DAW_DEVICE *device) {
+  const long long tick = ++screen->mon_tick;
   DAW_SCREEN_MON *free_slot = NULL;
+
   for (int i = 0; i < DAW_SCREEN_MONS; i++) {
-    DAW_SCREEN_MON *m = &s->mon[i];
-    if (m->view && m->id != d->id && tick - m->seen > IDLE_TICKS) {
-      slot_free(m, i);
+    DAW_SCREEN_MON *mon = &screen->mon[i];
+    if (mon->view && mon->id != device->id && tick - mon->seen > IDLE_TICKS) {
+      slot_free(mon, i);
     }
-    if (m->view && m->id == d->id) {
-      m->seen = tick;
-      return m;
+
+    if (mon->view && mon->id == device->id) {
+      mon->seen = tick;
+      return mon;
     }
-    free_slot = !m->view && !free_slot ? m : free_slot;
+
+    free_slot = !mon->view && !free_slot ? mon : free_slot;
   }
-  if (!free_slot || !(free_slot->view = daw_mon_view_new(d->type))) {
+
+  if (!free_slot || !(free_slot->view = daw_mon_view_new(device->type))) {
     return NULL;
   }
-  free_slot->id = d->id;
+
+  free_slot->id = device->id;
   free_slot->seen = tick;
   free_slot->last_ms = daw_screen_now_ms();
+
   return free_slot;
 }
 
-const void *daw_screen_instance(SCREEN *s, const DAW_DEVICE *d) {
-  const DAW_PLAN *pl = daw_engine_plan(s->e);
-  const void *st = pl ? daw_plan_state(pl, d->id) : NULL;
-  const DAW_PLAN *with = pl ? daw_plan_with(pl) : NULL;
-  return st || !with ? st : daw_plan_state(with, d->id);
+const void *daw_screen_instance(SCREEN *screen, const DAW_DEVICE *device) {
+  const DAW_PLAN *plan = daw_engine_plan(screen->e);
+  const void *state = plan ? daw_plan_state(plan, device->id) : NULL;
+  const DAW_PLAN *with = plan ? daw_plan_with(plan) : NULL;
+
+  return state || !with ? state : daw_plan_state(with, device->id);
 }
 
-static void colors(const SCREEN *s, DAW_MON_COLORS *out) {
+static void colors(const SCREEN *screen, DAW_MON_COLORS *out) {
   *out = daw_mon_colors;
-  if (s->look_on) {
-    memcpy(out->accent, s->look.color[CTUI_LOOK_ACCENT], 3);
+  if (screen->look_on) {
+    memcpy(out->accent, screen->look.color[CTUI_LOOK_ACCENT], 3);
   }
 }
 
-/* m's picture over cols x rows cells from (row, col) of the area, in
- * cw x ch px a cell: 1 shown as an image */
-static int image(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
-                 const DAW_DEVICE *d, int row, int col, int cols, int rows,
-                 int cw, int ch) {
-  const int w = cols * cw, h = rows * ch;
+/* `mon`'s picture over cols x rows cells from (row, col) of the area, in
+ * `cell_w` x ch px a cell: 1 shown as an image */
+static int image(SCREEN *screen, CTUI_COMPOSITOR *comp, DAW_SCREEN_MON *mon,
+                 const DAW_DEVICE *device, int row, int col, int cols, int rows,
+                 int cell_w, int ch) {
+  const int w = cols * cell_w;
+  const int h = rows * ch;
   const size_t bytes = (size_t)w * (size_t)h * 4;
-  if (bytes > m->cap) {
-    unsigned char *a = realloc(m->rgba, bytes), *b = realloc(m->shown, bytes);
-    m->rgba = a ? a : m->rgba;
-    m->shown = b ? b : m->shown;
-    if (!a || !b) {
+
+  if (bytes > mon->cap) {
+    unsigned char *a = realloc(mon->rgba, bytes);
+    unsigned char *buf = realloc(mon->shown, bytes);
+
+    mon->rgba = a ? a : mon->rgba;
+    mon->shown = buf ? buf : mon->shown;
+
+    if (!a || !buf) {
       return 0;
     }
-    m->cap = bytes;
-    m->w = 0;
+
+    mon->cap = bytes;
+    mon->w = 0;
   }
-  DAW_MON_COLORS mc;
-  colors(s, &mc);
-  daw_mon_view_paint(m->view, d->params, s->p->key_root, s->p->key_scale, &mc,
-                     m->rgba, w, h);
-  const int slot = (int)(m - s->mon);
+
+  DAW_MON_COLORS the_colors;
+  colors(screen, &the_colors);
+  daw_mon_view_paint(mon->view, device->params, screen->p->key_root,
+                     screen->p->key_scale, &the_colors, mon->rgba, w, h);
+  const int slot = (int)(mon - screen->mon);
   char path[4096];
   unsigned id;
+
   if (ctui_gfx_sunk()) {
     /* to a graphics sink (a window, ctui-wm): one slot, the pixels sent
      * when they change, no file */
     snprintf(path, sizeof path, "daw-mon-%d-%d", (int)getpid(), slot);
     int fresh;
     id = ctui_icon_slot(path, &fresh);
-    if (id && (fresh || m->w != w || m->h != h || m->cols != cols ||
-               memcmp(m->rgba, m->shown, bytes))) {
-      ctui_gfx_place_rgba(id, m->rgba, w, h, cols, rows);
-      s->live_drawn = 1;
-      m->w = w;
-      m->h = h;
-      m->cols = cols;
-      memcpy(m->shown, m->rgba, bytes);
+
+    if (id && (fresh || mon->w != w || mon->h != h || mon->cols != cols ||
+               memcmp(mon->rgba, mon->shown, bytes))) {
+      ctui_gfx_place_rgba(id, mon->rgba, w, h, cols, rows);
+      screen->live_drawn = 1;
+      mon->w = w;
+      mon->h = h;
+      mon->cols = cols;
+      memcpy(mon->shown, mon->rgba, bytes);
     }
-    return id ? daw_screen_area_pic(s, c, row, col, id, cols, rows) : 0;
+
+    return id ? daw_screen_area_pic(screen, comp, row, col, id, cols, rows) : 0;
   }
-  if (m->w == w && m->h == h && m->cols == cols &&
-      !memcmp(m->rgba, m->shown, bytes)) {
-    mon_path(slot, m->flip, path, sizeof path);
+
+  if (mon->w == w && mon->h == h && mon->cols == cols &&
+      !memcmp(mon->rgba, mon->shown, bytes)) {
+    mon_path(slot, mon->flip, path, sizeof path);
     id = ctui_icon_id_box(path, cols, rows);
-  } else {
+  }
+
+  else {
     /* the other file: kitty may not have read the last one yet */
-    mon_path(slot, !m->flip, path, sizeof path);
+    mon_path(slot, !mon->flip, path, sizeof path);
     daw_os_mkdir(ctui_drawn_dir(), 0700);
-    if (daw_mon_png_write(path, m->rgba, w, h) != 0) {
+
+    if (daw_mon_png_write(path, mon->rgba, w, h) != 0) {
       return 0;
     }
-    m->flip = !m->flip;
-    s->live_drawn = 1;
-    m->w = w;
-    m->h = h;
-    m->cols = cols;
-    memcpy(m->shown, m->rgba, bytes);
+
+    mon->flip = !mon->flip;
+    screen->live_drawn = 1;
+    mon->w = w;
+    mon->h = h;
+    mon->cols = cols;
+    memcpy(mon->shown, mon->rgba, bytes);
     id = ctui_icon_id_again(path, cols, rows);
   }
-  return daw_screen_area_pic(s, c, row, col, id, cols, rows);
+
+  return daw_screen_area_pic(screen, comp, row, col, id, cols, rows);
 }
 
 /* the same as half blocks, clipped to the area: 2 px a cell down */
-static void blocks(SCREEN *s, CTUI_COMPOSITOR *c, DAW_SCREEN_MON *m,
-                   const DAW_DEVICE *d, int row, int col, int cols, int rows) {
-  const int w = cols, h = rows * 2;
+static void blocks(SCREEN *screen, CTUI_COMPOSITOR *comp, DAW_SCREEN_MON *mon,
+                   const DAW_DEVICE *device, int row, int col, int cols,
+                   int rows) {
+  const int w = cols;
+  const int h = rows * 2;
   const size_t bytes = (size_t)w * (size_t)h * 4;
-  if (bytes > m->cap) {
-    unsigned char *a = realloc(m->rgba, bytes), *b = realloc(m->shown, bytes);
-    m->rgba = a ? a : m->rgba;
-    m->shown = b ? b : m->shown;
-    if (!a || !b) {
+
+  if (bytes > mon->cap) {
+    unsigned char *a = realloc(mon->rgba, bytes);
+    unsigned char *buf = realloc(mon->shown, bytes);
+
+    mon->rgba = a ? a : mon->rgba;
+    mon->shown = buf ? buf : mon->shown;
+
+    if (!a || !buf) {
       return;
     }
-    m->cap = bytes;
+
+    mon->cap = bytes;
   }
-  m->w = 0; /* the buffer's no image any more */
-  DAW_MON_COLORS mc;
-  colors(s, &mc);
-  daw_mon_view_paint(m->view, d->params, s->p->key_root, s->p->key_scale, &mc,
-                     m->rgba, w, h);
+
+  mon->w = 0; /* the buffer's no image any more */
+  DAW_MON_COLORS the_colors;
+  colors(screen, &the_colors);
+  daw_mon_view_paint(mon->view, device->params, screen->p->key_root,
+                     screen->p->key_scale, &the_colors, mon->rgba, w, h);
+
   for (int r = 0; r < rows; r++) {
     for (int x = 0; x < cols; x++) {
-      int sr, sc;
-      if (!daw_screen_area_cell(s, row + r, col + x, &sr, &sc)) {
+      int sr;
+      int screen_col;
+
+      if (!daw_screen_area_cell(screen, row + r, col + x, &sr, &screen_col)) {
         continue;
       }
-      const unsigned char *t = m->rgba + 4 * ((size_t)(2 * r) * w + (size_t)x);
-      const unsigned char *u = t + 4 * (size_t)w;
-      const CTUI_CELL st = {.color_mode = CTUI_COLOR_MODE_RGB,
-                            .fg_r = t[0],
-                            .fg_g = t[1],
-                            .fg_b = t[2],
-                            .bg_r = u[0],
-                            .bg_g = u[1],
-                            .bg_b = u[2]};
-      daw_screen_put(s, c, sr, sc, "▀", &st);
+
+      const unsigned char *pixel =
+          mon->rgba + 4 * ((size_t)(2 * r) * w + (size_t)x);
+      const unsigned char *u = pixel + 4 * (size_t)w;
+      const CTUI_CELL style = {.color_mode = CTUI_COLOR_MODE_RGB,
+                               .fg_r = pixel[0],
+                               .fg_g = pixel[1],
+                               .fg_b = pixel[2],
+                               .bg_r = u[0],
+                               .bg_g = u[1],
+                               .bg_b = u[2]};
+
+      daw_screen_put(screen, comp, sr, screen_col, "▀", &style);
     }
   }
 }
 
-void daw_screen_monitor_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel,
-                                int k) {
-  const DAW_UI_PANEL *p = &s->lo.panel[panel];
-  const DAW_DEVICE *d = p->dev;
-  const int row = p->views[k].row, col = p->views[k].col, w = p->views[k].w,
-            h = p->views[k].h;
-  DAW_SCREEN_MON *m = slot_of(s, d);
-  if (!m) {
-    daw_screen_area_text(s, c, row, col, "(no memory)", w, &s->dim, 0);
+void daw_screen_monitor_picture(SCREEN *screen, CTUI_COMPOSITOR *comp,
+                                int panel, int idx) {
+  const DAW_UI_PANEL *ui_panel = &screen->lo.panel[panel];
+  const DAW_DEVICE *device = ui_panel->dev;
+  const int row = ui_panel->views[idx].row;
+  const int col = ui_panel->views[idx].col;
+  const int w = ui_panel->views[idx].w;
+  const int h = ui_panel->views[idx].h;
+  DAW_SCREEN_MON *mon = slot_of(screen, device);
+
+  if (!mon) {
+    daw_screen_area_text(screen, comp, row, col, "(no memory)", w, &screen->dim,
+                         0);
     return;
   }
+
   const long long now = daw_screen_now_ms();
-  const double dt = (double)(now - m->last_ms) / 1000.0;
-  if (dt * 1000.0 >= daw_screen_frame_ms(s) || !m->last_ms) {
-    m->last_ms = now;
-    const void *st = d->bypass ? NULL : daw_screen_instance(s, d);
-    daw_mon_view_update(m->view, st, d->params, daw_engine_rate(s->e),
-                        dt > 1.0 ? 1.0 : dt);
+  const double dt = (double)(now - mon->last_ms) / 1000.0;
+
+  if (dt * 1000.0 >= daw_screen_frame_ms(screen) || !mon->last_ms) {
+    mon->last_ms = now;
+    const void *state =
+        device->bypass ? NULL : daw_screen_instance(screen, device);
+
+    daw_mon_view_update(mon->view, state, device->params,
+                        daw_engine_rate(screen->e), dt > 1.0 ? 1.0 : dt);
   }
-  const DAW_MON_TEXT tx = daw_mon_text(d->type);
-  int pic_row = row + tx.top, pic_col = col + tx.left;
-  int pic_w = w - tx.left - 1, pic_h = h - tx.top - tx.bottom;
-  const CTUI_CELL *ink = d->bypass ? &s->dim : &s->text;
+
+  const DAW_MON_TEXT tx = daw_mon_text(device->type);
+  int pic_row = row + tx.top;
+  int pic_col = col + tx.left;
+  int pic_w = w - tx.left - 1;
+  int pic_h = h - tx.top - tx.bottom;
+  const CTUI_CELL *ink = device->bypass ? &screen->dim : &screen->text;
   const int lines = tx.left ? h : tx.top + tx.bottom;
+
   for (int i = 0; i < lines; i++) {
     char line[256];
-    daw_mon_view_line(m->view, d->params, i, w - 1, line, sizeof line);
+    daw_mon_view_line(mon->view, device->params, i, w - 1, line, sizeof line);
     const int r = tx.left || i < tx.top ? row + i : row + h - tx.bottom;
-    daw_screen_area_text(s, c, r, col, line, tx.left ? tx.left - 1 : w - 1, ink,
-                         0);
+
+    daw_screen_area_text(screen, comp, r, col, line,
+                         tx.left ? tx.left - 1 : w - 1, ink, 0);
   }
+
   if (pic_w < 1 || pic_h < 1) {
     return;
   }
-  int cw, ch;
-  if (!daw_screen_area_any(s, pic_row, pic_col, pic_w, pic_h)) {
+
+  int cell_w;
+  int ch;
+
+  if (!daw_screen_area_any(screen, pic_row, pic_col, pic_w, pic_h)) {
     return;
   }
-  if (ctui_icon_enabled() && ctui_drawn_cell_px(&cw, &ch) == 0 &&
-      image(s, c, m, d, pic_row, pic_col, pic_w, pic_h, cw, ch)) {
+
+  if (ctui_icon_enabled() && ctui_drawn_cell_px(&cell_w, &ch) == 0 &&
+      image(screen, comp, mon, device, pic_row, pic_col, pic_w, pic_h, cell_w,
+            ch)) {
     return;
   }
-  blocks(s, c, m, d, pic_row, pic_col, pic_w, pic_h);
+
+  blocks(screen, comp, mon, device, pic_row, pic_col, pic_w, pic_h);
 }
 
-void daw_screen_monitor_click(SCREEN *s, const DAW_DEVICE *d) {
-  if (d->type == &daw_mon_loudness_type) {
-    const void *st = daw_screen_instance(s, d);
-    if (st) {
-      daw_mon_loudness_reset(st);
-      snprintf(s->msg, sizeof s->msg, "Loudness measured afresh.");
+void daw_screen_monitor_click(SCREEN *screen, const DAW_DEVICE *device) {
+  if (device->type == &daw_mon_loudness_type) {
+    const void *state = daw_screen_instance(screen, device);
+    if (state) {
+      daw_mon_loudness_reset(state);
+      snprintf(screen->msg, sizeof screen->msg, "Loudness measured afresh.");
     }
   }
 }

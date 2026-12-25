@@ -27,8 +27,8 @@ typedef struct {
   uint32_t low, high, gate;
 } DAW_UI_FBANK;
 
-/* the filterbank pic of d's type: its handles; 0 when it isn't one */
-int daw_ui_fbank(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+/* the filterbank `picture` of d's type: its handles; 0 when it isn't one */
+int daw_ui_fbank(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                  DAW_UI_FBANK *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
@@ -38,7 +38,7 @@ typedef struct {
   int plot_row, plot_h, plot_col, plot_w;
   int axis;
 } DAW_UI_FBANK_GEO;
-void daw_ui_fbank_geo(int w, int h, DAW_UI_FBANK_GEO *g);
+void daw_ui_fbank_geo(int w, int h, DAW_UI_FBANK_GEO *fbank_geo);
 
 /* the plot's place (fractional, a cell's middle its whole number) of hz
  * across w cells, of dB up h -- where the handles put them */
@@ -57,13 +57,15 @@ typedef struct {
 
 /* dt seconds on: state the instance's (NULL not playing: what's shown
  * falls away) */
-void daw_ui_fbank_update(DAW_UI_FBANK_SHOWN *v, const void *state, double dt);
+void daw_ui_fbank_update(DAW_UI_FBANK_SHOWN *fbank_shown, const void *state,
+                         double dt);
 
 /* each of w columns: the loudest of d's bands whose centre falls in it
  * (dB, as shown; -INFINITY: none shown, or no band there) and whether a
  * band's there at all */
-void daw_ui_fbank_columns(const DAW_DEVICE *d, const DAW_UI_FBANK_SHOWN *v,
-                          int w, float *db, int *band);
+void daw_ui_fbank_columns(const DAW_DEVICE *device,
+                          const DAW_UI_FBANK_SHOWN *fbank_shown, int w,
+                          float *db, int *band);
 
 /* what it's painted in: the well, the grid, a band's unlit foot, its bar,
  * one under the gate, the gate's line and the range's, the range's
@@ -75,14 +77,14 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_FBANK_COLORS daw_ui_fbank_colors;
 
-/* the plot w x h cells of cw x ch px into rgba (every pixel written,
+/* the plot w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque): outside the bank's range shaded, the grid (100 Hz, 1 k,
  * 10 k), each band a bar at its centre up to its level, the gate's line,
  * the low and high lines with their triangles -- focus 0 low, 1 high, 2
  * the gate (-1 none); off: grey */
-void daw_ui_fbank_paint(const DAW_DEVICE *d, const DAW_UI_FBANK *fb,
-                        const DAW_UI_FBANK_SHOWN *v, int focus, int off,
-                        const DAW_UI_FBANK_COLORS *k, int w, int h, int cw,
-                        int ch, unsigned char *rgba);
+void daw_ui_fbank_paint(const DAW_DEVICE *device, const DAW_UI_FBANK *fbank,
+                        const DAW_UI_FBANK_SHOWN *fbank_shown, int focus,
+                        int off, const DAW_UI_FBANK_COLORS *fbank_colors, int w,
+                        int h, int cell_w, int ch, unsigned char *rgba);
 
 #endif

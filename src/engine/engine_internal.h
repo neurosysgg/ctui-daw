@@ -357,30 +357,31 @@ struct DAW_ENGINE {
   int clk_placed;
 };
 
-/* engine_midiout.c's, the live side's: what pl's last process sent,
+/* engine_midiout.c's, the live side's: what `plan`'s last process sent,
  * from the output's frame `at` (its first), held back by its latency and
- * the graph's; and a song switched to pl -- the notes a MIDI Out no
+ * the graph's; and a song switched to `plan` -- the notes a MIDI Out no
  * longer in it (or sending elsewhere) holds, ended now */
-void daw_engine_mout_take(DAW_ENGINE *e, const DAW_PLAN *pl, uint64_t at);
-void daw_engine_mout_switch(DAW_ENGINE *e, const DAW_PLAN *pl);
+void daw_engine_mout_take(DAW_ENGINE *engine, const DAW_PLAN *plan,
+                          uint64_t at);
+void daw_engine_mout_switch(DAW_ENGINE *engine, const DAW_PLAN *plan);
 /* and the clock over the plan's frames [pos, pos + frames) of the song
- * whose tempo is map, from the output's frame `at`, before what the
+ * whose tempo is `tempo_map`, from the output's frame `at`, before what the
  * plan sent there: started where it rolls, stopped where it doesn't
  * (rolling 0), and its song position sent again where it moved
- * (e->clk_placed 0: a jump's) -- held back as the notes are */
-void daw_engine_mout_clock(DAW_ENGINE *e, const DAW_PLAN *pl,
-                           const DAW_TEMPO_MAP *map, int rolling, int64_t pos,
-                           uint32_t frames, uint64_t at);
+ * (engine->clk_placed 0: a jump's) -- held back as the notes are */
+void daw_engine_mout_clock(DAW_ENGINE *engine, const DAW_PLAN *plan,
+                           const DAW_TEMPO_MAP *tempo_map, int rolling,
+                           int64_t pos, uint32_t frames, uint64_t at);
 
-/* engine.c's, the two sides': track id's index in s (1, or 0 none);
+/* engine.c's, the two sides': track id's index in `song` (1, or 0 none);
  * whether two tempo maps are the same; a command for a plan (a
  * parameter, a fader, a send, mute / solo, a rack chain's) */
-int daw_engine_track_index(const SONG *s, uint32_t id, size_t *t);
+int daw_engine_track_index(const SONG *song, uint32_t id, size_t *tick);
 int daw_engine_same_tempo(const DAW_TEMPO_MAP *a, const DAW_TEMPO_MAP *b);
-void daw_engine_to_plan(DAW_PLAN *pl, const CMD *c);
+void daw_engine_to_plan(DAW_PLAN *plan, const CMD *cmd);
 /* engine_ahead.c's: records made up to `until` frames of them (fewer
  * when the rings are full; none past a new song's, the live side's
  * commands after it coming next), its commands taken first */
-void daw_engine_ahead_run(DAW_ENGINE *e, uint64_t until);
+void daw_engine_ahead_run(DAW_ENGINE *engine, uint64_t until);
 
 #endif

@@ -27,8 +27,10 @@ typedef struct {
 } FILES;
 
 int daw_dawproject_is(const char *path) {
-  size_t n = strlen(path), k = strlen(".dawproject");
-  return n > k && strcasecmp(path + n - k, ".dawproject") == 0;
+  size_t len = strlen(path);
+  size_t text_len = strlen(".dawproject");
+  return len > text_len &&
+         strcasecmp(path + len - text_len, ".dawproject") == 0;
 }
 
 int daw_dawproject_work_dir(const char *path, char *buf, size_t cap) {
@@ -41,82 +43,108 @@ static int safe(const char *name) {
   if (!name[0] || name[0] == '/') {
     return 0;
   }
-  for (const char *p = name; *p;) {
-    const char *e = strchr(p, '/');
-    size_t len = e ? (size_t)(e - p) : strlen(p);
-    if (len == 0 || (len == 2 && p[0] == '.' && p[1] == '.') ||
-        (len == 1 && p[0] == '.')) {
+
+  for (const char *cur = name; *cur;) {
+    const char *slash = strchr(cur, '/');
+    size_t len = slash ? (size_t)(slash - cur) : strlen(cur);
+
+    if (len == 0 || (len == 2 && cur[0] == '.' && cur[1] == '.') ||
+        (len == 1 && cur[0] == '.')) {
       return 0;
     }
-    p += len + (e != NULL);
+
+    cur += len + (slash != NULL);
   }
+
   return 1;
 }
 
 /* the member called name extracted under work (kept if it's there at its
  * size already) into out; 0 with err */
-static int extract(FILES *f, const char *name, char *out, size_t cap, char *err,
-                   size_t errlen) {
-  const DAW_ZIP_ENTRY *e = daw_zip_find(&f->zip, name);
-  if (!e) {
+static int extract(FILES *files, const char *name, char *out, size_t cap,
+                   char *err, size_t errlen) {
+  const DAW_ZIP_ENTRY *entry = daw_zip_find(&files->zip, name);
+  if (!entry) {
     snprintf(err, errlen, "not in the file");
     return 0;
   }
-  if (!safe(name) || snprintf(out, cap, "%s/%s", f->work, name) >= (int)cap) {
+
+  if (!safe(name) ||
+      snprintf(out, cap, "%s/%s", files->work, name) >= (int)cap) {
     snprintf(err, errlen, "an odd name");
     return 0;
   }
-  struct stat st;
-  if (stat(out, &st) == 0 && (uint64_t)st.st_size == e->usize) {
+
+  struct stat file_info;
+  if (stat(out, &file_info) == 0 &&
+      (uint64_t)file_info.st_size == entry->usize) {
     return 1;
   }
+
   char dir[4096];
   snprintf(dir, sizeof dir, "%s", out);
   char *slash = strrchr(dir, '/');
+
   if (slash) {
     *slash = '\0';
   }
+
   if (!daw_file_mkdirs(dir)) {
     snprintf(err, errlen, "%s: %s", dir, strerror(errno));
     return 0;
   }
-  return daw_zip_extract(&f->zip, e, out, err, errlen);
+
+  return daw_zip_extract(&files->zip, entry, out, err, errlen);
 }
 
 /* an external file's path: as it is when absolute, else from the
  * .dawproject's folder */
-static void external(const FILES *f, const char *path, char *out, size_t cap) {
+static void external(const FILES *files, const char *path, char *out,
+                     size_t cap) {
   if (path[0] == '/') {
     snprintf(out, cap, "%s", path);
-  } else {
-    snprintf(out, cap, "%s/%s", f->folder, path);
+  }
+
+  else {
+    snprintf(out, cap, "%s/%s", files->folder, path);
   }
 }
 
-static DAW_SAMPLE *sample(void *user, DAW_PROJECT *p, const char *path, int ext,
-                          char *err, size_t errlen) {
-  FILES *f = user;
+static DAW_SAMPLE *sample(void *user, DAW_PROJECT *project, const char *path,
+                          int ext, char *err, size_t errlen) {
+  FILES *files = user;
   char local[8192];
+
   if (ext) {
-    external(f, path, local, sizeof local);
-  } else if (!extract(f, path, local, sizeof local, err, errlen)) {
+    external(files, path, local, sizeof local);
+  }
+
+  else if (!extract(files, path, local, sizeof local, err, errlen)) {
     return NULL;
   }
-  return daw_clip_sample(p, local, f->cache, f->head, err, errlen);
+
+  return daw_clip_sample(project, local, files->cache, files->head, err,
+                         errlen);
 }
 
 static char *state(void *user, const char *path, int ext) {
-  FILES *f = user;
-  char local[8192], err[256];
+  FILES *files = user;
+  char local[8192];
+  char err[256];
+
   if (ext) {
-    external(f, path, local, sizeof local);
-    struct stat st;
-    if (stat(local, &st) != 0) {
+    external(files, path, local, sizeof local);
+    struct stat file_info;
+
+    if (stat(local, &file_info) != 0) {
       return NULL;
     }
-  } else if (!extract(f, path, local, sizeof local, err, sizeof err)) {
+  }
+
+  else if (!extract(files, path, local, sizeof local, err, sizeof err)) {
     return NULL;
   }
+
   return strdup(local);
 }
 
@@ -125,49 +153,63 @@ DAW_PROJECT *daw_dawproject_import(const char *path, uint32_t rate,
                                    uint64_t head, char **report, char *err,
                                    size_t errlen) {
   *report = NULL;
-  FILES f = {.work = work, .cache = cache, .head = head};
-  snprintf(f.folder, sizeof f.folder, "%s", path);
-  char *slash = strrchr(f.folder, '/');
+  FILES other_files = {.work = work, .cache = cache, .head = head};
+  snprintf(other_files.folder, sizeof other_files.folder, "%s", path);
+  char *slash = strrchr(other_files.folder, '/');
+
   if (slash) {
     *slash = '\0';
-  } else {
-    snprintf(f.folder, sizeof f.folder, ".");
   }
-  if (!daw_zip_open(&f.zip, path, err, errlen)) {
+
+  else {
+    snprintf(other_files.folder, sizeof other_files.folder, ".");
+  }
+
+  if (!daw_zip_open(&other_files.zip, path, err, errlen)) {
     return NULL;
   }
-  const DAW_ZIP_ENTRY *e = daw_zip_find(&f.zip, "project.xml");
-  if (!e) {
+
+  const DAW_ZIP_ENTRY *entry = daw_zip_find(&other_files.zip, "project.xml");
+  if (!entry) {
     snprintf(err, errlen, "%s: no project.xml in it", path);
-    daw_zip_close(&f.zip);
+    daw_zip_close(&other_files.zip);
     return NULL;
   }
-  size_t n;
-  char *xml = daw_zip_read(&f.zip, e, XML_MAX, &n, err, errlen);
+
+  size_t len;
+  char *xml = daw_zip_read(&other_files.zip, entry, XML_MAX, &len, err, errlen);
+
   if (!xml) {
-    daw_zip_close(&f.zip);
+    daw_zip_close(&other_files.zip);
     return NULL;
   }
+
   if (!daw_file_mkdirs(work)) {
     snprintf(err, errlen, "%s: %s", work, strerror(errno));
     free(xml);
-    daw_zip_close(&f.zip);
+    daw_zip_close(&other_files.zip);
+
     return NULL;
   }
-  DAW_DP_FILES files = {sample, state, &f};
-  DAW_PROJECT *p =
-      daw_dawproject_parse(xml, n, rate, &files, report, err, errlen);
+
+  DAW_DP_FILES files = {sample, state, &other_files};
+  DAW_PROJECT *project =
+      daw_dawproject_parse(xml, len, rate, &files, report, err, errlen);
   free(xml);
-  const DAW_ZIP_ENTRY *meta = p ? daw_zip_find(&f.zip, "metadata.xml") : NULL;
+  const DAW_ZIP_ENTRY *meta =
+      project ? daw_zip_find(&other_files.zip, "metadata.xml") : NULL;
   char merr[256];
-  char *mxml =
-      meta ? daw_zip_read(&f.zip, meta, XML_MAX, &n, merr, sizeof merr) : NULL;
-  if (mxml && !daw_dawproject_metadata(p, mxml, n)) {
+  char *mxml = meta ? daw_zip_read(&other_files.zip, meta, XML_MAX, &len, merr,
+                                   sizeof merr)
+                    : NULL;
+
+  if (mxml && !daw_dawproject_metadata(project, mxml, len)) {
     snprintf(err, errlen, "out of memory");
-    daw_project_free(p);
-    p = NULL;
+    daw_project_free(project);
+    project = NULL;
   }
+
   free(mxml);
-  daw_zip_close(&f.zip);
-  return p;
+  daw_zip_close(&other_files.zip);
+  return project;
 }

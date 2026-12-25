@@ -71,83 +71,89 @@ static uint32_t ph_line(uint32_t rate) {
   return udsp_line_size(PH_MAX_MS * rate / 1000 + 4);
 }
 
-static size_t ph_size(const DAW_SETUP *s) {
-  return sizeof(PH) + 2 * (size_t)ph_line(s->rate) * sizeof(float);
+static size_t ph_size(const DAW_SETUP *setup) {
+  return sizeof(PH) + 2 * (size_t)ph_line(setup->rate) * sizeof(float);
 }
 
-static void ph_init(void *st, const DAW_SETUP *s, const void *data) {
+static void ph_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  PH *p = st;
-  const uint32_t n = ph_line(s->rate), f = daw_fx_smooth_frames(s->rate);
-  p->rate = s->rate;
-  udsp_line_init(&p->line[0], p->mem, n);
-  udsp_line_init(&p->line[1], p->mem + n, n);
-  udsp_smooth_init(&p->freq, 800.0f, f);
-  udsp_smooth_init(&p->amount, 0.5f * DAW_PHASER_OCTAVES, f);
-  udsp_smooth_init(&p->time, 2.0f * (float)s->rate / 1000.0f, f);
-  udsp_smooth_init(&p->depth, 2.0f * (float)s->rate / 1000.0f, f);
-  udsp_smooth_init(&p->fb, 0.0f, f);
-  udsp_smooth_init(&p->mix, 1.0f, f);
-  p->notches = 4;
-  p->inc = udsp_osc_inc_hz(0.5, s->rate);
-  p->scroll_inc = (int32_t)udsp_osc_inc_hz(0.5, s->rate);
+  PH *phaser = state;
+  const uint32_t line_len = ph_line(setup->rate);
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  phaser->rate = setup->rate;
+  udsp_line_init(&phaser->line[0], phaser->mem, line_len);
+  udsp_line_init(&phaser->line[1], phaser->mem + line_len, line_len);
+  udsp_smooth_init(&phaser->freq, 800.0f, frames);
+  udsp_smooth_init(&phaser->amount, 0.5f * DAW_PHASER_OCTAVES, frames);
+  udsp_smooth_init(&phaser->time, 2.0f * (float)setup->rate / 1000.0f, frames);
+  udsp_smooth_init(&phaser->depth, 2.0f * (float)setup->rate / 1000.0f, frames);
+  udsp_smooth_init(&phaser->fb, 0.0f, frames);
+  udsp_smooth_init(&phaser->mix, 1.0f, frames);
+  phaser->notches = 4;
+  phaser->inc = udsp_osc_inc_hz(0.5, setup->rate);
+  phaser->scroll_inc = (int32_t)udsp_osc_inc_hz(0.5, setup->rate);
 }
 
-static void ph_set(void *st, uint32_t i, float x) {
-  PH *p = st;
-  const float ms = (float)p->rate / 1000.0f;
+static void ph_set(void *state, uint32_t i, float x) {
+  PH *phaser = state;
+  const float ms = (float)phaser->rate / 1000.0f;
+
   switch (i) {
   case PH_MODE:
-    p->mode = x >= 0.5f;
+    phaser->mode = x >= 0.5f;
     break;
   case PH_NOTCHES:
-    p->notches = (int)(x + 0.5f);
-    p->notches = p->notches < 1                    ? 1
-                 : p->notches > DAW_PHASER_NOTCHES ? DAW_PHASER_NOTCHES
-                                                   : p->notches;
+    phaser->notches = (int)(x + 0.5f);
+    phaser->notches = phaser->notches < 1 ? 1
+                      : phaser->notches > DAW_PHASER_NOTCHES
+                          ? DAW_PHASER_NOTCHES
+                          : phaser->notches;
     break;
   case PH_FREQ:
-    daw_fx_glide(&p->freq, x, p->live);
+    daw_fx_glide(&phaser->freq, x, phaser->live);
     break;
   case PH_AMOUNT:
-    daw_fx_glide(&p->amount, x * 0.01f * DAW_PHASER_OCTAVES, p->live);
+    daw_fx_glide(&phaser->amount, x * 0.01f * DAW_PHASER_OCTAVES, phaser->live);
     break;
   case PH_TIME:
-    daw_fx_glide(&p->time, x * ms, p->live);
+    daw_fx_glide(&phaser->time, x * ms, phaser->live);
     break;
   case PH_DEPTH:
-    daw_fx_glide(&p->depth, x * ms, p->live);
+    daw_fx_glide(&phaser->depth, x * ms, phaser->live);
     break;
   case PH_RATE:
-    p->inc = udsp_osc_inc_hz(x, p->rate);
+    phaser->inc = udsp_osc_inc_hz(x, phaser->rate);
     break;
   case PH_PHASE:
-    p->offset = x / 360.0f;
+    phaser->offset = x / 360.0f;
     break;
   case PH_FEEDBACK:
-    daw_fx_glide(&p->fb, x * 0.01f, p->live);
+    daw_fx_glide(&phaser->fb, x * 0.01f, phaser->live);
     break;
   case PH_BARBERPOLE:
-    p->barber = x >= 0.5f;
+    phaser->barber = x >= 0.5f;
     break;
   case PH_STAGE_KIND:
-    p->second = x >= 0.5f;
+    phaser->second = x >= 0.5f;
     break;
   case PH_SHAPE:
-    p->triangle = x >= 0.5f;
+    phaser->triangle = x >= 0.5f;
     break;
   case PH_SCROLL_MODE:
-    p->shift = x >= 0.5f;
+    phaser->shift = x >= 0.5f;
     break;
   case PH_SCROLL: {
-    const uint32_t m = udsp_osc_inc_hz(x < 0 ? -x : x, p->rate);
-    p->scroll_inc = x < 0 ? -(int32_t)m : (int32_t)m;
-    const uint32_t h = udsp_osc_inc_hz(0.5f * (x < 0 ? -x : x), p->rate);
-    p->rot_inc = x < 0 ? -(int32_t)h : (int32_t)h;
+    const uint32_t inc = udsp_osc_inc_hz(x < 0 ? -x : x, phaser->rate);
+    phaser->scroll_inc = x < 0 ? -(int32_t)inc : (int32_t)inc;
+    const uint32_t rot = udsp_osc_inc_hz(0.5f * (x < 0 ? -x : x), phaser->rate);
+
+    phaser->rot_inc = x < 0 ? -(int32_t)rot : (int32_t)rot;
     break;
   }
+
   default:
-    daw_fx_glide(&p->mix, x * 0.01f, p->live);
+    daw_fx_glide(&phaser->mix, x * 0.01f, phaser->live);
     break;
   }
 }
@@ -155,43 +161,51 @@ static void ph_set(void *st, uint32_t i, float x) {
 /* turns in [0, 1): the fraction */
 static float frac(float t) { return t - (float)(int)t; }
 
-/* the LFO's turns for n frames, the right side's offset, into t[2] */
-static void lfo(PH *p, float t[2][PH_RUN], uint32_t n) {
-  for (uint32_t i = 0; i < n; i++) {
-    const float u = (float)(p->phase + i * p->inc) * (1.0f / 4294967296.0f);
-    t[0][i] = u;
-    t[1][i] = frac(u + p->offset);
+/* the LFO's turns for `count` frames, the right side's offset, into turns[2] */
+static void lfo(PH *phaser, float turns[2][PH_RUN], uint32_t count) {
+  for (uint32_t i = 0; i < count; i++) {
+    const float u =
+        (float)(phaser->phase + i * phaser->inc) * (1.0f / 4294967296.0f);
+    turns[0][i] = u;
+    turns[1][i] = frac(u + phaser->offset);
   }
-  p->phase += n * p->inc;
-  if (p->triangle) {
+
+  phaser->phase += count * phaser->inc;
+  if (phaser->triangle) {
     /* from its bottom at turn 0, its top half a turn on */
     for (int ch = 0; ch < 2; ch++) {
-      for (uint32_t i = 0; i < n; i++) {
-        const float u = frac(t[ch][i]);
-        t[ch][i] = u < 0.5f ? 4.0f * u - 1.0f : 3.0f - 4.0f * u;
+      for (uint32_t i = 0; i < count; i++) {
+        const float u = frac(turns[ch][i]);
+        turns[ch][i] = u < 0.5f ? 4.0f * u - 1.0f : 3.0f - 4.0f * u;
       }
     }
+
     return;
   }
-  udsp_osc_sines(t[0], t[0], n);
-  udsp_osc_sines(t[1], t[1], n);
+
+  udsp_osc_sines(turns[0], turns[0], count);
+  udsp_osc_sines(turns[1], turns[1], count);
 }
 
 /* a first-order allpass' coefficient at hz: (tan w - 1) / (tan w + 1), w
  * = pi hz / rate -- tan as a sine over a cosine, both c-µdsp's */
-static void coefs(const PH *p, const float *hz, float *a, uint32_t n) {
-  /* zeroed: the sines read all of a run, cppcheck can't see n's bound */
-  float s[PH_RUN] = {0}, c[PH_RUN] = {0};
-  const float nyq = 0.49f * (float)p->rate;
-  for (uint32_t i = 0; i < n; i++) {
-    const float f = hz[i] < 10.0f ? 10.0f : hz[i] > nyq ? nyq : hz[i];
-    s[i] = f / (2.0f * (float)p->rate);
-    c[i] = s[i] + 0.25f;
+static void coefs(const PH *phaser, const float *hz, float *a, uint32_t count) {
+  /* zeroed: the sines read all of a run, cppcheck can't see `count`'s bound */
+  float samples[PH_RUN] = {0};
+  float cosines[PH_RUN] = {0};
+  const float nyquist = 0.49f * (float)phaser->rate;
+
+  for (uint32_t i = 0; i < count; i++) {
+    const float f = hz[i] < 10.0f ? 10.0f : hz[i] > nyquist ? nyquist : hz[i];
+    samples[i] = f / (2.0f * (float)phaser->rate);
+    cosines[i] = samples[i] + 0.25f;
   }
-  udsp_osc_sines(s, s, n);
-  udsp_osc_sines(c, c, n);
-  for (uint32_t i = 0; i < n; i++) {
-    a[i] = (s[i] - c[i]) / (s[i] + c[i]);
+
+  udsp_osc_sines(samples, samples, count);
+  udsp_osc_sines(cosines, cosines, count);
+
+  for (uint32_t i = 0; i < count; i++) {
+    a[i] = (samples[i] - cosines[i]) / (samples[i] + cosines[i]);
   }
 }
 
@@ -199,83 +213,112 @@ static void coefs(const PH *p, const float *hz, float *a, uint32_t n) {
  * states keep their precision at 20 Hz, a direct form's poles don't):
  * g = tan(pi hz / rate), as a sine over a cosine, both c-µdsp's; a1 = 1 /
  * (1 + g (g + k)), k = sqrt 2 */
-static void coefs2(const PH *p, const float *hz, float *g, float *a1,
-                   uint32_t n) {
-  float s[PH_RUN] = {0}, c[PH_RUN] = {0};
-  const float nyq = 0.49f * (float)p->rate;
-  for (uint32_t i = 0; i < n; i++) {
+static void coefs2(const PH *phaser, const float *hz, float *g, float *a1,
+                   uint32_t count) {
+  float samples[PH_RUN] = {0};
+  float cosines[PH_RUN] = {0};
+  const float nyquist = 0.49f * (float)phaser->rate;
+
+  for (uint32_t i = 0; i < count; i++) {
     /* Kilohearts' sweep stops at 20 Hz */
-    const float f = hz[i] < 20.0f ? 20.0f : hz[i] > nyq ? nyq : hz[i];
-    s[i] = f / (2.0f * (float)p->rate);
-    c[i] = s[i] + 0.25f;
+    const float f = hz[i] < 20.0f ? 20.0f : hz[i] > nyquist ? nyquist : hz[i];
+    samples[i] = f / (2.0f * (float)phaser->rate);
+    cosines[i] = samples[i] + 0.25f;
   }
-  udsp_osc_sines(s, s, n);
-  udsp_osc_sines(c, c, n);
-  for (uint32_t i = 0; i < n; i++) {
-    g[i] = s[i] / c[i];
+
+  udsp_osc_sines(samples, samples, count);
+  udsp_osc_sines(cosines, cosines, count);
+
+  for (uint32_t i = 0; i < count; i++) {
+    g[i] = samples[i] / cosines[i];
     a1[i] = 1.0f / (1.0f + g[i] * (g[i] + 1.41421356f));
   }
 }
 
 /* the second-order chain: a notch a stage */
-static void phaser2_run(PH *p, float *io, uint32_t n, const float *fb,
-                        const float *mix, float hz[2][PH_RUN]) {
-  float g[2][PH_RUN], a1[2][PH_RUN];
-  coefs2(p, hz[0], g[0], a1[0], n);
-  coefs2(p, hz[1], g[1], a1[1], n);
-  for (uint32_t i = 0; i < n; i++) {
+static void phaser2_run(PH *phaser, float *io, uint32_t count,
+                        const float *feedback, const float *mix,
+                        float hz[2][PH_RUN]) {
+  float g[2][PH_RUN];
+  float a1[2][PH_RUN];
+
+  coefs2(phaser, hz[0], g[0], a1[0], count);
+  coefs2(phaser, hz[1], g[1], a1[1], count);
+
+  for (uint32_t i = 0; i < count; i++) {
     for (int ch = 0; ch < 2; ch++) {
-      const float x = io[2 * i + ch], gg = g[ch][i], k1 = a1[ch][i];
-      const float k2 = gg * k1, k3 = gg * k2;
-      float y = x + fb[i] * p->last[ch];
-      for (int s = 0; s < p->notches; s++) {
-        float *z = p->bq[ch][s];
-        const float v3 = y - z[1], v1 = k1 * z[0] + k2 * v3;
-        const float v2 = z[1] + k2 * z[0] + k3 * v3;
-        z[0] = 2.0f * v1 - z[0];
-        z[1] = 2.0f * v2 - z[1];
+      const float x = io[2 * i + ch];
+      const float gg = g[ch][i];
+      const float k1 = a1[ch][i];
+      const float k2 = gg * k1;
+      const float k3 = gg * k2;
+      float y = x + feedback[i] * phaser->last[ch];
+
+      for (int s = 0; s < phaser->notches; s++) {
+        float *silence = phaser->bq[ch][s];
+        const float v3 = y - silence[1];
+        const float v1 = k1 * silence[0] + k2 * v3;
+        const float v2 = silence[1] + k2 * silence[0] + k3 * v3;
+
+        silence[0] = 2.0f * v1 - silence[0];
+        silence[1] = 2.0f * v2 - silence[1];
         y -= 2.82842712f * v1;
       }
-      p->last[ch] = y;
-      const float e = 0.5f * (x + y);
-      io[2 * i + ch] = x * (1.0f - mix[i]) + e * mix[i];
+
+      phaser->last[ch] = y;
+      const float wet = 0.5f * (x + y);
+
+      io[2 * i + ch] = x * (1.0f - mix[i]) + wet * mix[i];
     }
   }
 }
 
-static void phaser_run(PH *p, float *io, uint32_t n, const float *fb,
-                       const float *mix) {
-  float t[2][PH_RUN], f[PH_RUN], amt[PH_RUN], a[2][PH_RUN];
-  lfo(p, t, n);
-  udsp_smooth_render(&p->freq, f, n);
-  udsp_smooth_render(&p->amount, amt, n);
+static void phaser_run(PH *phaser, float *io, uint32_t count,
+                       const float *feedback, const float *mix) {
+  float turns[2][PH_RUN];
+  float frame[PH_RUN];
+  float amt[PH_RUN];
+  float a[2][PH_RUN];
+
+  lfo(phaser, turns, count);
+  udsp_smooth_render(&phaser->freq, frame, count);
+  udsp_smooth_render(&phaser->amount, amt, count);
   float hz[2][PH_RUN] = {{0}};
+
   for (int ch = 0; ch < 2; ch++) {
-    for (uint32_t i = 0; i < n; i++) {
-      hz[ch][i] = f[i] * udsp_exp2f(amt[i] * t[ch][i]);
+    for (uint32_t i = 0; i < count; i++) {
+      hz[ch][i] = frame[i] * udsp_exp2f(amt[i] * turns[ch][i]);
     }
   }
-  if (p->second) {
-    phaser2_run(p, io, n, fb, mix, hz);
+
+  if (phaser->second) {
+    phaser2_run(phaser, io, count, feedback, mix, hz);
     return;
   }
-  coefs(p, hz[0], a[0], n);
-  coefs(p, hz[1], a[1], n);
-  const int stages = 2 * p->notches;
-  for (uint32_t i = 0; i < n; i++) {
+
+  coefs(phaser, hz[0], a[0], count);
+  coefs(phaser, hz[1], a[1], count);
+  const int stages = 2 * phaser->notches;
+
+  for (uint32_t i = 0; i < count; i++) {
     for (int ch = 0; ch < 2; ch++) {
-      const float x = io[2 * i + ch], k = a[ch][i];
-      float y = x + fb[i] * p->last[ch];
+      const float x = io[2 * i + ch];
+      const float coef = a[ch][i];
+      float y = x + feedback[i] * phaser->last[ch];
+
       for (int s = 0; s < stages; s++) {
-        float *z = p->ap[ch][s];
-        const float out = k * (y - z[1]) + z[0];
-        z[0] = y;
-        z[1] = out;
+        float *silence = phaser->ap[ch][s];
+        const float out = coef * (y - silence[1]) + silence[0];
+
+        silence[0] = y;
+        silence[1] = out;
         y = out;
       }
-      p->last[ch] = y;
-      const float e = 0.5f * (x + y);
-      io[2 * i + ch] = x * (1.0f - mix[i]) + e * mix[i];
+
+      phaser->last[ch] = y;
+      const float wet = 0.5f * (x + y);
+
+      io[2 * i + ch] = x * (1.0f - mix[i]) + wet * mix[i];
     }
   }
 }
@@ -283,160 +326,199 @@ static void phaser_run(PH *p, float *io, uint32_t n, const float *fb,
 /* the barberpole as Kilohearts' (PH_SCROLL_MODE shift): the input up,
  * its copy down, from half a turn; each side a quarter of phase (in
  * turns) round the middle */
-static void shift_run(PH *p, float *io, uint32_t n, const float *fb,
-                      const float *mix, float d[2][PH_RUN]) {
-  /* zeroed: the sines read all of a run, cppcheck can't see n's bound */
-  float c[2][2][PH_RUN] = {{{0}}}, sn[2][2][PH_RUN] = {{{0}}};
-  float gi[PH_RUN] = {0}, gc[PH_RUN] = {0};
+static void shift_run(PH *phaser, float *io, uint32_t count,
+                      const float *feedback, const float *mix,
+                      float delay[2][PH_RUN]) {
+  /* zeroed: the sines read all of a run, cppcheck can't see `count`'s bound */
+  float cosines[2][2][PH_RUN] = {{{0}}};
+  float sn[2][2][PH_RUN] = {{{0}}};
+  float gi[PH_RUN] = {0};
+  float gc[PH_RUN] = {0};
   /* offset is phase in turns (Kilohearts' spread / 2): a quarter of it a
    * side */
-  const float o = p->offset * 0.25f;
-  for (uint32_t i = 0; i < n; i++) {
-    const float u = (float)(p->rot + (uint32_t)((int32_t)i * p->rot_inc)) *
-                    (1.0f / 4294967296.0f);
+  const float quarter = phaser->offset * 0.25f;
+
+  for (uint32_t i = 0; i < count; i++) {
+    const float u =
+        (float)(phaser->rot + (uint32_t)((int32_t)i * phaser->rot_inc)) *
+        (1.0f / 4294967296.0f);
     for (int ch = 0; ch < 2; ch++) {
-      const float side = ch ? o : -o;
+      const float side = ch ? quarter : -quarter;
       for (int k = 0; k < 2; k++) {
         const float sg = k ? -1.0f : 1.0f;
         sn[ch][k][i] = frac(sg * (u + 0.5f + side) + 2.0f);
-        c[ch][k][i] = frac(sn[ch][k][i] + 0.25f);
+        cosines[ch][k][i] = frac(sn[ch][k][i] + 0.25f);
       }
     }
+
     gc[i] = mix[i] * 0.125f;
     gi[i] = gc[i] + 0.25f;
   }
-  p->rot += (uint32_t)((int32_t)n * p->rot_inc);
+
+  phaser->rot += (uint32_t)((int32_t)count * phaser->rot_inc);
   for (int ch = 0; ch < 2; ch++) {
     for (int k = 0; k < 2; k++) {
-      udsp_osc_sines(c[ch][k], c[ch][k], n);
-      udsp_osc_sines(sn[ch][k], sn[ch][k], n);
+      udsp_osc_sines(cosines[ch][k], cosines[ch][k], count);
+      udsp_osc_sines(sn[ch][k], sn[ch][k], count);
     }
   }
-  udsp_osc_sines(gi, gi, n);
-  udsp_osc_sines(gc, gc, n);
-  for (uint32_t i = 0; i < n; i++) {
+
+  udsp_osc_sines(gi, gi, count);
+  udsp_osc_sines(gc, gc, count);
+
+  for (uint32_t i = 0; i < count; i++) {
     for (int ch = 0; ch < 2; ch++) {
       const float x = io[2 * i + ch];
-      const float xd = udsp_line_read(&p->line[ch], d[ch][i]);
-      udsp_line_push(&p->line[ch], x + fb[i] * p->last[ch]);
-      float re, im, y;
-      udsp_hilbert_step(&p->hb[ch][0], x, &re, &im);
-      y = gi[i] * (re * c[ch][0][i] + im * sn[ch][0][i]);
-      udsp_hilbert_step(&p->hb[ch][1], xd, &re, &im);
-      y += gc[i] * (re * c[ch][1][i] + im * sn[ch][1][i]);
-      p->last[ch] = y;
+      const float got = udsp_line_read(&phaser->line[ch], delay[ch][i]);
+      udsp_line_push(&phaser->line[ch], x + feedback[i] * phaser->last[ch]);
+      float re;
+      float im;
+      float y;
+
+      udsp_hilbert_step(&phaser->hb[ch][0], x, &re, &im);
+      y = gi[i] * (re * cosines[ch][0][i] + im * sn[ch][0][i]);
+      udsp_hilbert_step(&phaser->hb[ch][1], got, &re, &im);
+      y += gc[i] * (re * cosines[ch][1][i] + im * sn[ch][1][i]);
+      phaser->last[ch] = y;
       io[2 * i + ch] = y;
     }
   }
 }
 
-static void flanger_run(PH *p, float *io, uint32_t n, const float *fb,
-                        const float *mix) {
-  float t[2][PH_RUN], base[PH_RUN], depth[PH_RUN];
-  udsp_smooth_render(&p->time, base, n);
-  udsp_smooth_render(&p->depth, depth, n);
+static void flanger_run(PH *phaser, float *io, uint32_t count,
+                        const float *feedback, const float *mix) {
+  float turns[2][PH_RUN];
+  float base[PH_RUN];
+  float depth[PH_RUN];
+
+  udsp_smooth_render(&phaser->time, base, count);
+  udsp_smooth_render(&phaser->depth, depth, count);
   /* the taps' delays and fades, [tap][side] */
-  float d[2][2][PH_RUN], w[2][2][PH_RUN];
-  if (p->barber && p->shift) {
+  float delay[2][2][PH_RUN];
+  float w[2][2][PH_RUN];
+
+  if (phaser->barber && phaser->shift) {
     /* the time a frame short, swept by the LFO as the flanger is */
-    lfo(p, t, n);
+    lfo(phaser, turns, count);
     float ds[2][PH_RUN];
+
     for (int ch = 0; ch < 2; ch++) {
-      for (uint32_t i = 0; i < n; i++) {
-        const float x = base[i] - 1.0f + depth[i] * 0.5f * (1.0f + t[ch][i]);
+      for (uint32_t i = 0; i < count; i++) {
+        const float x =
+            base[i] - 1.0f + depth[i] * 0.5f * (1.0f + turns[ch][i]);
         ds[ch][i] = x < 2.0f ? 2.0f : x;
       }
     }
-    shift_run(p, io, n, fb, mix, ds);
+
+    shift_run(phaser, io, count, feedback, mix, ds);
     return;
   }
-  if (p->barber) {
-    for (uint32_t i = 0; i < n; i++) {
-      const float u =
-          (float)(p->scroll + (uint32_t)((int32_t)i * p->scroll_inc)) *
-          (1.0f / 4294967296.0f);
+
+  if (phaser->barber) {
+    for (uint32_t i = 0; i < count; i++) {
+      const float u = (float)(phaser->scroll +
+                              (uint32_t)((int32_t)i * phaser->scroll_inc)) *
+                      (1.0f / 4294967296.0f);
       const float top = base[i] + depth[i];
+
       for (int k = 0; k < 2; k++) {
         for (int ch = 0; ch < 2; ch++) {
-          const float ph = frac(u + 0.5f * (float)k + (ch ? p->offset : 0.0f));
-          d[k][ch][i] = top * ph < 2.0f ? 2.0f : top * ph;
+          const float phase =
+              frac(u + 0.5f * (float)k + (ch ? phaser->offset : 0.0f));
+          delay[k][ch][i] = top * phase < 2.0f ? 2.0f : top * phase;
           /* sin^2 of half a turn over the tap's sweep: 0 where it wraps */
-          w[k][ch][i] = 0.5f * ph;
+          w[k][ch][i] = 0.5f * phase;
         }
       }
     }
-    p->scroll += (uint32_t)((int32_t)n * p->scroll_inc);
+
+    phaser->scroll += (uint32_t)((int32_t)count * phaser->scroll_inc);
     for (int k = 0; k < 2; k++) {
       for (int ch = 0; ch < 2; ch++) {
-        udsp_osc_sines(w[k][ch], w[k][ch], n);
-        for (uint32_t i = 0; i < n; i++) {
+        udsp_osc_sines(w[k][ch], w[k][ch], count);
+        for (uint32_t i = 0; i < count; i++) {
           w[k][ch][i] *= w[k][ch][i];
         }
       }
     }
-  } else {
-    lfo(p, t, n);
+  }
+
+  else {
+    lfo(phaser, turns, count);
     for (int ch = 0; ch < 2; ch++) {
-      for (uint32_t i = 0; i < n; i++) {
-        const float x = base[i] + depth[i] * 0.5f * (1.0f + t[ch][i]);
-        d[0][ch][i] = x < 2.0f ? 2.0f : x;
+      for (uint32_t i = 0; i < count; i++) {
+        const float x = base[i] + depth[i] * 0.5f * (1.0f + turns[ch][i]);
+        delay[0][ch][i] = x < 2.0f ? 2.0f : x;
       }
     }
   }
-  const int taps = p->barber ? 2 : 1;
-  for (uint32_t i = 0; i < n; i++) {
+
+  const int taps = phaser->barber ? 2 : 1;
+  for (uint32_t i = 0; i < count; i++) {
     for (int ch = 0; ch < 2; ch++) {
       float y = 0.0f;
       for (int k = 0; k < taps; k++) {
-        const float r = udsp_line_read(&p->line[ch], d[k][ch][i]);
-        y += p->barber ? w[k][ch][i] * r : r;
+        const float r = udsp_line_read(&phaser->line[ch], delay[k][ch][i]);
+        y += phaser->barber ? w[k][ch][i] * r : r;
       }
+
       const float x = io[2 * i + ch];
-      udsp_line_push(&p->line[ch], x + fb[i] * y);
-      const float e = 0.5f * (x + y);
-      io[2 * i + ch] = x * (1.0f - mix[i]) + e * mix[i];
+      udsp_line_push(&phaser->line[ch], x + feedback[i] * y);
+      const float wet = 0.5f * (x + y);
+
+      io[2 * i + ch] = x * (1.0f - mix[i]) + wet * mix[i];
     }
   }
 }
 
-static void ph_render(void *st, float *io, uint32_t frames) {
-  PH *p = st;
+static void ph_render(void *state, float *io, uint32_t frames) {
+  PH *phaser = state;
   while (frames) {
-    const uint32_t n = frames < PH_RUN ? frames : PH_RUN;
-    float fb[PH_RUN], mix[PH_RUN];
-    udsp_smooth_render(&p->fb, fb, n);
-    udsp_smooth_render(&p->mix, mix, n);
-    if (p->mode) {
-      flanger_run(p, io, n, fb, mix);
-    } else {
-      phaser_run(p, io, n, fb, mix);
+    const uint32_t part = frames < PH_RUN ? frames : PH_RUN;
+    float fb[PH_RUN];
+    float mix[PH_RUN];
+
+    udsp_smooth_render(&phaser->fb, fb, part);
+    udsp_smooth_render(&phaser->mix, mix, part);
+
+    if (phaser->mode) {
+      flanger_run(phaser, io, part, fb, mix);
     }
-    io += 2 * n;
-    frames -= n;
+
+    else {
+      phaser_run(phaser, io, part, fb, mix);
+    }
+
+    io += 2 * part;
+    frames -= part;
   }
 }
 
 static const DAW_SPLIT SPLIT = {ph_set, NULL, ph_render, NULL};
 
-static void ph_process(void *st, const DAW_PROCESS *p) {
-  ((PH *)st)->live = 1;
-  daw_process_split(st, p, &SPLIT);
+static void ph_process(void *state, const DAW_PROCESS *proc) {
+  ((PH *)state)->live = 1;
+  daw_process_split(state, proc, &SPLIT);
 }
 
 /* what rings on: the flanger's repeats to -60 dB (its longest delay a
  * repeat), the phaser's feedback through its allpasses a tenth of a
  * second a turn of it */
-static uint32_t ph_tail(const void *st) {
-  const PH *p = st;
-  float fb = p->fb.target < 0 ? -p->fb.target : p->fb.target;
-  const float d =
-      p->mode ? 2.0f + p->time.target + p->depth.target : 0.1f * (float)p->rate;
-  if (fb < 0.001f) {
-    return (uint32_t)d;
+static uint32_t ph_tail(const void *state) {
+  const PH *phaser = state;
+  float feedback =
+      phaser->fb.target < 0 ? -phaser->fb.target : phaser->fb.target;
+  const float depth = phaser->mode
+                          ? 2.0f + phaser->time.target + phaser->depth.target
+                          : 0.1f * (float)phaser->rate;
+
+  if (feedback < 0.001f) {
+    return (uint32_t)depth;
   }
-  fb = fb > 0.95f ? 0.95f : fb;
-  /* -60 dB: 3 / -log10(fb) repeats, log10 as log2 over its 3.32 */
-  return (uint32_t)((3.0f * 3.321928f / -udsp_log2f(fb) + 1.0f) * d);
+
+  feedback = feedback > 0.95f ? 0.95f : feedback;
+  /* -60 dB: 3 / -log10(`feedback`) repeats, log10 as log2 over its 3.32 */
+  return (uint32_t)((3.0f * 3.321928f / -udsp_log2f(feedback) + 1.0f) * depth);
 }
 
 const DAW_DEVICE_TYPE daw_phaser_type = {

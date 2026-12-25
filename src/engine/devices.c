@@ -87,105 +87,118 @@ typedef struct {
   float mono[DAW_MAX_BLOCK];
 } VOICE;
 
-static size_t voice_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t voice_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(VOICE);
 }
 
-static void voice_init(void *st, const DAW_SETUP *setup, const void *data) {
-  VOICE *v = st;
-  const DAW_SAMPLE *s = data;
-  v->rate = setup->rate;
-  v->note = -1;
-  udsp_osc_init(&v->osc, UDSP_OSC_SINE, 0x9e3779b9u);
-  udsp_ramp_init(&v->env, VOICE_RAMP_FRAMES);
-  if (s) {
-    v->smp.frames = s->frames;
-    v->smp.frame_count = s->frame_count;
-    v->smp.sample_rate = s->rate;
-    v->smp.channels = s->channels;
+static void voice_init(void *state, const DAW_SETUP *setup, const void *data) {
+  VOICE *voice = state;
+  const DAW_SAMPLE *sample = data;
+
+  voice->rate = setup->rate;
+  voice->note = -1;
+  udsp_osc_init(&voice->osc, UDSP_OSC_SINE, 0x9e3779b9u);
+  udsp_ramp_init(&voice->env, VOICE_RAMP_FRAMES);
+
+  if (sample) {
+    voice->smp.frames = sample->frames;
+    voice->smp.frame_count = sample->frame_count;
+    voice->smp.sample_rate = sample->rate;
+    voice->smp.channels = sample->channels;
   }
 }
 
-static void voice_set(void *st, uint32_t id, float x) {
-  VOICE *v = st;
+static void voice_set(void *state, uint32_t id, float x) {
+  VOICE *voice = state;
   switch (id) {
   case VOICE_WAVE:
-    v->osc.wave = (UDSP_OSC_WAVE)(int)x;
+    voice->osc.wave = (UDSP_OSC_WAVE)(int)x;
     break;
   case VOICE_SOURCE:
-    v->use_sample = x >= 0.5f;
+    voice->use_sample = x >= 0.5f;
     break;
   case VOICE_ROOT:
-    v->smp.root_note = (uint8_t)x;
+    voice->smp.root_note = (uint8_t)x;
     break;
   case VOICE_LOOP:
     /* the whole sample, as utracker's `loop=on` */
-    v->smp.loop_start = 0;
-    v->smp.loop_end = x >= 0.5f ? v->smp.frame_count : 0;
+    voice->smp.loop_start = 0;
+    voice->smp.loop_end = x >= 0.5f ? voice->smp.frame_count : 0;
     break;
   }
 }
 
-static void voice_note(void *st, const DAW_NOTE_EVENT *ev) {
-  VOICE *v = st;
-  if (ev->on == DAW_NOTE_CHOKE) {
-    v->env.target = 0.0f;
-    v->note = -1;
+static void voice_note(void *state, const DAW_NOTE_EVENT *event) {
+  VOICE *voice = state;
+  if (event->on == DAW_NOTE_CHOKE) {
+    voice->env.target = 0.0f;
+    voice->note = -1;
     return;
   }
-  if (!ev->on) {
-    if (ev->pitch == v->note) {
-      v->env.target = 0.0f;
-      v->note = -1;
+
+  if (!event->on) {
+    if (event->pitch == voice->note) {
+      voice->env.target = 0.0f;
+      voice->note = -1;
     }
+
     return;
   }
-  v->note = ev->pitch;
-  if (v->use_sample) {
-    udsp_sampler_note_on(&v->voice, &v->smp, ev->pitch, v->rate);
-  } else {
-    v->osc.inc = udsp_osc_inc_millihz(udsp_note_millihz(ev->pitch), v->rate);
-    v->osc.phase = 0;
+
+  voice->note = event->pitch;
+  if (voice->use_sample) {
+    udsp_sampler_note_on(&voice->voice, &voice->smp, event->pitch, voice->rate);
   }
-  v->env.target = ev->velocity;
+
+  else {
+    voice->osc.inc =
+        udsp_osc_inc_millihz(udsp_note_millihz(event->pitch), voice->rate);
+    voice->osc.phase = 0;
+  }
+
+  voice->env.target = event->velocity;
 }
 
-static void voice_render(void *st, float *io, uint32_t frames) {
-  VOICE *v = st;
+static void voice_render(void *state, float *io, uint32_t frames) {
+  VOICE *voice = state;
   /* silent and settled: nothing advances, as in utracker (a voice
    * resumed later starts where it stopped) */
-  if (udsp_ramp_silent(&v->env)) {
+  if (udsp_ramp_silent(&voice->env)) {
     memset(io, 0, frames * 2 * sizeof(float));
     return;
   }
-  if (v->use_sample) {
+
+  if (voice->use_sample) {
     /* a sample source without a sample (it didn't load) is silence */
-    udsp_sampler_render(&v->voice, io, frames);
-  } else {
-    udsp_osc_render(&v->osc, v->mono, frames);
+    udsp_sampler_render(&voice->voice, io, frames);
+  }
+
+  else {
+    udsp_osc_render(&voice->osc, voice->mono, frames);
     for (uint32_t i = 0; i < frames; i++) {
       /* utone's bank clamps its sum: the polynomial sine's peak is a
        * hair over 1 */
-      float x = v->mono[i];
+      float x = voice->mono[i];
       x = x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x);
       io[i * 2] = x;
       io[i * 2 + 1] = x;
     }
   }
-  udsp_ramp_stereo(&v->env, io, frames);
+
+  udsp_ramp_stereo(&voice->env, io, frames);
 }
 
 static const DAW_SPLIT VOICE_SPLIT = {voice_set, voice_note, voice_render,
                                       NULL};
 
-static void voice_process(void *st, const DAW_PROCESS *p) {
-  daw_process_split(st, p, &VOICE_SPLIT);
+static void voice_process(void *state, const DAW_PROCESS *proc) {
+  daw_process_split(state, proc, &VOICE_SPLIT);
 }
 
 /* its release: the ramp down after the note off */
-static uint32_t voice_tail(const void *st) {
-  (void)st;
+static uint32_t voice_tail(const void *state) {
+  (void)state;
   return VOICE_RAMP_FRAMES;
 }
 
@@ -219,54 +232,63 @@ static float sin_poly(float x) {
   return x * (1.0f - x2 * (1.0f / 6.0f) * (1.0f - x2 * (1.0f / 20.0f)));
 }
 
-static size_t gain_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t gain_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(GAIN);
 }
 
-static void gain_init(void *st, const DAW_SETUP *s, const void *data) {
+static void gain_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  GAIN *g = st;
-  udsp_smooth_init(&g->gl, 0.0f, smooth_frames(s->rate));
-  udsp_smooth_init(&g->gr, 0.0f, smooth_frames(s->rate));
+  GAIN *gain = state;
+
+  udsp_smooth_init(&gain->gl, 0.0f, smooth_frames(setup->rate));
+  udsp_smooth_init(&gain->gr, 0.0f, smooth_frames(setup->rate));
 }
 
-static void gain_set(void *st, uint32_t id, float x) {
-  GAIN *g = st;
+static void gain_set(void *state, uint32_t id, float x) {
+  GAIN *gain = state;
   if (id == 0) {
-    g->level = x;
-  } else {
-    g->pan = x;
+    gain->level = x;
   }
-  const float theta = (g->pan + 1.0f) * 0.25f * 3.14159265f;
-  const float gl = sin_poly(1.5707963f - theta) * g->level;
-  const float gr = sin_poly(theta) * g->level;
-  if (g->live) {
-    udsp_smooth_to(&g->gl, gl);
-    udsp_smooth_to(&g->gr, gr);
-  } else {
-    udsp_smooth_init(&g->gl, gl, g->gl.frames);
-    udsp_smooth_init(&g->gr, gr, g->gr.frames);
+
+  else {
+    gain->pan = x;
+  }
+
+  const float theta = (gain->pan + 1.0f) * 0.25f * 3.14159265f;
+  const float gain_l = sin_poly(1.5707963f - theta) * gain->level;
+  const float gain_r = sin_poly(theta) * gain->level;
+
+  if (gain->live) {
+    udsp_smooth_to(&gain->gl, gain_l);
+    udsp_smooth_to(&gain->gr, gain_r);
+  }
+
+  else {
+    udsp_smooth_init(&gain->gl, gain_l, gain->gl.frames);
+    udsp_smooth_init(&gain->gr, gain_r, gain->gr.frames);
   }
 }
 
-static void gain_render(void *st, float *io, uint32_t frames) {
-  GAIN *g = st;
+static void gain_render(void *state, float *io, uint32_t frames) {
+  GAIN *gain = state;
   uint32_t i = 0;
+
   for (; i < frames &&
-         !(udsp_smooth_settled(&g->gl) && udsp_smooth_settled(&g->gr));
+         !(udsp_smooth_settled(&gain->gl) && udsp_smooth_settled(&gain->gr));
        i++) {
-    io[2 * i] *= udsp_smooth_next(&g->gl);
-    io[2 * i + 1] *= udsp_smooth_next(&g->gr);
+    io[2 * i] *= udsp_smooth_next(&gain->gl);
+    io[2 * i + 1] *= udsp_smooth_next(&gain->gr);
   }
-  udsp_gain_stereo(io + 2 * i, frames - i, g->gl.value, g->gr.value);
+
+  udsp_gain_stereo(io + 2 * i, frames - i, gain->gl.value, gain->gr.value);
 }
 
 static const DAW_SPLIT GAIN_SPLIT = {gain_set, NULL, gain_render, NULL};
 
-static void gain_process(void *st, const DAW_PROCESS *p) {
-  ((GAIN *)st)->live = 1;
-  daw_process_split(st, p, &GAIN_SPLIT);
+static void gain_process(void *state, const DAW_PROCESS *proc) {
+  ((GAIN *)state)->live = 1;
+  daw_process_split(state, proc, &GAIN_SPLIT);
 }
 
 /* --- udsp.svf ---------------------------------------------------------- */
@@ -290,58 +312,66 @@ typedef struct {
   UDSP_SVF svf;
 } SVF;
 
-static size_t svf_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t svf_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(SVF);
 }
 
-static void svf_init(void *st, const DAW_SETUP *setup, const void *data) {
+static void svf_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  SVF *s = st;
-  s->rate = setup->rate;
-  udsp_smooth_init(&s->cutoff, 1000.0f, smooth_frames(s->rate));
-  udsp_smooth_init(&s->res, 0.3f, smooth_frames(s->rate));
-  udsp_svf_reset(&s->svf);
+  SVF *svf = state;
+
+  svf->rate = setup->rate;
+  udsp_smooth_init(&svf->cutoff, 1000.0f, smooth_frames(svf->rate));
+  udsp_smooth_init(&svf->res, 0.3f, smooth_frames(svf->rate));
+  udsp_svf_reset(&svf->svf);
 }
 
-static void svf_tune(SVF *s) {
-  udsp_svf_set(&s->svf, s->cutoff.value, s->res.value, (UDSP_SVF_MODE)s->mode,
-               s->rate);
+static void svf_tune(SVF *svf) {
+  udsp_svf_set(&svf->svf, svf->cutoff.value, svf->res.value,
+               (UDSP_SVF_MODE)svf->mode, svf->rate);
 }
 
-static void svf_set(void *st, uint32_t id, float x) {
-  SVF *s = st;
-  UDSP_SMOOTH *sm = id == 0 ? &s->cutoff : (id == 1 ? &s->res : NULL);
-  if (!sm) {
-    s->mode = (int)x;
-  } else if (s->live) {
-    udsp_smooth_to(sm, x);
-  } else {
-    udsp_smooth_init(sm, x, sm->frames);
+static void svf_set(void *state, uint32_t id, float x) {
+  SVF *svf = state;
+  UDSP_SMOOTH *smooth = id == 0 ? &svf->cutoff : (id == 1 ? &svf->res : NULL);
+
+  if (!smooth) {
+    svf->mode = (int)x;
   }
-  svf_tune(s);
+
+  else if (svf->live) {
+    udsp_smooth_to(smooth, x);
+  }
+
+  else {
+    udsp_smooth_init(smooth, x, smooth->frames);
+  }
+
+  svf_tune(svf);
 }
 
-static void svf_render(void *st, float *io, uint32_t frames) {
-  SVF *s = st;
-  while (frames &&
-         !(udsp_smooth_settled(&s->cutoff) && udsp_smooth_settled(&s->res))) {
-    uint32_t k = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
-    udsp_smooth_skip(&s->cutoff, k);
-    udsp_smooth_skip(&s->res, k);
-    svf_tune(s);
-    udsp_svf_stereo(&s->svf, io, k);
-    io += 2 * k;
-    frames -= k;
+static void svf_render(void *state, float *io, uint32_t frames) {
+  SVF *svf = state;
+  while (frames && !(udsp_smooth_settled(&svf->cutoff) &&
+                     udsp_smooth_settled(&svf->res))) {
+    uint32_t part = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
+    udsp_smooth_skip(&svf->cutoff, part);
+    udsp_smooth_skip(&svf->res, part);
+    svf_tune(svf);
+    udsp_svf_stereo(&svf->svf, io, part);
+    io += 2 * part;
+    frames -= part;
   }
-  udsp_svf_stereo(&s->svf, io, frames);
+
+  udsp_svf_stereo(&svf->svf, io, frames);
 }
 
 static const DAW_SPLIT SVF_SPLIT = {svf_set, NULL, svf_render, NULL};
 
-static void svf_process(void *st, const DAW_PROCESS *p) {
-  ((SVF *)st)->live = 1;
-  daw_process_split(st, p, &SVF_SPLIT);
+static void svf_process(void *state, const DAW_PROCESS *proc) {
+  ((SVF *)state)->live = 1;
+  daw_process_split(state, proc, &SVF_SPLIT);
 }
 
 /* --- udsp.delay -------------------------------------------------------- */
@@ -371,62 +401,74 @@ static uint32_t delay_cap(uint32_t rate) {
   return (uint32_t)((uint64_t)rate * DELAY_MAX_MS / 1000u);
 }
 
-static size_t delay_size(const DAW_SETUP *s) {
+static size_t delay_size(const DAW_SETUP *setup) {
   return sizeof(DELAY) +
-         UDSP_DELAY_RING_FLOATS(delay_cap(s->rate)) * sizeof(float);
+         UDSP_DELAY_RING_FLOATS(delay_cap(setup->rate)) * sizeof(float);
 }
 
-static void delay_init(void *st, const DAW_SETUP *s, const void *data) {
+static void delay_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  DELAY *d = st;
-  d->rate = s->rate;
-  udsp_smooth_init(&d->feedback, 0.4f, smooth_frames(s->rate));
-  udsp_smooth_init(&d->mix, 0.35f, smooth_frames(s->rate));
-  udsp_delay_init(&d->d, d->ring, delay_cap(s->rate));
+  DELAY *delay = state;
+
+  delay->rate = setup->rate;
+  udsp_smooth_init(&delay->feedback, 0.4f, smooth_frames(setup->rate));
+  udsp_smooth_init(&delay->mix, 0.35f, smooth_frames(setup->rate));
+  udsp_delay_init(&delay->d, delay->ring, delay_cap(setup->rate));
 }
 
-static void delay_set(void *st, uint32_t id, float x) {
-  DELAY *d = st;
-  UDSP_SMOOTH *sm = id == 1 ? &d->feedback : (id == 2 ? &d->mix : NULL);
-  if (!sm) {
-    d->len = (uint32_t)((double)x * d->rate / 1000.0);
-  } else if (d->live) {
-    udsp_smooth_to(sm, x);
-  } else {
-    udsp_smooth_init(sm, x, sm->frames);
+static void delay_set(void *state, uint32_t id, float x) {
+  DELAY *delay = state;
+  UDSP_SMOOTH *smooth =
+      id == 1 ? &delay->feedback : (id == 2 ? &delay->mix : NULL);
+
+  if (!smooth) {
+    delay->len = (uint32_t)((double)x * delay->rate / 1000.0);
+  }
+
+  else if (delay->live) {
+    udsp_smooth_to(smooth, x);
+  }
+
+  else {
+    udsp_smooth_init(smooth, x, smooth->frames);
   }
 }
 
-static void delay_render(void *st, float *io, uint32_t frames) {
-  DELAY *d = st;
-  while (frames &&
-         !(udsp_smooth_settled(&d->feedback) && udsp_smooth_settled(&d->mix))) {
-    uint32_t k = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
-    udsp_smooth_skip(&d->feedback, k);
-    udsp_smooth_skip(&d->mix, k);
-    udsp_delay_stereo(&d->d, io, k, d->len, d->feedback.value, d->mix.value);
-    io += 2 * k;
-    frames -= k;
+static void delay_render(void *state, float *io, uint32_t frames) {
+  DELAY *delay = state;
+  while (frames && !(udsp_smooth_settled(&delay->feedback) &&
+                     udsp_smooth_settled(&delay->mix))) {
+    uint32_t part = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
+    udsp_smooth_skip(&delay->feedback, part);
+    udsp_smooth_skip(&delay->mix, part);
+    udsp_delay_stereo(&delay->d, io, part, delay->len, delay->feedback.value,
+                      delay->mix.value);
+    io += 2 * part;
+    frames -= part;
   }
-  udsp_delay_stereo(&d->d, io, frames, d->len, d->feedback.value, d->mix.value);
+
+  udsp_delay_stereo(&delay->d, io, frames, delay->len, delay->feedback.value,
+                    delay->mix.value);
 }
 
 static const DAW_SPLIT DELAY_SPLIT = {delay_set, NULL, delay_render, NULL};
 
-static void delay_process(void *st, const DAW_PROCESS *p) {
-  ((DELAY *)st)->live = 1;
-  daw_process_split(st, p, &DELAY_SPLIT);
+static void delay_process(void *state, const DAW_PROCESS *proc) {
+  ((DELAY *)state)->live = 1;
+  daw_process_split(state, proc, &DELAY_SPLIT);
 }
 
 /* the repeats, until feedback 0.95 has taken them 60 dB down */
-static uint32_t delay_tail(const void *st) {
-  const DELAY *d = st;
-  const float fb = d->feedback.target;
-  if (fb <= 0.0f || d->len == 0) {
-    return d->len;
+static uint32_t delay_tail(const void *state) {
+  const DELAY *delay = state;
+  const float feedback = delay->feedback.target;
+
+  if (feedback <= 0.0f || delay->len == 0) {
+    return delay->len;
   }
-  double repeats = -3.0 / log10(fb);
-  return (uint32_t)((repeats + 1.0) * d->len);
+
+  double repeats = -3.0 / log10(feedback);
+  return (uint32_t)((repeats + 1.0) * delay->len);
 }
 
 /* --- udsp.clip --------------------------------------------------------- */
@@ -441,62 +483,65 @@ typedef struct {
   UDSP_SMOOTH drive;
 } CLIP;
 
-static size_t clip_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t clip_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(CLIP);
 }
 
-static void clip_init(void *st, const DAW_SETUP *s, const void *data) {
+static void clip_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  udsp_smooth_init(&((CLIP *)st)->drive, 3.0f, smooth_frames(s->rate));
+  udsp_smooth_init(&((CLIP *)state)->drive, 3.0f, smooth_frames(setup->rate));
 }
 
-static void clip_set(void *st, uint32_t id, float x) {
+static void clip_set(void *state, uint32_t id, float x) {
   (void)id;
-  CLIP *c = st;
-  if (c->live) {
-    udsp_smooth_to(&c->drive, x);
-  } else {
-    udsp_smooth_init(&c->drive, x, c->drive.frames);
+  CLIP *clip = state;
+
+  if (clip->live) {
+    udsp_smooth_to(&clip->drive, x);
+  }
+
+  else {
+    udsp_smooth_init(&clip->drive, x, clip->drive.frames);
   }
 }
 
-static void clip_render(void *st, float *io, uint32_t frames) {
-  CLIP *c = st;
-  while (frames && !udsp_smooth_settled(&c->drive)) {
-    uint32_t k = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
-    udsp_smooth_skip(&c->drive, k);
-    udsp_softclip(io, (size_t)k * 2, c->drive.value);
-    io += 2 * k;
-    frames -= k;
+static void clip_render(void *state, float *io, uint32_t frames) {
+  CLIP *clip = state;
+  while (frames && !udsp_smooth_settled(&clip->drive)) {
+    uint32_t part = frames < SMOOTH_STEP ? frames : SMOOTH_STEP;
+    udsp_smooth_skip(&clip->drive, part);
+    udsp_softclip(io, (size_t)part * 2, clip->drive.value);
+    io += 2 * part;
+    frames -= part;
   }
-  udsp_softclip(io, (size_t)frames * 2, c->drive.value);
+
+  udsp_softclip(io, (size_t)frames * 2, clip->drive.value);
 }
 
 static const DAW_SPLIT CLIP_SPLIT = {clip_set, NULL, clip_render, NULL};
 
-static void clip_process(void *st, const DAW_PROCESS *p) {
-  ((CLIP *)st)->live = 1;
-  daw_process_split(st, p, &CLIP_SPLIT);
+static void clip_process(void *state, const DAW_PROCESS *proc) {
+  ((CLIP *)state)->live = 1;
+  daw_process_split(state, proc, &CLIP_SPLIT);
 }
 
 /* --- racks ------------------------------------------------------------- */
 
 /* the selector, then the macros (model.h's DAW_RACK_MACRO): 0..127
  * like Ableton's, continuous (a 14-bit controller's steps get through) */
-#define MACRO(k)                                                               \
-  {                                                                            \
-      1 + (k),                                                                 \
-      "macro " #k,                                                             \
-      "",                                                                      \
-      0.0f,                                                                    \
-      127.0f,                                                                  \
-      0.0f,                                                                    \
-      DAW_SCALE_LINEAR,                                                        \
-      NULL,                                                                    \
-      DAW_PARAM_AUTOMATE,                                                      \
-      0,                                                                       \
-      "Macro " #k}
+#define MACRO(macro)                                                           \
+  {1 + (macro),                                                                \
+   "macro " #macro,                                                            \
+   "",                                                                         \
+   0.0f,                                                                       \
+   127.0f,                                                                     \
+   0.0f,                                                                       \
+   DAW_SCALE_LINEAR,                                                           \
+   NULL,                                                                       \
+   DAW_PARAM_AUTOMATE,                                                         \
+   0,                                                                          \
+   "Macro " #macro}
 #define RACK_COMMON                                                            \
   {1,    "selector",         "", 0.0f, 127.0f, 0.0f, DAW_SCALE_INT,            \
    NULL, DAW_PARAM_AUTOMATE, 0,  NULL},                                        \
@@ -505,14 +550,30 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
 /* an effect rack's split points after them (d10d: model.h's
  * DAW_RACK_SPLIT), shown only while it splits into bands; the other
  * racks hold them hidden (the modulators' indices the same in all) */
-#define SPLIT(k, hz)                                                           \
-  {                                                                            \
-      10 + (k),           "split " #k, "Hz",          20.0f,                   \
-      20000.0f,           hz,          DAW_SCALE_LOG, NULL,                    \
-      DAW_PARAM_AUTOMATE, 0,           "Split " #k}
-#define NO_SPLIT(k)                                                            \
-  {10 + (k), "split " #k,      "Hz", 20.0f, 20000.0f, 1000.0f, DAW_SCALE_LOG,  \
-   NULL,     DAW_PARAM_HIDDEN, 0,    NULL}
+#define SPLIT(split, hz)                                                       \
+  {10 + (split),                                                               \
+   "split " #split,                                                            \
+   "Hz",                                                                       \
+   20.0f,                                                                      \
+   20000.0f,                                                                   \
+   hz,                                                                         \
+   DAW_SCALE_LOG,                                                              \
+   NULL,                                                                       \
+   DAW_PARAM_AUTOMATE,                                                         \
+   0,                                                                          \
+   "Split " #split}
+#define NO_SPLIT(split)                                                        \
+  {10 + (split),                                                               \
+   "split " #split,                                                            \
+   "Hz",                                                                       \
+   20.0f,                                                                      \
+   20000.0f,                                                                   \
+   1000.0f,                                                                    \
+   DAW_SCALE_LOG,                                                              \
+   NULL,                                                                       \
+   DAW_PARAM_HIDDEN,                                                           \
+   0,                                                                          \
+   NULL}
 /* the modulators after them (d13: model.h's DAW_RACK_MOD), ids 100 + 16
  * per modulator (the envelope's slopes took the last of that room: more
  * fields want ids of their own past 228), a group each after the
@@ -521,9 +582,9 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
 #define MA (DAW_PARAM_AUTOMATE | DAW_PARAM_EDITOR)
 /* an LFO's drawn shape's points (model.h's DAW_MOD_POINTS): ids 1000 +
  * 100 per modulator, the count's first, then x, y, curve each */
-#define MOD_POINT(k, i)                                                        \
-  {1000 + 100 * (k) + 3 * (i) - 2,                                             \
-   "mod " #k " p" #i " x",                                                     \
+#define MOD_POINT(mod, point)                                                  \
+  {1000 + 100 * (mod) + 3 * (point) - 2,                                       \
+   "mod " #mod " p" #point " x",                                               \
    "",                                                                         \
    0.0f,                                                                       \
    1.0f,                                                                       \
@@ -531,10 +592,10 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
    DAW_SCALE_LINEAR,                                                           \
    NULL,                                                                       \
    DAW_PARAM_EDITOR,                                                           \
-   k,                                                                          \
+   mod,                                                                        \
    NULL},                                                                      \
-      {1000 + 100 * (k) + 3 * (i) - 1,                                         \
-       "mod " #k " p" #i " y",                                                 \
+      {1000 + 100 * (mod) + 3 * (point) - 1,                                   \
+       "mod " #mod " p" #point " y",                                           \
        "",                                                                     \
        -1.0f,                                                                  \
        1.0f,                                                                   \
@@ -542,15 +603,15 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
        DAW_SCALE_LINEAR,                                                       \
        NULL,                                                                   \
        DAW_PARAM_EDITOR,                                                       \
-       k,                                                                      \
+       mod,                                                                    \
        NULL},                                                                  \
   {                                                                            \
-    1000 + 100 * (k) + 3 * (i), "mod " #k " p" #i " curve", "", -1.0f, 1.0f,   \
-        0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, k, NULL                \
+    1000 + 100 * (mod) + 3 * (point), "mod " #mod " p" #point " curve", "",    \
+        -1.0f, 1.0f, 0.0f, DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, mod, NULL \
   }
-#define MOD_POINTS(k)                                                          \
-  {1000 + 100 * (k),                                                           \
-   "mod " #k " points",                                                        \
+#define MOD_POINTS(mod)                                                        \
+  {1000 + 100 * (mod),                                                         \
+   "mod " #mod " points",                                                      \
    "",                                                                         \
    0.0f,                                                                       \
    DAW_MOD_MAX_POINTS,                                                         \
@@ -558,19 +619,22 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
    DAW_SCALE_INT,                                                              \
    NULL,                                                                       \
    DAW_PARAM_EDITOR,                                                           \
-   k,                                                                          \
+   mod,                                                                        \
    NULL},                                                                      \
-      MOD_POINT(k, 1), MOD_POINT(k, 2), MOD_POINT(k, 3), MOD_POINT(k, 4),      \
-      MOD_POINT(k, 5), MOD_POINT(k, 6), MOD_POINT(k, 7), MOD_POINT(k, 8),      \
-      MOD_POINT(k, 9), MOD_POINT(k, 10), MOD_POINT(k, 11), MOD_POINT(k, 12),   \
-      MOD_POINT(k, 13), MOD_POINT(k, 14), MOD_POINT(k, 15), MOD_POINT(k, 16),  \
-      MOD_POINT(k, 17), MOD_POINT(k, 18), MOD_POINT(k, 19), MOD_POINT(k, 20),  \
-      MOD_POINT(k, 21), MOD_POINT(k, 22), MOD_POINT(k, 23), MOD_POINT(k, 24),  \
-      MOD_POINT(k, 25), MOD_POINT(k, 26), MOD_POINT(k, 27), MOD_POINT(k, 28),  \
-      MOD_POINT(k, 29), MOD_POINT(k, 30), MOD_POINT(k, 31), MOD_POINT(k, 32)
-#define MODULATOR(k)                                                           \
-  {84 + 16 * (k),                                                              \
-   "mod " #k " kind",                                                          \
+      MOD_POINT(mod, 1), MOD_POINT(mod, 2), MOD_POINT(mod, 3),                 \
+      MOD_POINT(mod, 4), MOD_POINT(mod, 5), MOD_POINT(mod, 6),                 \
+      MOD_POINT(mod, 7), MOD_POINT(mod, 8), MOD_POINT(mod, 9),                 \
+      MOD_POINT(mod, 10), MOD_POINT(mod, 11), MOD_POINT(mod, 12),              \
+      MOD_POINT(mod, 13), MOD_POINT(mod, 14), MOD_POINT(mod, 15),              \
+      MOD_POINT(mod, 16), MOD_POINT(mod, 17), MOD_POINT(mod, 18),              \
+      MOD_POINT(mod, 19), MOD_POINT(mod, 20), MOD_POINT(mod, 21),              \
+      MOD_POINT(mod, 22), MOD_POINT(mod, 23), MOD_POINT(mod, 24),              \
+      MOD_POINT(mod, 25), MOD_POINT(mod, 26), MOD_POINT(mod, 27),              \
+      MOD_POINT(mod, 28), MOD_POINT(mod, 29), MOD_POINT(mod, 30),              \
+      MOD_POINT(mod, 31), MOD_POINT(mod, 32)
+#define MODULATOR(mod)                                                         \
+  {84 + 16 * (mod),                                                            \
+   "mod " #mod " kind",                                                        \
    "",                                                                         \
    0.0f,                                                                       \
    DAW_MOD_KINDS_N - 1,                                                        \
@@ -578,10 +642,10 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
    DAW_SCALE_LIST,                                                             \
    DAW_MOD_KIND_LABELS,                                                        \
    DAW_PARAM_EDITOR,                                                           \
-   k,                                                                          \
+   mod,                                                                        \
    "Kind"},                                                                    \
-      {85 + 16 * (k),                                                          \
-       "mod " #k " shape",                                                     \
+      {85 + 16 * (mod),                                                        \
+       "mod " #mod " shape",                                                   \
        "",                                                                     \
        0.0f,                                                                   \
        DAW_MOD_SHAPES_N - 1,                                                   \
@@ -589,16 +653,32 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
        DAW_SCALE_LIST,                                                         \
        DAW_MOD_SHAPE_LABELS,                                                   \
        MA,                                                                     \
-       k,                                                                      \
+       mod,                                                                    \
        "Shape"},                                                               \
-      {86 + 16 * (k), "mod " #k " rate", "Hz", 0.01f, 40.0f,                   \
-       1.0f,          DAW_SCALE_LOG,     NULL, MA,    k,                       \
+      {86 + 16 * (mod),                                                        \
+       "mod " #mod " rate",                                                    \
+       "Hz",                                                                   \
+       0.01f,                                                                  \
+       40.0f,                                                                  \
+       1.0f,                                                                   \
+       DAW_SCALE_LOG,                                                          \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "Rate"},                                                                \
-      {87 + 16 * (k), "mod " #k " sync", "",   0.0f, 1.0f,                     \
-       0.0f,          DAW_SCALE_TOGGLE,  NULL, MA,   k,                        \
+      {87 + 16 * (mod),                                                        \
+       "mod " #mod " sync",                                                    \
+       "",                                                                     \
+       0.0f,                                                                   \
+       1.0f,                                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_TOGGLE,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "Sync"},                                                                \
-      {88 + 16 * (k),                                                          \
-       "mod " #k " div",                                                       \
+      {88 + 16 * (mod),                                                        \
+       "mod " #mod " div",                                                     \
        "",                                                                     \
        0.0f,                                                                   \
        DAW_MOD_DIVS_N - 1,                                                     \
@@ -606,41 +686,89 @@ static void clip_process(void *st, const DAW_PROCESS *p) {
        DAW_SCALE_LIST,                                                         \
        DAW_MOD_DIV_LABELS,                                                     \
        MA,                                                                     \
-       k,                                                                      \
+       mod,                                                                    \
        "Div"},                                                                 \
-      {89 + 16 * (k), "mod " #k " phase", "\xc2\xb0", 0.0f, 360.0f,            \
-       0.0f,          DAW_SCALE_LINEAR,   NULL,       MA,   k,                 \
+      {89 + 16 * (mod),                                                        \
+       "mod " #mod " phase",                                                   \
+       "\xc2\xb0",                                                             \
+       0.0f,                                                                   \
+       360.0f,                                                                 \
+       0.0f,                                                                   \
+       DAW_SCALE_LINEAR,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "Phase"},                                                               \
-      {90 + 16 * (k), "mod " #k " smooth", "%",  0.0f, 100.0f,                 \
-       0.0f,          DAW_SCALE_LINEAR,    NULL, MA,   k,                      \
+      {90 + 16 * (mod),                                                        \
+       "mod " #mod " smooth",                                                  \
+       "%",                                                                    \
+       0.0f,                                                                   \
+       100.0f,                                                                 \
+       0.0f,                                                                   \
+       DAW_SCALE_LINEAR,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "Smooth"},                                                              \
-      {91 + 16 * (k), "mod " #k " unipolar", "",   0.0f, 1.0f,                 \
-       0.0f,          DAW_SCALE_TOGGLE,      NULL, MA,   k,                    \
+      {91 + 16 * (mod),                                                        \
+       "mod " #mod " unipolar",                                                \
+       "",                                                                     \
+       0.0f,                                                                   \
+       1.0f,                                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_TOGGLE,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "Unipol"},                                                              \
-      {92 + 16 * (k), "mod " #k " attack", "ms", 0.1f, 10000.0f,               \
-       10.0f,         DAW_SCALE_LOG,       NULL, MA,   k,                      \
+      {92 + 16 * (mod), "mod " #mod " attack", "ms", 0.1f, 10000.0f,           \
+       10.0f,           DAW_SCALE_LOG,         NULL, MA,   mod,                \
        "Attack"},                                                              \
-      {97 + 16 * (k), "mod " #k " attack slope", "",   -1.0f, 1.0f,            \
-       0.0f,          DAW_SCALE_LINEAR,          NULL, MA,    k,               \
+      {97 + 16 * (mod),                                                        \
+       "mod " #mod " attack slope",                                            \
+       "",                                                                     \
+       -1.0f,                                                                  \
+       1.0f,                                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_LINEAR,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "A slope"},                                                             \
-      {93 + 16 * (k), "mod " #k " decay", "ms", 1.0f, 10000.0f,                \
-       300.0f,        DAW_SCALE_LOG,      NULL, MA,   k,                       \
+      {93 + 16 * (mod), "mod " #mod " decay", "ms", 1.0f, 10000.0f,            \
+       300.0f,          DAW_SCALE_LOG,        NULL, MA,   mod,                 \
        "Decay"},                                                               \
-      {98 + 16 * (k), "mod " #k " decay slope", "",   -1.0f, 1.0f,             \
-       0.0f,          DAW_SCALE_LINEAR,         NULL, MA,    k,                \
+      {98 + 16 * (mod),                                                        \
+       "mod " #mod " decay slope",                                             \
+       "",                                                                     \
+       -1.0f,                                                                  \
+       1.0f,                                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_LINEAR,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "D slope"},                                                             \
-      {94 + 16 * (k), "mod " #k " sustain", "%",  0.0f, 100.0f,                \
-       50.0f,         DAW_SCALE_LINEAR,     NULL, MA,   k,                     \
+      {94 + 16 * (mod), "mod " #mod " sustain", "%",  0.0f, 100.0f,            \
+       50.0f,           DAW_SCALE_LINEAR,       NULL, MA,   mod,               \
        "Sustain"},                                                             \
-      {95 + 16 * (k), "mod " #k " release", "ms", 1.0f, 20000.0f,              \
-       500.0f,        DAW_SCALE_LOG,        NULL, MA,   k,                     \
+      {95 + 16 * (mod), "mod " #mod " release", "ms", 1.0f, 20000.0f,          \
+       500.0f,          DAW_SCALE_LOG,          NULL, MA,   mod,               \
        "Release"},                                                             \
-      {99 + 16 * (k), "mod " #k " release slope", "",   -1.0f, 1.0f,           \
-       0.0f,          DAW_SCALE_LINEAR,           NULL, MA,    k,              \
+      {99 + 16 * (mod),                                                        \
+       "mod " #mod " release slope",                                           \
+       "",                                                                     \
+       -1.0f,                                                                  \
+       1.0f,                                                                   \
+       0.0f,                                                                   \
+       DAW_SCALE_LINEAR,                                                       \
+       NULL,                                                                   \
+       MA,                                                                     \
+       mod,                                                                    \
        "R slope"},                                                             \
-      {96 + 16 * (k),  "mod " #k " retrig",   "", 0.0f, 2.0f,    0.0f,         \
-       DAW_SCALE_LIST, DAW_MOD_RETRIG_LABELS, MA, k,    "Retrig"},             \
-      MOD_POINTS(k)
+      {96 + 16 * (mod), "mod " #mod " retrig", "", 0.0f, 2.0f,    0.0f,        \
+       DAW_SCALE_LIST,  DAW_MOD_RETRIG_LABELS, MA, mod,  "Retrig"},            \
+      MOD_POINTS(mod)
 #define MODULATORS                                                             \
   MODULATOR(1), MODULATOR(2), MODULATOR(3), MODULATOR(4), MODULATOR(5),        \
       MODULATOR(6), MODULATOR(7), MODULATOR(8)
@@ -795,45 +923,53 @@ const DAW_DEVICE_TYPE *daw_device_type(const char *id) {
   if (!strcmp(id, "daw.serumfx")) {
     id = "daw.multifx"; /* its id before 0.1: projects saved with it */
   }
+
   for (uint32_t i = 0; id && i < N(TYPES); i++) {
     if (strcmp(TYPES[i]->id, id) == 0) {
       return TYPES[i];
     }
   }
+
   for (size_t i = 0; id && i < n_runtime; i++) {
     if (strcmp(runtime[i]->id, id) == 0) {
       return runtime[i];
     }
   }
+
   return NULL;
 }
 
-int daw_device_type_add(const DAW_DEVICE_TYPE *t) {
-  if (daw_device_type(t->id)) {
+int daw_device_type_add(const DAW_DEVICE_TYPE *type) {
+  if (daw_device_type(type->id)) {
     return 0;
   }
+
   if (n_runtime == cap_runtime) {
     size_t cap = cap_runtime ? cap_runtime * 2 : 16;
-    const DAW_DEVICE_TYPE **r = realloc(runtime, cap * sizeof(*r));
-    if (!r) {
+    const DAW_DEVICE_TYPE **grown = realloc(runtime, cap * sizeof(*grown));
+
+    if (!grown) {
       return 0;
     }
-    runtime = r;
+
+    runtime = grown;
     cap_runtime = cap;
   }
-  runtime[n_runtime++] = t;
+
+  runtime[n_runtime++] = type;
   return 1;
 }
 
-void daw_device_type_remove(const DAW_DEVICE_TYPE *t) {
+void daw_device_type_remove(const DAW_DEVICE_TYPE *type) {
   for (size_t i = 0; i < n_runtime; i++) {
-    if (runtime[i] == t) {
+    if (runtime[i] == type) {
       memmove(&runtime[i], &runtime[i + 1],
               (n_runtime - i - 1) * sizeof(*runtime));
       n_runtime--;
       break;
     }
   }
+
   if (!n_runtime) {
     free(runtime);
     runtime = NULL;
@@ -848,30 +984,34 @@ const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i) {
 static const DAW_BUS_INFO MAIN_BUS = {"Main", DAW_BUS_MAIN, 2,
                                       DAW_BUS_DEFAULT_ACTIVE};
 
-const DAW_BUS_INFO *daw_device_inputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
-  if (t->inputs) {
-    *n = t->n_inputs;
-    return t->inputs;
+const DAW_BUS_INFO *daw_device_inputs(const DAW_DEVICE_TYPE *type,
+                                      uint32_t *count) {
+  if (type->inputs) {
+    *count = type->n_inputs;
+    return type->inputs;
   }
-  *n = t->role == DAW_ROLE_EFFECT;
+
+  *count = type->role == DAW_ROLE_EFFECT;
   return &MAIN_BUS;
 }
 
-const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n) {
-  if (t->outputs) {
-    *n = t->n_outputs;
-    return t->outputs;
+const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *type,
+                                       uint32_t *count) {
+  if (type->outputs) {
+    *count = type->n_outputs;
+    return type->outputs;
   }
-  *n = t->role != DAW_ROLE_RACK && t->role != DAW_ROLE_MIDI;
+
+  *count = type->role != DAW_ROLE_RACK && type->role != DAW_ROLE_MIDI;
   return &MAIN_BUS;
 }
 
-int daw_type_midi(const DAW_DEVICE_TYPE *t) {
-  return t->role == DAW_ROLE_MIDI || t == &MIDI_RACK;
+int daw_type_midi(const DAW_DEVICE_TYPE *type) {
+  return type->role == DAW_ROLE_MIDI || type == &MIDI_RACK;
 }
 
-int daw_type_takes_sample(const DAW_DEVICE_TYPE *t) {
-  return t == &daw_convolver_type || t == &daw_granular_type;
+int daw_type_takes_sample(const DAW_DEVICE_TYPE *type) {
+  return type == &daw_convolver_type || type == &daw_granular_type;
 }
 
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i) {

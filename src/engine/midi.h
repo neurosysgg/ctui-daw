@@ -47,13 +47,13 @@ typedef struct {
 #define DAW_MIDI_CC_ALL_SOUND_OFF 120
 #define DAW_MIDI_CC_ALL_NOTES_OFF 123
 
-/* the messages in n bytes, each at offset, into out (max of them); how
+/* the messages in `len` bytes, each at offset, into out (max of them); how
  * many. *status carries running status from one call to the next (0 to
  * begin). */
-size_t daw_midi_from_bytes(const uint8_t *b, size_t n, uint32_t offset,
+size_t daw_midi_from_bytes(const uint8_t *bytes, size_t len, uint32_t offset,
                            uint8_t *status, DAW_MIDI_EVENT *out, size_t max);
-/* the same for n 32-bit words of packets */
-size_t daw_midi_from_ump(const uint32_t *w, size_t n, uint32_t offset,
+/* the same for `count` 32-bit words of packets */
+size_t daw_midi_from_ump(const uint32_t *w, size_t count, uint32_t offset,
                          DAW_MIDI_EVENT *out, size_t max);
 
 /* --- SysEx (m5) ----------------------------------------------------------
@@ -74,19 +74,19 @@ typedef struct {
   uint8_t buf[DAW_MIDI_SYSEX_MAX];
 } DAW_MIDI_IN;
 
-/* the same as daw_midi_from_bytes / _from_ump, in's state carried --
+/* the same as daw_midi_from_bytes / _from_ump, `midi_in`'s state carried --
  * and a SysEx that ends in them a DAW_MIDI_SYSEX event, at the offset,
- * its bytes copied into sx at *sx_used (moved on; no room in cap: the
+ * its bytes copied into `sysex` at *sx_used (moved on; no room in cap: the
  * message dropped) */
-size_t daw_midi_in_bytes(DAW_MIDI_IN *in, const uint8_t *b, size_t n,
+size_t daw_midi_in_bytes(DAW_MIDI_IN *midi_in, const uint8_t *bytes, size_t len,
                          uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
-                         uint8_t *sx, size_t cap, size_t *sx_used);
-size_t daw_midi_in_ump(DAW_MIDI_IN *in, const uint32_t *w, size_t n,
+                         uint8_t *sysex, size_t cap, size_t *sx_used);
+size_t daw_midi_in_ump(DAW_MIDI_IN *midi_in, const uint32_t *w, size_t count,
                        uint32_t offset, DAW_MIDI_EVENT *out, size_t max,
-                       uint8_t *sx, size_t cap, size_t *sx_used);
+                       uint8_t *sysex, size_t cap, size_t *sx_used);
 
-/* whether b (n bytes) is one SysEx: F0, data, F7 */
-int daw_midi_sysex_ok(const uint8_t *b, size_t n);
+/* whether `bytes` (`len` of them) is one SysEx: F0, data, F7 */
+int daw_midi_sysex_ok(const uint8_t *bytes, size_t len);
 
 /* a SysEx's piece as UMP's 7-bit SysEx packets (type 3, group 0: two
  * words each, six data bytes at most) into w (max words); how many words
@@ -94,7 +94,8 @@ int daw_midi_sysex_ok(const uint8_t *b, size_t n);
  * first if it starts one, F7 last if it ends it, its data cut in sixes
  * but for the last (what the engine sends, daw_engine_midi_out) -- the
  * packets' status from them (complete, start, continue, end). */
-size_t daw_midi_sysex_ump(const uint8_t *b, size_t n, uint32_t *w, size_t max);
+size_t daw_midi_sysex_ump(const uint8_t *bytes, size_t len, uint32_t *w,
+                          size_t max);
 
 /* --- RPN / NRPN coming in ------------------------------------------------
  * A channel's parameter number (CC 101 / 100 an RPN's MSB / LSB, 99 / 98
@@ -117,8 +118,8 @@ enum {
   DAW_MIDI_PARAM_EVENT, /* *ev the parameter's value (channel 0, id 0) */
 };
 /* CC cc of value v (0..127) on p's channel: DAW_MIDI_PARAM_* */
-int daw_midi_param_in(DAW_MIDI_PARAM *p, uint8_t cc, uint8_t v,
-                      DAW_CTL_EVENT *ev);
+int daw_midi_param_in(DAW_MIDI_PARAM *midi_param, uint8_t cc, uint8_t v,
+                      DAW_CTL_EVENT *event);
 
 /* --- going out (m4) ------------------------------------------------------
  * The events back into MIDI 1.0's bytes, for a port (MIDI Out's): a
@@ -140,11 +141,11 @@ typedef struct {
 /* a note on (velocity at least 1: 0 is an off) or off (velocity 0: the
  * spec's 64, "none") on channel (0-15); DAW_NOTE_CHOKE makes none: 0,
  * else 1 */
-size_t daw_midi_note_bytes(const DAW_NOTE_EVENT *ev, uint8_t channel,
+size_t daw_midi_note_bytes(const DAW_NOTE_EVENT *event, uint8_t channel,
                            DAW_MIDI_MSG *out);
-/* ev on channel (its own ignored) into out (DAW_MIDI_MSGS); how many -- 0
+/* `event` on channel (its own ignored) into out (DAW_MIDI_MSGS); how many -- 0
  * for a SysEx (m5) or a number past its kind's */
-size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
+size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *event, uint8_t channel,
                           DAW_MIDI_MSG *out);
 
 /* the clock's (m4b): 24 clocks a quarter note, start (from the song's
@@ -156,11 +157,11 @@ size_t daw_midi_ctl_bytes(const DAW_CTL_EVENT *ev, uint8_t channel,
 #define DAW_MIDI_STOP 0xfc
 #define DAW_MIDI_SONG_POSITION 0xf2
 #define DAW_MIDI_CLOCKS_QN 24
-/* a song position message at sixteenth n (clamped to 14 bits) */
-DAW_MIDI_MSG daw_midi_song_position(int64_t n);
+/* a song position message at sixteenth `sixteenths` (clamped to 14 bits) */
+DAW_MIDI_MSG daw_midi_song_position(int64_t sixteenths);
 /* a message of at most 3 bytes as a MIDI 1.0 packet of group 0: a
  * channel voice one's (type 2), a system one's (type 1: the clock, the
  * song position); 0 for what isn't one (SysEx's are m5's) */
-uint32_t daw_midi_ump_word(const uint8_t *b, uint8_t len);
+uint32_t daw_midi_ump_word(const uint8_t *bytes, uint8_t len);
 
 #endif

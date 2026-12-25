@@ -124,7 +124,7 @@ extern const DAW_DEVICE_TYPE daw_granular_type;
 /* the voices sounding, their notes into notes (GRANULAR_VOICES of room)
  * unless NULL; and the grains they're playing: for the tests and a
  * screen */
-uint32_t daw_granular_voices(const void *st, int *notes);
-uint32_t daw_granular_grains(const void *st);
+uint32_t daw_granular_voices(const void *state, int *notes);
+uint32_t daw_granular_grains(const void *state);
 
 #endif

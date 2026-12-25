@@ -23,55 +23,63 @@ typedef struct {
   const float *io, *src; /* the block's start, its source's */
 } RECEIVE;
 
-static size_t receive_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t receive_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(RECEIVE);
 }
 
-static void receive_set(void *st, uint32_t i, float v) {
-  RECEIVE *r = st;
+static void receive_set(void *state, uint32_t i, float value) {
+  RECEIVE *receive = state;
   if (i == RECEIVE_GAIN) {
-    daw_fx_glide(&r->gain, v <= FLOOR_DB ? 0.0f : daw_fx_db(v), r->live);
+    daw_fx_glide(&receive->gain, value <= FLOOR_DB ? 0.0f : daw_fx_db(value),
+                 receive->live);
   }
 }
 
-static void receive_init(void *st, const DAW_SETUP *s, const void *data) {
+static void receive_init(void *state, const DAW_SETUP *setup,
+                         const void *data) {
   (void)data;
-  RECEIVE *r = st;
-  udsp_smooth_init(&r->gain, 1.0f, daw_fx_smooth_frames(s->rate));
+  RECEIVE *receive = state;
+
+  udsp_smooth_init(&receive->gain, 1.0f, daw_fx_smooth_frames(setup->rate));
 }
 
-static void receive_render(void *st, float *io, uint32_t frames) {
-  RECEIVE *r = st;
-  const float *src = r->src ? r->src + (io - r->io) : NULL;
+static void receive_render(void *state, float *io, uint32_t frames) {
+  RECEIVE *receive = state;
+  const float *src = receive->src ? receive->src + (io - receive->io) : NULL;
+
   if (!src) {
     return;
   }
-  if (udsp_smooth_settled(&r->gain)) {
-    const float g = r->gain.value;
-    if (g != 0.0f) {
+
+  if (udsp_smooth_settled(&receive->gain)) {
+    const float gain = receive->gain.value;
+    if (gain != 0.0f) {
       for (uint32_t i = 0; i < 2 * frames; i++) {
-        io[i] += src[i] * g;
+        io[i] += src[i] * gain;
       }
     }
+
     return;
   }
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float g = udsp_smooth_next(&r->gain);
-    io[2 * i] += src[2 * i] * g;
-    io[2 * i + 1] += src[2 * i + 1] * g;
+    const float gain = udsp_smooth_next(&receive->gain);
+    io[2 * i] += src[2 * i] * gain;
+    io[2 * i + 1] += src[2 * i + 1] * gain;
   }
 }
 
 static const DAW_SPLIT SPLIT_AT = {receive_set, NULL, receive_render, NULL};
 
-static void receive_process(void *st, const DAW_PROCESS *p) {
-  RECEIVE *r = st;
-  const DAW_BUS *src = daw_process_input(p, 1);
-  r->live = 1;
-  r->io = p->io;
-  r->src = src ? src->data : NULL;
-  daw_process_split(st, p, &SPLIT_AT);
+static void receive_process(void *state, const DAW_PROCESS *proc) {
+  RECEIVE *receive = state;
+  const DAW_BUS *src = daw_process_input(proc, 1);
+
+  receive->live = 1;
+  receive->io = proc->io;
+  receive->src = src ? src->data : NULL;
+  daw_process_split(state, proc, &SPLIT_AT);
 }
 
 const DAW_DEVICE_TYPE daw_receive_type = {

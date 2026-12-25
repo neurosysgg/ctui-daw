@@ -30,48 +30,56 @@ __attribute__((constructor)) static void files_binary(void) {
  * current one) is made whole and gets \\?\ before it: Windows lifts
  * MAX_PATH without that only where a registry switch is on (and \\?\
  * takes no '/', "." or "..", hence whole) */
-static wchar_t *wide(const char *s) {
-  const int n =
-      MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
-  wchar_t *w = n > 0 ? malloc((size_t)n * sizeof *w) : NULL;
-  if (!w || !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, n)) {
+static wchar_t *wide(const char *path) {
+  const int written =
+      MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+  wchar_t *w = written > 0 ? malloc((size_t)written * sizeof *w) : NULL;
+
+  if (!w || !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, w,
+                                 written)) {
     free(w);
-    errno = n > 0 ? ENOMEM : EINVAL;
+    errno = written > 0 ? ENOMEM : EINVAL;
     return NULL;
   }
-  const int unc =
-      (s[0] == '/' || s[0] == '\\') && (s[1] == '/' || s[1] == '\\');
-  if (n <= SHORT_PATH || unc || !daw_os_is_absolute(s)) {
+
+  const int unc = (path[0] == '/' || path[0] == '\\') &&
+                  (path[1] == '/' || path[1] == '\\');
+  if (written <= SHORT_PATH || unc || !daw_os_is_absolute(path)) {
     return w; /* \\?\ already, \\host\share: left as they are */
   }
+
   const DWORD full = GetFullPathNameW(w, 0, NULL, NULL);
-  wchar_t *l = full ? malloc((full + 4) * sizeof *l) : NULL;
-  if (!l || !GetFullPathNameW(w, full, l + 4, NULL)) {
-    free(l);
+  wchar_t *buf = full ? malloc((full + 4) * sizeof *buf) : NULL;
+
+  if (!buf || !GetFullPathNameW(w, full, buf + 4, NULL)) {
+    free(buf);
     return w;
   }
-  memcpy(l, L"\\\\?\\", 4 * sizeof *l);
+
+  memcpy(buf, L"\\\\?\\", 4 * sizeof *buf);
   free(w);
-  return l;
+  return buf;
 }
 
 /* UTF-16 to UTF-8 into out, '\' as '/': 1, else 0 (too long) */
 static int narrow(const wchar_t *w, char *out, size_t cap) {
-  const int n = WideCharToMultiByte(
+  const int written = WideCharToMultiByte(
       CP_UTF8, 0, w, -1, out, cap > INT_MAX ? INT_MAX : (int)cap, NULL, NULL);
-  if (n <= 0) {
+  if (written <= 0) {
     return 0;
   }
+
   for (char *c = out; *c; c++) {
     if (*c == '\\') {
       *c = '/';
     }
   }
+
   return 1;
 }
 
-static void set_errno(DWORD e) {
-  switch (e) {
+static void set_errno(DWORD err) {
+  switch (err) {
   case ERROR_FILE_NOT_FOUND:
   case ERROR_PATH_NOT_FOUND:
   case ERROR_INVALID_DRIVE:
@@ -99,42 +107,51 @@ static void set_errno(DWORD e) {
 int daw_os_mkdir(const char *path, unsigned mode) {
   (void)mode;
   wchar_t *w = wide(path);
+
   if (!w) {
     return -1;
   }
+
   const BOOL ok = CreateDirectoryW(w, NULL);
   if (!ok) {
     set_errno(GetLastError());
   }
+
   free(w);
   return ok ? 0 : -1;
 }
 
-int daw_os_lstat(const char *path, struct stat *st) { return stat(path, st); }
+int daw_os_lstat(const char *path, struct stat *file_info) {
+  return stat(path, file_info);
+}
 
-int daw_os_is_link(const struct stat *st) {
-  (void)st;
+int daw_os_is_link(const struct stat *file_info) {
+  (void)file_info;
   return 0;
 }
 
 int daw_os_mtime(const char *path, struct timespec *out) {
   wchar_t *w = wide(path);
-  WIN32_FILE_ATTRIBUTE_DATA a;
-  const BOOL ok = w && GetFileAttributesExW(w, GetFileExInfoStandard, &a);
+  WIN32_FILE_ATTRIBUTE_DATA attrs;
+  const BOOL ok = w && GetFileAttributesExW(w, GetFileExInfoStandard, &attrs);
+
   if (w && !ok) {
     set_errno(GetLastError());
   }
+
   free(w);
   if (!ok) {
     return -1;
   }
+
   /* 100 ns since 1601 to the Unix epoch's seconds and nanoseconds */
-  const int64_t t =
-      (int64_t)(((uint64_t)a.ftLastWriteTime.dwHighDateTime << 32) |
-                a.ftLastWriteTime.dwLowDateTime) -
+  const int64_t secs =
+      (int64_t)(((uint64_t)attrs.ftLastWriteTime.dwHighDateTime << 32) |
+                attrs.ftLastWriteTime.dwLowDateTime) -
       116444736000000000LL;
-  out->tv_sec = (time_t)(t / 10000000);
-  out->tv_nsec = (long)(t % 10000000) * 100;
+  out->tv_sec = (time_t)(secs / 10000000);
+  out->tv_nsec = (long)(secs % 10000000) * 100;
+
   return 0;
 }
 
@@ -144,25 +161,29 @@ static int file_id(const char *path, BY_HANDLE_FILE_INFORMATION *info) {
   if (!w) {
     return 0;
   }
+
   /* FILE_FLAG_BACKUP_SEMANTICS: a folder opens too */
   const HANDLE h =
       CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                   NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
   free(w);
+
   if (h == INVALID_HANDLE_VALUE) {
     return 0;
   }
+
   const BOOL ok = GetFileInformationByHandle(h, info);
   CloseHandle(h);
   return ok != 0;
 }
 
-int daw_os_same_file(const char *a, const char *b) {
-  BY_HANDLE_FILE_INFORMATION ia, ib;
-  return file_id(a, &ia) && file_id(b, &ib) &&
-         ia.dwVolumeSerialNumber == ib.dwVolumeSerialNumber &&
-         ia.nFileIndexHigh == ib.nFileIndexHigh &&
-         ia.nFileIndexLow == ib.nFileIndexLow;
+int daw_os_same_file(const char *path_a, const char *path_b) {
+  BY_HANDLE_FILE_INFORMATION file_ids;
+  BY_HANDLE_FILE_INFORMATION other_file_ids;
+  return file_id(path_a, &file_ids) && file_id(path_b, &other_file_ids) &&
+         file_ids.dwVolumeSerialNumber == other_file_ids.dwVolumeSerialNumber &&
+         file_ids.nFileIndexHigh == other_file_ids.nFileIndexHigh &&
+         file_ids.nFileIndexLow == other_file_ids.nFileIndexLow;
 }
 
 int daw_os_set_mtime(const char *path, int64_t sec) {
@@ -170,6 +191,7 @@ int daw_os_set_mtime(const char *path, int64_t sec) {
   if (!w) {
     return -1;
   }
+
   /* the attributes' right alone: _wutime64 asks to write the file, which a
    * program or a DLL that's running refuses */
   const HANDLE h =
@@ -177,15 +199,19 @@ int daw_os_set_mtime(const char *path, int64_t sec) {
                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
   free(w);
-  const uint64_t n = (uint64_t)sec * 10000000 + 116444736000000000ULL;
-  const FILETIME t = {(DWORD)n, (DWORD)(n >> 32)};
-  const BOOL ok = h != INVALID_HANDLE_VALUE && SetFileTime(h, NULL, &t, &t);
+  const uint64_t ticks_100ns = (uint64_t)sec * 10000000 + 116444736000000000ULL;
+  const FILETIME file_time = {(DWORD)ticks_100ns, (DWORD)(ticks_100ns >> 32)};
+  const BOOL ok =
+      h != INVALID_HANDLE_VALUE && SetFileTime(h, NULL, &file_time, &file_time);
+
   if (!ok) {
     set_errno(GetLastError());
   }
+
   if (h != INVALID_HANDLE_VALUE) {
     CloseHandle(h);
   }
+
   return ok ? 0 : -1;
 }
 
@@ -196,48 +222,62 @@ int daw_os_fsync_path(const char *path) {
   if (!w) {
     return -1;
   }
+
   const HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, NULL,
                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
   free(w);
   const BOOL ok = h != INVALID_HANDLE_VALUE && FlushFileBuffers(h);
+
   if (!ok) {
     set_errno(GetLastError());
   }
+
   if (h != INVALID_HANDLE_VALUE) {
     CloseHandle(h);
   }
+
   return ok ? 0 : -1;
 }
 
 void daw_os_sync_dir(const char *dir) { (void)dir; }
 
 int daw_os_rename(const char *from, const char *to) {
-  wchar_t *f = wide(from), *t = f ? wide(to) : NULL;
-  BOOL ok = f && t && MoveFileExW(f, t, MOVEFILE_REPLACE_EXISTING);
-  if (f && t && !ok) {
+  wchar_t *file_name = wide(from);
+  wchar_t *text = file_name ? wide(to) : NULL;
+  BOOL ok = file_name && text &&
+            MoveFileExW(file_name, text, MOVEFILE_REPLACE_EXISTING);
+
+  if (file_name && text && !ok) {
     set_errno(GetLastError());
   }
-  free(f);
-  free(t);
+
+  free(file_name);
+  free(text);
   return ok ? 0 : -1;
 }
 
-long daw_os_pread(int fd, void *buf, size_t n, int64_t at) {
+long daw_os_pread(int fd, void *buf, size_t len, int64_t at) {
   const HANDLE h = (HANDLE)_get_osfhandle(fd);
   if (h == INVALID_HANDLE_VALUE) {
     errno = EBADF;
     return -1;
   }
-  OVERLAPPED o = {.Offset = (DWORD)at, .OffsetHigh = (DWORD)(at >> 32)};
+
+  OVERLAPPED overlapped = {.Offset = (DWORD)at,
+                           .OffsetHigh = (DWORD)(at >> 32)};
   DWORD got = 0;
-  if (!ReadFile(h, buf, n > 0x7fffffff ? 0x7fffffff : (DWORD)n, &got, &o)) {
-    const DWORD e = GetLastError();
-    if (e == ERROR_HANDLE_EOF) {
+
+  if (!ReadFile(h, buf, len > 0x7fffffff ? 0x7fffffff : (DWORD)len, &got,
+                &overlapped)) {
+    const DWORD err = GetLastError();
+    if (err == ERROR_HANDLE_EOF) {
       return 0;
     }
-    set_errno(e);
+
+    set_errno(err);
     return -1;
   }
+
   return (long)got;
 }
 
@@ -252,56 +292,69 @@ struct DAW_OS_DIR {
 DAW_OS_DIR *daw_os_opendir(const char *path) {
   const size_t len = strlen(path);
   char *pattern = malloc(len + 3);
+
   if (!pattern) {
     errno = ENOMEM;
     return NULL;
   }
+
   snprintf(pattern, len + 3, "%s%s*", path,
            len && (path[len - 1] == '/' || path[len - 1] == '\\') ? "" : "/");
   wchar_t *w = wide(pattern);
   free(pattern);
-  DAW_OS_DIR *d = w ? calloc(1, sizeof *d) : NULL;
-  if (!d) {
+  DAW_OS_DIR *folder = w ? calloc(1, sizeof *folder) : NULL;
+
+  if (!folder) {
     free(w);
     errno = errno ? errno : ENOMEM;
     return NULL;
   }
-  d->find = FindFirstFileExW(w, FindExInfoBasic, &d->data,
-                             FindExSearchNameMatch, NULL, 0);
+
+  folder->find = FindFirstFileExW(w, FindExInfoBasic, &folder->data,
+                                  FindExSearchNameMatch, NULL, 0);
   free(w);
-  if (d->find == INVALID_HANDLE_VALUE) {
-    const DWORD e = GetLastError();
-    if (e != ERROR_FILE_NOT_FOUND) { /* not found: an empty root */
-      set_errno(e == ERROR_DIRECTORY ? ERROR_PATH_NOT_FOUND : e);
-      free(d);
+
+  if (folder->find == INVALID_HANDLE_VALUE) {
+    const DWORD err = GetLastError();
+    if (err != ERROR_FILE_NOT_FOUND) {
+      /* not found: an empty root */
+      set_errno(err == ERROR_DIRECTORY ? ERROR_PATH_NOT_FOUND : err);
+      free(folder);
       return NULL;
     }
-    d->failed = 1;
+
+    folder->failed = 1;
   }
-  d->first = 1;
-  return d;
+
+  folder->first = 1;
+  return folder;
 }
 
-const DAW_OS_DIRENT *daw_os_readdir(DAW_OS_DIR *d) {
-  if (d->failed) {
+const DAW_OS_DIRENT *daw_os_readdir(DAW_OS_DIR *folder) {
+  if (folder->failed) {
     return NULL;
   }
-  if (!d->first && !FindNextFileW(d->find, &d->data)) {
+
+  if (!folder->first && !FindNextFileW(folder->find, &folder->data)) {
     return NULL;
   }
-  d->first = 0;
-  if (!narrow(d->data.cFileName, d->entry.d_name, sizeof d->entry.d_name)) {
-    d->entry.d_name[0] = '\0';
+
+  folder->first = 0;
+  if (!narrow(folder->data.cFileName, folder->entry.d_name,
+              sizeof folder->entry.d_name)) {
+    folder->entry.d_name[0] = '\0';
   }
-  return &d->entry;
+
+  return &folder->entry;
 }
 
-void daw_os_closedir(DAW_OS_DIR *d) {
-  if (d) {
-    if (d->find != INVALID_HANDLE_VALUE && !d->failed) {
-      FindClose(d->find);
+void daw_os_closedir(DAW_OS_DIR *folder) {
+  if (folder) {
+    if (folder->find != INVALID_HANDLE_VALUE && !folder->failed) {
+      FindClose(folder->find);
     }
-    free(d);
+
+    free(folder);
   }
 }
 
@@ -310,48 +363,59 @@ char *daw_os_realpath(const char *path) {
   if (!w) {
     return NULL;
   }
-  const DWORD n = GetFullPathNameW(w, 0, NULL, NULL);
-  wchar_t *full = n ? malloc(n * sizeof *full) : NULL;
+
+  const DWORD needle_len = GetFullPathNameW(w, 0, NULL, NULL);
+  wchar_t *full = needle_len ? malloc(needle_len * sizeof *full) : NULL;
   char *out = NULL;
-  if (full && GetFullPathNameW(w, n, full, NULL)) {
+
+  if (full && GetFullPathNameW(w, needle_len, full, NULL)) {
     if (GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) {
       set_errno(GetLastError());
-    } else {
-      const size_t cap = (size_t)n * 3 + 1;
+    }
+
+    else {
+      const size_t cap = (size_t)needle_len * 3 + 1;
       out = malloc(cap);
+
       if (out && !narrow(full, out, cap)) {
         free(out);
         out = NULL;
         errno = ENAMETOOLONG;
       }
     }
-  } else if (!full) {
-    errno = n ? ENOMEM : ENOENT;
   }
+
+  else if (!full) {
+    errno = needle_len ? ENOMEM : ENOENT;
+  }
+
   free(full);
   free(w);
   return out;
 }
 
 int daw_os_is_absolute(const char *path) {
-  const char c = path[0];
-  if (c == '/' || c == '\\') {
+  const char letter = path[0];
+  if (letter == '/' || letter == '\\') {
     return 1;
   }
-  return ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) && path[1] == ':' &&
-         (path[2] == '/' || path[2] == '\\');
+
+  return ((letter >= 'A' && letter <= 'Z') ||
+          (letter >= 'a' && letter <= 'z')) &&
+         path[1] == ':' && (path[2] == '/' || path[2] == '\\');
 }
 
 int daw_os_exe_path(char *out, size_t cap) {
   wchar_t w[32768];
-  const DWORD n = GetModuleFileNameW(NULL, w, sizeof w / sizeof *w);
-  return n > 0 && n < sizeof w / sizeof *w && narrow(w, out, cap);
+  const DWORD needle_len = GetModuleFileNameW(NULL, w, sizeof w / sizeof *w);
+  return needle_len > 0 && needle_len < sizeof w / sizeof *w &&
+         narrow(w, out, cap);
 }
 
 /* an environment variable, UTF-8 with '/': 1, else 0 (unset, empty) */
 static int env(const wchar_t *name, char *out, size_t cap) {
-  const wchar_t *v = _wgetenv(name);
-  return v && *v && narrow(v, out, cap);
+  const wchar_t *value = _wgetenv(name);
+  return value && *value && narrow(value, out, cap);
 }
 
 int daw_os_folder(DAW_OS_FOLDER which, char *out, size_t cap) {
@@ -361,6 +425,7 @@ int daw_os_folder(DAW_OS_FOLDER which, char *out, size_t cap) {
   if (env(var[which], out, cap) && daw_os_is_absolute(out)) {
     return 1;
   }
+
   return env(which == DAW_OS_CONFIG || which == DAW_OS_DATA ? L"APPDATA"
                                                             : L"LOCALAPPDATA",
              out, cap);
@@ -379,68 +444,74 @@ struct DAW_OS_WAKE {
 };
 
 DAW_OS_WAKE *daw_os_wake_new(void) {
-  DAW_OS_WAKE *w = malloc(sizeof *w);
-  if (w && !(w->ev = CreateEventW(NULL, TRUE, FALSE, NULL))) {
-    free(w);
+  DAW_OS_WAKE *wake = malloc(sizeof *wake);
+  if (wake && !(wake->ev = CreateEventW(NULL, TRUE, FALSE, NULL))) {
+    free(wake);
     return NULL;
   }
-  return w;
+
+  return wake;
 }
 
-void daw_os_wake_free(DAW_OS_WAKE *w) {
-  if (w) {
-    CloseHandle(w->ev);
-    free(w);
+void daw_os_wake_free(DAW_OS_WAKE *wake) {
+  if (wake) {
+    CloseHandle(wake->ev);
+    free(wake);
   }
 }
 
-void daw_os_wake_signal(DAW_OS_WAKE *w) { SetEvent(w->ev); }
+void daw_os_wake_signal(DAW_OS_WAKE *wake) { SetEvent(wake->ev); }
 
-void daw_os_wake_drain(DAW_OS_WAKE *w) { ResetEvent(w->ev); }
+void daw_os_wake_drain(DAW_OS_WAKE *wake) { ResetEvent(wake->ev); }
 
-int daw_os_wake_wait(DAW_OS_WAKE *w, int ms) {
-  return WaitForSingleObject(w->ev, ms < 0 ? INFINITE : (DWORD)ms) ==
+int daw_os_wake_wait(DAW_OS_WAKE *wake, int ms) {
+  return WaitForSingleObject(wake->ev, ms < 0 ? INFINITE : (DWORD)ms) ==
          WAIT_OBJECT_0;
 }
 
-intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *w) { return (intptr_t)w->ev; }
+intptr_t daw_os_wake_waitable(const DAW_OS_WAKE *wake) {
+  return (intptr_t)wake->ev;
+}
 
 int daw_os_has_library(const char *name) {
   wchar_t *w = wide(name);
-  const HMODULE m = w ? LoadLibraryW(w) : NULL;
+  const HMODULE hmodule = w ? LoadLibraryW(w) : NULL;
+
   free(w);
-  return m != NULL;
+  return hmodule != NULL;
 }
 
 void *daw_os_aligned_alloc(size_t align, size_t size) {
   return _aligned_malloc(size ? size : 1, align);
 }
 
-void daw_os_aligned_free(void *p) { _aligned_free(p); }
+void daw_os_aligned_free(void *ptr) { _aligned_free(ptr); }
 
 unsigned daw_os_cores(void) {
   DWORD len = 0;
   GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &len);
   char *buf = len ? malloc(len) : NULL;
   unsigned cores = 0;
+
   if (buf &&
       GetLogicalProcessorInformationEx(
           RelationProcessorCore,
           (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)(void *)buf, &len)) {
     for (DWORD at = 0; at < len;) {
-      const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *e =
+      const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *cpu_info =
           (const void *)(buf + at);
-      cores += e->Relationship == RelationProcessorCore;
-      at += e->Size ? e->Size : len;
+      cores += cpu_info->Relationship == RelationProcessorCore;
+      at += cpu_info->Size ? cpu_info->Size : len;
     }
   }
+
   free(buf);
   return cores ? cores : daw_os_cpus();
 }
 
 unsigned daw_os_cpus(void) {
-  const DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
-  return n ? (unsigned)n : 1;
+  const DWORD needle_len = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+  return needle_len ? (unsigned)needle_len : 1;
 }
 
 void daw_os_futex_wait(_Atomic uint32_t *w, uint32_t old) {
@@ -456,24 +527,30 @@ int daw_os_tid(void) { return (int)GetCurrentThreadId(); }
 #endif
 
 void daw_os_sleep_until(int64_t due) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  const int64_t left = due - ((int64_t)t.tv_sec * 1000000000 + t.tv_nsec);
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+
+  const int64_t left = due - ((int64_t)now.tv_sec * 1000000000 + now.tv_nsec);
   if (left <= 0) {
     return;
   }
+
   /* a high-resolution timer (Windows 10 1803 on), else the default one */
   HANDLE timer = CreateWaitableTimerExW(
       NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
   if (!timer) {
     timer = CreateWaitableTimerExW(NULL, NULL, 0, TIMER_ALL_ACCESS);
   }
+
   LARGE_INTEGER in = {.QuadPart = -(left + 99) / 100}; /* relative, 100 ns */
   if (timer && SetWaitableTimer(timer, &in, 0, NULL, NULL, FALSE)) {
     WaitForSingleObject(timer, INFINITE);
-  } else {
+  }
+
+  else {
     Sleep((DWORD)((left + 999999) / 1000000));
   }
+
   if (timer) {
     CloseHandle(timer);
   }
@@ -485,6 +562,7 @@ int daw_os_thread_realtime(int tid) {
   if (!h) {
     return 0;
   }
+
   const int p = GetThreadPriority(h);
   CloseHandle(h);
   return p != THREAD_PRIORITY_ERROR_RETURN &&

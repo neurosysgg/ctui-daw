@@ -2,32 +2,33 @@
 
 #include <string.h>
 
-static size_t missing_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t missing_size(const DAW_SETUP *setup) {
+  (void)setup;
   return 1;
 }
 
-static void missing_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)st;
-  (void)s;
+static void missing_init(void *state, const DAW_SETUP *setup,
+                         const void *data) {
+  (void)state;
+  (void)setup;
   (void)data;
 }
 
-static void missing_set(void *st, uint32_t index, float value) {
-  (void)st;
+static void missing_set(void *state, uint32_t index, float value) {
+  (void)state;
   (void)index;
   (void)value;
 }
 
 /* an effect's block is in place: through as it came */
-static void through(void *st, const DAW_PROCESS *p) {
-  (void)st;
-  (void)p;
+static void through(void *state, const DAW_PROCESS *proc) {
+  (void)state;
+  (void)proc;
 }
 
-static void silent(void *st, const DAW_PROCESS *p) {
-  (void)st;
-  memset(p->io, 0, (size_t)p->frames * 2 * sizeof(float));
+static void silent(void *state, const DAW_PROCESS *proc) {
+  (void)state;
+  memset(proc->io, 0, (size_t)proc->frames * 2 * sizeof(float));
 }
 
 const DAW_DEVICE_TYPE daw_missing_type = {

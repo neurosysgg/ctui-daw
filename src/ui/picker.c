@@ -37,12 +37,12 @@ static const char *const CAT_MENU[DAW_PICK_CATS] = {
     [DAW_PICK_OTHER] = "&Other",
 };
 
-const char *daw_pick_cat_name(DAW_PICK_CAT c) {
-  return c < DAW_PICK_CATS ? CAT_NAMES[c] : "";
+const char *daw_pick_cat_name(DAW_PICK_CAT category) {
+  return category < DAW_PICK_CATS ? CAT_NAMES[category] : "";
 }
 
-const char *daw_pick_cat_menu(DAW_PICK_CAT c) {
-  return c < DAW_PICK_CATS ? CAT_MENU[c] : "";
+const char *daw_pick_cat_menu(DAW_PICK_CAT category) {
+  return category < DAW_PICK_CATS ? CAT_MENU[category] : "";
 }
 
 /* ours, by id (docs/devices.md's sections, nearly) */
@@ -100,13 +100,14 @@ static const struct {
     {DAW_MIDI_RACK, DAW_PICK_RACKS},
 };
 
-DAW_PICK_CAT daw_pick_cat_of(const DAW_DEVICE_TYPE *t) {
+DAW_PICK_CAT daw_pick_cat_of(const DAW_DEVICE_TYPE *type) {
   for (size_t i = 0; i < sizeof BUILT_IN / sizeof *BUILT_IN; i++) {
-    if (!strcmp(t->id, BUILT_IN[i].id)) {
+    if (!strcmp(type->id, BUILT_IN[i].id)) {
       return BUILT_IN[i].cat;
     }
   }
-  return t->role == DAW_ROLE_MIDI ? DAW_PICK_MIDI : DAW_PICK_OTHER;
+
+  return type->role == DAW_ROLE_MIDI ? DAW_PICK_MIDI : DAW_PICK_OTHER;
 }
 
 /* VST3's subcategories (ivstcomponent's PlugType), the first known */
@@ -136,263 +137,317 @@ DAW_PICK_CAT daw_pick_cat_of_sub(const char *sub, int instrument) {
   if (instrument) {
     return DAW_PICK_INSTRUMENTS;
   }
+
   for (const char *w = sub; w && *w;) {
     const char *end = strchr(w, '|');
-    const size_t n = end ? (size_t)(end - w) : strlen(w);
+    const size_t len = end ? (size_t)(end - w) : strlen(w);
+
     for (size_t i = 0; i < sizeof SUBS / sizeof *SUBS; i++) {
-      if (strlen(SUBS[i].word) == n && !strncmp(w, SUBS[i].word, n)) {
+      if (strlen(SUBS[i].word) == len && !strncmp(w, SUBS[i].word, len)) {
         return SUBS[i].cat;
       }
     }
+
     w = end ? end + 1 : NULL;
   }
+
   return DAW_PICK_OTHER;
 }
 
-void daw_picker_free(DAW_PICKER *pk) {
-  free(pk->e);
-  free(pk->rows);
-  *pk = (DAW_PICKER){.open = pk->open};
+void daw_picker_free(DAW_PICKER *picker) {
+  free(picker->e);
+  free(picker->rows);
+  *picker = (DAW_PICKER){.open = picker->open};
 }
 
-void daw_picker_clear(DAW_PICKER *pk) {
-  pk->n = 0;
-  pk->n_rows = 0;
-  pk->search[0] = '\0';
-  pk->sel = pk->top = 0;
+void daw_picker_clear(DAW_PICKER *picker) {
+  picker->n = 0;
+  picker->n_rows = 0;
+  picker->search[0] = '\0';
+  picker->sel = picker->top = 0;
 }
 
-int daw_picker_add(DAW_PICKER *pk, const DAW_DEVICE_TYPE *t, const char *vendor,
-                   DAW_PICK_CAT cat, int instrument) {
-  if (pk->n == pk->cap || !pk->e) {
-    const size_t cap = pk->cap ? 2 * pk->cap : 64;
-    DAW_PICK_ENTRY *e = realloc(pk->e, cap * sizeof *e);
-    if (!e) {
+int daw_picker_add(DAW_PICKER *picker, const DAW_DEVICE_TYPE *type,
+                   const char *vendor, DAW_PICK_CAT category, int instrument) {
+  if (picker->n == picker->cap || !picker->e) {
+    const size_t cap = picker->cap ? 2 * picker->cap : 64;
+    DAW_PICK_ENTRY *grown = realloc(picker->e, cap * sizeof *grown);
+
+    if (!grown) {
       return 0;
     }
-    pk->e = e;
-    pk->cap = cap;
+
+    picker->e = grown;
+    picker->cap = cap;
   }
-  pk->e[pk->n++] =
-      (DAW_PICK_ENTRY){t, vendor && vendor[0] ? vendor : NULL,
-                       cat < DAW_PICK_CATS ? cat : DAW_PICK_OTHER, instrument};
+
+  picker->e[picker->n++] = (DAW_PICK_ENTRY){
+      type, vendor && vendor[0] ? vendor : NULL,
+      category < DAW_PICK_CATS ? category : DAW_PICK_OTHER, instrument};
   return 1;
 }
 
 static int by_place(const void *a, const void *b) {
-  const DAW_PICK_ENTRY *x = a, *y = b;
+  const DAW_PICK_ENTRY *x = a;
+  const DAW_PICK_ENTRY *y = b;
+
   if (x->cat != y->cat) {
     return x->cat < y->cat ? -1 : 1;
   }
+
   if (!x->vendor != !y->vendor) {
     return x->vendor ? 1 : -1; /* ours first */
   }
-  const int c = strcasecmp(x->type->name, y->type->name);
-  if (c) {
-    return c;
+
+  const int order = strcasecmp(x->type->name, y->type->name);
+  if (order) {
+    return order;
   }
+
   if (x->vendor && y->vendor) {
-    const int v = strcasecmp(x->vendor, y->vendor);
-    if (v) {
-      return v;
+    const int cmp = strcasecmp(x->vendor, y->vendor);
+    if (cmp) {
+      return cmp;
     }
   }
+
   return strcmp(x->type->id, y->type->id); /* the same each time */
 }
 
 /* every word of the search (spaces between) in its name or vendor */
-static int matches(const DAW_PICK_ENTRY *e, const char *search) {
+static int matches(const DAW_PICK_ENTRY *entry, const char *search) {
   char word[64];
   for (const char *w = search; *w;) {
     while (*w == ' ') {
       w++;
     }
-    size_t n = 0;
-    while (w[n] && w[n] != ' ' && n + 1 < sizeof word) {
-      word[n] = w[n];
-      n++;
+
+    size_t count = 0;
+    while (w[count] && w[count] != ' ' && count + 1 < sizeof word) {
+      word[count] = w[count];
+      count++;
     }
-    if (!n) {
+
+    if (!count) {
       break;
     }
-    word[n] = '\0';
-    w += n;
+
+    word[count] = '\0';
+    w += count;
     int in = 0;
-    for (const char *h = e->type->name; *h && !in; h++) {
-      in = !strncasecmp(h, word, n);
+
+    for (const char *h = entry->type->name; *h && !in; h++) {
+      in = !strncasecmp(h, word, count);
     }
-    for (const char *h = e->vendor; h && *h && !in; h++) {
-      in = !strncasecmp(h, word, n);
+
+    for (const char *h = entry->vendor; h && *h && !in; h++) {
+      in = !strncasecmp(h, word, count);
     }
+
     if (!in) {
       return 0;
     }
   }
+
   return 1;
 }
 
-static int row(DAW_PICKER *pk, DAW_PICK_ROW_KIND kind, DAW_PICK_CAT cat,
-               int entry) {
-  if (pk->n_rows == pk->rows_cap || !pk->rows) {
-    const size_t cap = pk->rows_cap ? 2 * pk->rows_cap : 64;
-    DAW_PICK_ROW *r = realloc(pk->rows, cap * sizeof *r);
-    if (!r) {
+static int row(DAW_PICKER *picker, DAW_PICK_ROW_KIND kind,
+               DAW_PICK_CAT category, int entry) {
+  if (picker->n_rows == picker->rows_cap || !picker->rows) {
+    const size_t cap = picker->rows_cap ? 2 * picker->rows_cap : 64;
+    DAW_PICK_ROW *grown = realloc(picker->rows, cap * sizeof *grown);
+
+    if (!grown) {
       return 0;
     }
-    pk->rows = r;
-    pk->rows_cap = cap;
+
+    picker->rows = grown;
+    picker->rows_cap = cap;
   }
-  pk->rows[pk->n_rows++] = (DAW_PICK_ROW){kind, cat, entry};
+
+  picker->rows[picker->n_rows++] = (DAW_PICK_ROW){kind, category, entry};
   return 1;
 }
 
 /* the rows from the entries (sorted), nothing about the cursor */
-static int make_rows(DAW_PICKER *pk) {
-  pk->n_rows = 0;
-  const int searching = pk->search[0] != '\0';
-  for (size_t i = 0; i < pk->n;) {
-    const DAW_PICK_CAT c = pk->e[i].cat;
+static int make_rows(DAW_PICKER *picker) {
+  picker->n_rows = 0;
+  const int searching = picker->search[0] != '\0';
+
+  for (size_t i = 0; i < picker->n;) {
+    const DAW_PICK_CAT category = picker->e[i].cat;
     size_t end = i;
     int count = 0;
-    while (end < pk->n && pk->e[end].cat == c) {
-      count += !searching || matches(&pk->e[end], pk->search);
+
+    while (end < picker->n && picker->e[end].cat == category) {
+      count += !searching || matches(&picker->e[end], picker->search);
       end++;
     }
+
     if (count) {
-      if (!row(pk, DAW_PICK_ROW_HEAD, c, count)) {
+      if (!row(picker, DAW_PICK_ROW_HEAD, category, count)) {
         return 0;
       }
-      if (searching || pk->open & 1u << c) {
+
+      if (searching || picker->open & 1u << category) {
         int ours = 0;
         for (size_t k = i; k < end; k++) {
-          if (searching && !matches(&pk->e[k], pk->search)) {
+          if (searching && !matches(&picker->e[k], picker->search)) {
             continue;
           }
-          if (pk->e[k].vendor && ours && !row(pk, DAW_PICK_ROW_SEP, c, -1)) {
+
+          if (picker->e[k].vendor && ours &&
+              !row(picker, DAW_PICK_ROW_SEP, category, -1)) {
             return 0;
           }
-          ours = !pk->e[k].vendor;
-          if (!row(pk, DAW_PICK_ROW_ITEM, c, (int)k)) {
+
+          ours = !picker->e[k].vendor;
+          if (!row(picker, DAW_PICK_ROW_ITEM, category, (int)k)) {
             return 0;
           }
         }
       }
     }
+
     i = end;
   }
+
   return 1;
 }
 
 /* the cursor on entry's row, else on cat's heading (-1: neither), else
  * on the first item (searching) or row */
-static void place(DAW_PICKER *pk, int entry, int cat) {
-  int head = -1, item = -1;
-  for (size_t r = 0; r < pk->n_rows; r++) {
-    const DAW_PICK_ROW *w = &pk->rows[r];
-    if (w->kind == DAW_PICK_ROW_ITEM && entry >= 0 && w->entry == entry) {
-      pk->sel = (int)r;
+static void place(DAW_PICKER *picker, int entry, int cat) {
+  int head = -1;
+  int item = -1;
+
+  for (size_t r = 0; r < picker->n_rows; r++) {
+    const DAW_PICK_ROW *row = &picker->rows[r];
+    if (row->kind == DAW_PICK_ROW_ITEM && entry >= 0 && row->entry == entry) {
+      picker->sel = (int)r;
       return;
     }
-    if (w->kind == DAW_PICK_ROW_HEAD && (int)w->cat == cat && head < 0) {
+
+    if (row->kind == DAW_PICK_ROW_HEAD && (int)row->cat == cat && head < 0) {
       head = (int)r;
     }
-    if (w->kind == DAW_PICK_ROW_ITEM && item < 0) {
+
+    if (row->kind == DAW_PICK_ROW_ITEM && item < 0) {
       item = (int)r;
     }
   }
-  pk->sel = head >= 0 ? head : pk->search[0] && item >= 0 ? item : 0;
+
+  picker->sel = head >= 0 ? head : picker->search[0] && item >= 0 ? item : 0;
 }
 
-int daw_picker_done(DAW_PICKER *pk, const DAW_DEVICE_TYPE *t) {
-  qsort(pk->e, pk->n, sizeof *pk->e, by_place);
-  if (!make_rows(pk)) {
+int daw_picker_done(DAW_PICKER *picker, const DAW_DEVICE_TYPE *type) {
+  qsort(picker->e, picker->n, sizeof *picker->e, by_place);
+  if (!make_rows(picker)) {
     return 0;
   }
+
   int entry = -1;
-  for (size_t i = 0; t && i < pk->n && entry < 0; i++) {
-    entry = pk->e[i].type == t ? (int)i : -1;
+  for (size_t i = 0; type && i < picker->n && entry < 0; i++) {
+    entry = picker->e[i].type == type ? (int)i : -1;
   }
-  place(pk, entry, -1);
-  pk->top = 0;
+
+  place(picker, entry, -1);
+  picker->top = 0;
   return 1;
 }
 
-int daw_picker_layout(DAW_PICKER *pk) {
+int daw_picker_layout(DAW_PICKER *picker) {
   const DAW_PICK_ROW *was =
-      pk->sel >= 0 && (size_t)pk->sel < pk->n_rows ? &pk->rows[pk->sel] : NULL;
+      picker->sel >= 0 && (size_t)picker->sel < picker->n_rows
+          ? &picker->rows[picker->sel]
+          : NULL;
   const int entry = was && was->kind == DAW_PICK_ROW_ITEM ? was->entry : -1;
   const int cat = was ? (int)was->cat : -1;
-  if (!make_rows(pk)) {
+
+  if (!make_rows(picker)) {
     return 0;
   }
-  place(pk, entry, cat);
+
+  place(picker, entry, cat);
   return 1;
 }
 
-const DAW_PICK_ENTRY *daw_picker_current(const DAW_PICKER *pk) {
-  if (pk->sel < 0 || (size_t)pk->sel >= pk->n_rows ||
-      pk->rows[pk->sel].kind != DAW_PICK_ROW_ITEM) {
+const DAW_PICK_ENTRY *daw_picker_current(const DAW_PICKER *picker) {
+  if (picker->sel < 0 || (size_t)picker->sel >= picker->n_rows ||
+      picker->rows[picker->sel].kind != DAW_PICK_ROW_ITEM) {
     return NULL;
   }
-  return &pk->e[pk->rows[pk->sel].entry];
+
+  return &picker->e[picker->rows[picker->sel].entry];
 }
 
-void daw_picker_move(DAW_PICKER *pk, int dir) {
-  const int n = (int)pk->n_rows;
-  if (!n) {
+void daw_picker_move(DAW_PICKER *picker, int dir) {
+  const int n_rows = (int)picker->n_rows;
+  if (!n_rows) {
     return;
   }
-  int r = pk->sel;
+
+  int sel = picker->sel;
   do {
-    r = (r + (dir < 0 ? -1 : 1) + n) % n;
-  } while (pk->rows[r].kind == DAW_PICK_ROW_SEP && r != pk->sel);
-  pk->sel = r;
+    sel = (sel + (dir < 0 ? -1 : 1) + n_rows) % n_rows;
+  } while (picker->rows[sel].kind == DAW_PICK_ROW_SEP && sel != picker->sel);
+
+  picker->sel = sel;
 }
 
-void daw_picker_fold(DAW_PICKER *pk, DAW_PICK_CAT c, int open) {
-  if (c >= DAW_PICK_CATS) {
+void daw_picker_fold(DAW_PICKER *picker, DAW_PICK_CAT category, int open) {
+  if (category >= DAW_PICK_CATS) {
     return;
   }
-  const unsigned bit = 1u << c;
-  const int now = open < 0 ? !(pk->open & bit) : open;
-  pk->open = now ? pk->open | bit : pk->open & ~bit;
-  if (make_rows(pk)) {
-    place(pk, -1, (int)c);
+
+  const unsigned bit = 1u << category;
+  const int now = open < 0 ? !(picker->open & bit) : open;
+
+  picker->open = now ? picker->open | bit : picker->open & ~bit;
+  if (make_rows(picker)) {
+    place(picker, -1, (int)category);
   }
 }
 
-void daw_picker_type(DAW_PICKER *pk, char ch) {
-  const size_t n = strlen(pk->search);
-  if (n + 1 < sizeof pk->search && isprint((unsigned char)ch) &&
-      (n || ch != ' ')) {
-    pk->search[n] = ch;
-    pk->search[n + 1] = '\0';
-    if (make_rows(pk)) {
-      place(pk, -1, -1);
+void daw_picker_type(DAW_PICKER *picker, char ch) {
+  const size_t len = strlen(picker->search);
+  if (len + 1 < sizeof picker->search && isprint((unsigned char)ch) &&
+      (len || ch != ' ')) {
+    picker->search[len] = ch;
+    picker->search[len + 1] = '\0';
+
+    if (make_rows(picker)) {
+      place(picker, -1, -1);
     }
-    pk->top = 0;
+
+    picker->top = 0;
   }
 }
 
-int daw_picker_erase(DAW_PICKER *pk) {
-  const size_t n = strlen(pk->search);
-  if (!n) {
+int daw_picker_erase(DAW_PICKER *picker) {
+  const size_t len = strlen(picker->search);
+  if (!len) {
     return 0;
   }
-  pk->search[n - 1] = '\0';
-  daw_picker_layout(pk);
+
+  picker->search[len - 1] = '\0';
+  daw_picker_layout(picker);
   return 1;
 }
 
-void daw_picker_scroll(DAW_PICKER *pk, int vis) {
-  vis = vis > 1 ? vis : 1;
-  if (pk->sel < pk->top) {
-    pk->top = pk->sel;
-  } else if (pk->sel >= pk->top + vis) {
-    pk->top = pk->sel - vis + 1;
+void daw_picker_scroll(DAW_PICKER *picker, int visible) {
+  visible = visible > 1 ? visible : 1;
+  if (picker->sel < picker->top) {
+    picker->top = picker->sel;
   }
-  const int last = (int)pk->n_rows - vis;
-  if (pk->top > last) {
-    pk->top = last > 0 ? last : 0;
+
+  else if (picker->sel >= picker->top + visible) {
+    picker->top = picker->sel - visible + 1;
+  }
+
+  const int last = (int)picker->n_rows - visible;
+  if (picker->top > last) {
+    picker->top = last > 0 ? last : 0;
   }
 }

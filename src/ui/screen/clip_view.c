@@ -79,153 +79,202 @@ static const uint32_t FX[CV_N - CV_REV] = {DAW_CLIP_REVERSE, DAW_CLIP_INVERT,
                                            DAW_CLIP_NORMALIZE};
 
 /* a curve held inside its range */
-static float curve_held(float v) {
-  return v < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
-         : v > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
-                                  : v;
+static float curve_held(float value) {
+  return value < -DAW_CLIP_CURVE_MAX  ? -DAW_CLIP_CURVE_MAX
+         : value > DAW_CLIP_CURVE_MAX ? DAW_CLIP_CURVE_MAX
+                                      : value;
 }
 
 /* the frames the clip plays: its length, or up to the sample's end */
-int64_t daw_screen_clip_frames(const SCREEN *s, const DAW_CLIP *c) {
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const int64_t cf = daw_tempo_map_frame(m, c->start);
-  int64_t n = daw_tempo_map_frame(m, daw_clip_end(c)) - cf;
-  const int64_t left = daw_clip_sample_end(c, m) - cf;
-  return left < n ? left : n;
+int64_t daw_screen_clip_frames(const SCREEN *screen, const DAW_CLIP *clip) {
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const int64_t frame = daw_tempo_map_frame(tempo_map, clip->start);
+  int64_t count = daw_tempo_map_frame(tempo_map, daw_clip_end(clip)) - frame;
+  const int64_t left = daw_clip_sample_end(clip, tempo_map) - frame;
+
+  return left < count ? left : count;
 }
 
-/* the BPM a clip of n frames would be warped at: its guess, else 120 */
-static uint32_t guessed(const SCREEN *s, int64_t n) {
-  const uint32_t g = daw_clip_guess_bpm(n > 0 ? (uint64_t)n : 0, s->p->rate);
-  return g ? g : 120000u;
+/* the BPM a clip of `count` frames would be warped at: its guess, else 120 */
+static uint32_t guessed(const SCREEN *screen, int64_t count) {
+  const uint32_t bpm =
+      daw_clip_guess_bpm(count > 0 ? (uint64_t)count : 0, screen->p->rate);
+  return bpm ? bpm : 120000u;
 }
 
-static void value_text(const SCREEN *s, const DAW_CLIP *c, int k, char *buf,
-                       size_t cap) {
-  if (k >= CV_REV) {
-    snprintf(buf, cap, "%s", c->fx & FX[k - CV_REV] ? "on" : "");
-  } else if (k == CV_GAIN) {
-    snprintf(buf, cap, "%+.1f dB", (double)c->gain);
-  } else if (k == CV_START || k == CV_END) {
-    int64_t a, b;
-    daw_arr_clip_span(s->p, c, &a, &b);
-    snprintf(buf, cap, "%.3f s", (double)(k == CV_START ? a : b) / s->p->rate);
-  } else if (k == CV_CURVE_IN || k == CV_CURVE_OUT) {
-    const float v = k == CV_CURVE_IN ? c->curve_in : c->curve_out;
-    if (v == 0.0f) {
+static void value_text(const SCREEN *screen, const DAW_CLIP *clip, int idx,
+                       char *buf, size_t cap) {
+  if (idx >= CV_REV) {
+    snprintf(buf, cap, "%s", clip->fx & FX[idx - CV_REV] ? "on" : "");
+  }
+
+  else if (idx == CV_GAIN) {
+    snprintf(buf, cap, "%+.1f dB", (double)clip->gain);
+  }
+
+  else if (idx == CV_START || idx == CV_END) {
+    int64_t a;
+    int64_t b;
+    daw_arr_clip_span(screen->p, clip, &a, &b);
+    snprintf(buf, cap, "%.3f s",
+             (double)(idx == CV_START ? a : b) / screen->p->rate);
+  }
+
+  else if (idx == CV_CURVE_IN || idx == CV_CURVE_OUT) {
+    const float curve = idx == CV_CURVE_IN ? clip->curve_in : clip->curve_out;
+    if (curve == 0.0f) {
       snprintf(buf, cap, "lin");
-    } else {
-      snprintf(buf, cap, "%+.2f", (double)v);
     }
-  } else if (k == CV_WARP) {
-    snprintf(buf, cap, "%s", c->warp ? "On" : "Off");
-  } else if (k == CV_MODE) {
-    snprintf(buf, cap, "%s", c->tonal ? "Tonal" : "Re-Pitch");
-  } else if (k == CV_PITCH) { /* semitones, cents the fraction */
-    const int32_t a = c->transpose < 0 ? -c->transpose : c->transpose;
-    snprintf(buf, cap, "%c%d.%02d st", c->transpose < 0 ? '-' : '+',
+
+    else {
+      snprintf(buf, cap, "%+.2f", (double)curve);
+    }
+  }
+
+  else if (idx == CV_WARP) {
+    snprintf(buf, cap, "%s", clip->warp ? "On" : "Off");
+  }
+
+  else if (idx == CV_MODE) {
+    snprintf(buf, cap, "%s", clip->tonal ? "Tonal" : "Re-Pitch");
+  }
+
+  else if (idx == CV_PITCH) {
+    /* semitones, cents the fraction */
+    const int32_t a = clip->transpose < 0 ? -clip->transpose : clip->transpose;
+    snprintf(buf, cap, "%c%d.%02d st", clip->transpose < 0 ? '-' : '+',
              (int)(a / 100), (int)(a % 100));
-  } else if (k == CV_FORMANT) {
-    snprintf(buf, cap, "%s", c->formants ? "kept" : "");
-  } else if (k == CV_BPM) {
-    if (c->bpm_milli) {
-      snprintf(buf, cap, "%.2f", c->bpm_milli / 1000.0);
-    } else {
+  }
+
+  else if (idx == CV_FORMANT) {
+    snprintf(buf, cap, "%s", clip->formants ? "kept" : "");
+  }
+
+  else if (idx == CV_BPM) {
+    if (clip->bpm_milli) {
+      snprintf(buf, cap, "%.2f", clip->bpm_milli / 1000.0);
+    }
+
+    else {
       snprintf(buf, cap, "-");
     }
-  } else {
-    const int64_t f = k == CV_FADE_IN ? c->fade_in : c->fade_out;
-    snprintf(buf, cap, "%.0f ms", (double)f * 1000.0 / s->p->rate);
+  }
+
+  else {
+    const int64_t fade = idx == CV_FADE_IN ? clip->fade_in : clip->fade_out;
+    snprintf(buf, cap, "%.0f ms", (double)fade * 1000.0 / screen->p->rate);
   }
 }
 
 /* the controls' cells: each name and value, its width */
-static void cells(const SCREEN *s, const DAW_CLIP *c, char cell[CV_N][64],
-                  int width[CV_N]) {
+static void cells(const SCREEN *screen, const DAW_CLIP *clip,
+                  char cell[CV_N][64], int width[CV_N]) {
   for (int k = 0; k < CV_N; k++) {
-    char v[32];
-    value_text(s, c, k, v, sizeof v);
-    snprintf(cell[k], sizeof cell[k], v[0] ? " %s %s " : " %s ", NAMES[k], v);
+    char value[32];
+    value_text(screen, clip, k, value, sizeof value);
+    snprintf(cell[k], sizeof cell[k], value[0] ? " %s %s " : " %s ", NAMES[k],
+             value);
     width[k] = (int)strlen(cell[k]);
   }
 }
 
 /* the most rows the controls take: three in a tall view, two, one */
-static int ctl_most(const SCREEN *s) {
-  return s->area_h >= 12 ? 3 : s->area_h >= 6 ? 2 : 1;
+static int ctl_most(const SCREEN *screen) {
+  return screen->area_h >= 12 ? 3 : screen->area_h >= 6 ? 2 : 1;
 }
 
 /* the controls laid out in rows at the view's foot, filled in order as
  * far as each fits, the last taking the rest: each row's first control
  * into first (first[rows] = CV_N); how many rows */
-static int ctl_layout(const SCREEN *s, const int width[CV_N], int first[4]) {
-  const int room = s->area_w - 2, most = ctl_most(s);
-  int rows = 1, used = -2;
+static int ctl_layout(const SCREEN *screen, const int width[CV_N],
+                      int first[4]) {
+  const int room = screen->area_w - 2;
+  const int most = ctl_most(screen);
+  int rows = 1;
+  int used = -2;
+
   first[0] = 0;
   for (int k = 0; k < CV_N; k++) {
     if (used + 2 + width[k] > room && k > first[rows - 1] && rows < most) {
       first[rows++] = k;
       used = -2;
     }
+
     used += width[k] + 2;
   }
+
   first[rows] = CV_N;
   return rows;
 }
 
-static int ctl_rows(const SCREEN *s, const DAW_CLIP *c) {
+static int ctl_rows(const SCREEN *screen, const DAW_CLIP *clip) {
   char cell[CV_N][64];
-  int width[CV_N], first[4];
-  if (!c) {
+  int width[CV_N];
+  int first[4];
+
+  if (!clip) {
     return 1;
   }
-  cells(s, c, cell, width);
-  return ctl_layout(s, width, first);
+
+  cells(screen, clip, cell, width);
+  return ctl_layout(screen, width, first);
 }
 
-int daw_screen_clip_wave_h(const SCREEN *s) {
-  const int h = s->area_h - 1 - ctl_rows(s, s->roll_clip);
+int daw_screen_clip_wave_h(const SCREEN *screen) {
+  const int h = screen->area_h - 1 - ctl_rows(screen, screen->roll_clip);
   return h > 0 ? h : 1;
 }
 
 /* the controls' rows: each name and value, its row and first and last
  * column into at (for the mouse; -1 slid off); the selected one's row
  * from the first that lets it fit */
-static void controls(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c,
-                     int at[CV_N][3]) {
+static void controls(SCREEN *screen, CTUI_COMPOSITOR *comp,
+                     const DAW_CLIP *clip, int at[CV_N][3]) {
   char cell[CV_N][64];
-  int width[CV_N], start[4];
-  cells(s, c, cell, width);
-  const int rows = ctl_layout(s, width, start), room = s->area_w - 2;
-  const int foot = s->area_row + s->area_h - 1;
+  int width[CV_N];
+  int start[4];
+  cells(screen, clip, cell, width);
+  const int rows = ctl_layout(screen, width, start);
+  const int room = screen->area_w - 2;
+  const int foot = screen->area_row + screen->area_h - 1;
+
   for (int r = 0; r < rows; r++) {
-    const int lo = start[r], hi = start[r + 1], row = foot - (rows - 1) + r;
+    const int lo = start[r];
+    const int hi = start[r + 1];
+    const int row = foot - (rows - 1) + r;
     int first = lo;
-    if (s->cv_sel >= lo && s->cv_sel < hi) {
+
+    if (screen->cv_sel >= lo && screen->cv_sel < hi) {
       int span = 0;
-      for (int k = lo; k <= s->cv_sel; k++) {
+      for (int k = lo; k <= screen->cv_sel; k++) {
         span += width[k] + (k > lo ? 2 : 0);
       }
-      while (first < s->cv_sel && span > room) {
+
+      while (first < screen->cv_sel && span > room) {
         span -= width[first++] + 2;
       }
     }
-    int x = s->area_col + 1;
+
+    int x = screen->area_col + 1;
     for (int k = lo; k < hi; k++) {
       at[k][0] = at[k][1] = -1;
       at[k][2] = row;
+
       if (k < first) {
         continue;
       }
-      if (cc) {
-        daw_screen_put_cut(s, cc, row, x, cell[k], s->area_col + s->area_w - x,
-                           k == s->cv_sel ? &s->sel
-                           : (k >= CV_REV && c->fx & FX[k - CV_REV]) ||
-                                   (k == CV_MODE && c->tonal) ||
-                                   (k == CV_FORMANT && c->formants)
-                               ? &s->accent
-                               : &s->text);
+
+      if (comp) {
+        daw_screen_put_cut(screen, comp, row, x, cell[k],
+                           screen->area_col + screen->area_w - x,
+                           k == screen->cv_sel ? &screen->sel
+                           : (k >= CV_REV && clip->fx & FX[k - CV_REV]) ||
+                                   (k == CV_MODE && clip->tonal) ||
+                                   (k == CV_FORMANT && clip->formants)
+                               ? &screen->accent
+                               : &screen->text);
       }
+
       at[k][0] = x;
       at[k][1] = x + width[k] - 1;
       x += width[k] + 2;
@@ -240,578 +289,772 @@ static void shown_name(const char *path, char *out, size_t cap) {
   name = name ? name + 1 : path;
   const char *dash = strrchr(name, '-');
   size_t hex = 0;
+
   while (dash && isxdigit((unsigned char)dash[1 + hex])) {
     hex++;
   }
+
   if (dash && hex == 16 && dash[17] == '.' &&
       strspn(dash + 18, "0123456789") > 0 &&
       !strcmp(dash + 18 + strspn(dash + 18, "0123456789"), ".wav")) {
     snprintf(out, cap, "%.*s (converted)", (int)(dash - name), name);
-  } else {
+  }
+
+  else {
     snprintf(out, cap, "%s", name);
   }
 }
 
-/* the waveform's cell of timeline tick t, -1 off it */
-static int cell_of(const SCREEN *s, const DAW_CLIP *c, int64_t t) {
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const int64_t n = daw_screen_clip_frames(s, c), w = s->area_w - 2;
-  const int64_t f =
-      daw_tempo_map_frame(m, t) - daw_tempo_map_frame(m, c->start);
-  if (n <= 0 || f < 0 || f >= n) {
+/* the waveform's cell of timeline `tick`, -1 off it */
+static int cell_of(const SCREEN *screen, const DAW_CLIP *clip, int64_t tick) {
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
+  const int64_t w = screen->area_w - 2;
+  const int64_t frame = daw_tempo_map_frame(tempo_map, tick) -
+                        daw_tempo_map_frame(tempo_map, clip->start);
+
+  if (frames <= 0 || frame < 0 || frame >= frames) {
     return -1;
   }
-  return (int)(f * w / n);
+
+  return (int)(frame * w / frames);
 }
 
 /* the timeline tick under screen column col of the waveform, on a 16th
  * unless free, inside the clip */
-static int64_t tick_at(const SCREEN *s, const DAW_CLIP *c, int col, int free) {
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const int64_t n = daw_screen_clip_frames(s, c), w = s->area_w - 2;
-  const int64_t x = col - (s->area_col + 1);
-  const int64_t f = daw_tempo_map_frame(m, c->start) + (n * x + n / 2) / w;
-  int64_t t = daw_tempo_map_tick(m, f);
+static int64_t tick_at(const SCREEN *screen, const DAW_CLIP *clip, int col,
+                       int free) {
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
+  const int64_t w = screen->area_w - 2;
+  const int64_t x = col - (screen->area_col + 1);
+  const int64_t frame = daw_tempo_map_frame(tempo_map, clip->start) +
+                        (frames * x + frames / 2) / w;
+  int64_t tick = daw_tempo_map_tick(tempo_map, frame);
+
   if (!free) {
-    t = (t + MARK_GRID / 2) / MARK_GRID * MARK_GRID;
+    tick = (tick + MARK_GRID / 2) / MARK_GRID * MARK_GRID;
   }
-  const int64_t end = daw_clip_end(c);
-  return t < c->start ? c->start : t >= end ? end - 1 : t;
+
+  const int64_t end = daw_clip_end(clip);
+  return tick < clip->start ? clip->start : tick >= end ? end - 1 : tick;
 }
 
 /* the marker drawn at screen column col (one cell either side), -1 */
-static int marker_at(const SCREEN *s, const DAW_CLIP *c, int col) {
-  int best = -1, d = 2;
-  for (size_t i = 0; c->warp && i < c->n_markers; i++) {
-    const int x = cell_of(s, c, c->start + c->markers[i].tick);
-    const int e = x < 0 ? 99 : abs(x + s->area_col + 1 - col);
+static int marker_at(const SCREEN *screen, const DAW_CLIP *clip, int col) {
+  int best = -1;
+  int d = 2;
+
+  for (size_t i = 0; clip->warp && i < clip->n_markers; i++) {
+    const int x = cell_of(screen, clip, clip->start + clip->markers[i].tick);
+    const int e = x < 0 ? 99 : abs(x + screen->area_col + 1 - col);
+
     if (e < d) {
       d = e;
       best = (int)i;
     }
   }
+
   return best;
 }
 
 /* a marker added at tick, picked; an undo of its own */
-static void marker_add(SCREEN *s, int64_t tick) {
-  DAW_CLIP *c = s->roll_clip;
-  if (!c->warp) {
-    snprintf(s->msg, sizeof s->msg, "Warp markers: turn its Warp on first.");
+static void marker_add(SCREEN *screen, int64_t tick) {
+  DAW_CLIP *clip = screen->roll_clip;
+  if (!clip->warp) {
+    snprintf(screen->msg, sizeof screen->msg,
+             "Warp markers: turn its Warp on first.");
     return;
   }
-  s->gesture++;
-  daw_edit_begin(s->h, "Add Warp Marker", 0);
-  const int i = daw_arr_marker_add(s->h, s->p, c, tick);
-  daw_screen_done(s);
+
+  screen->gesture++;
+  daw_edit_begin(screen->h, "Add Warp Marker", 0);
+  const int i = daw_arr_marker_add(screen->h, screen->p, clip, tick);
+
+  daw_screen_done(screen);
   if (i >= 0) {
-    s->cv_marker = i;
-    daw_screen_clips_changed(s);
+    screen->cv_marker = i;
+    daw_screen_clips_changed(screen);
   }
 }
 
 /* the picked marker to tick (a drag's or a key's run: one undo) */
-static void marker_move(SCREEN *s, int64_t tick) {
-  DAW_CLIP *c = s->roll_clip;
-  daw_edit_begin(s->h, "Move Warp Marker",
-                 ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^ 7u);
-  daw_arr_marker_move(s->h, s->p, c, (size_t)s->cv_marker, tick);
-  daw_screen_done(s);
-  daw_screen_clips_changed(s);
+static void marker_move(SCREEN *screen, int64_t tick) {
+  DAW_CLIP *clip = screen->roll_clip;
+  daw_edit_begin(screen->h, "Move Warp Marker",
+                 ((uint64_t)(uintptr_t)clip * 31u) ^ (screen->gesture << 3) ^
+                     7u);
+  daw_arr_marker_move(screen->h, screen->p, clip, (size_t)screen->cv_marker,
+                      tick);
+  daw_screen_done(screen);
+  daw_screen_clips_changed(screen);
 }
 
-static void marker_delete(SCREEN *s, int i) {
-  s->gesture++;
-  daw_edit_begin(s->h, "Delete Warp Marker", 0);
-  daw_arr_marker_delete(s->h, s->p, s->roll_clip, (size_t)i);
-  daw_screen_done(s);
-  s->cv_marker = -1;
-  daw_screen_clips_changed(s);
+static void marker_delete(SCREEN *screen, int i) {
+  screen->gesture++;
+  daw_edit_begin(screen->h, "Delete Warp Marker", 0);
+  daw_arr_marker_delete(screen->h, screen->p, screen->roll_clip, (size_t)i);
+  daw_screen_done(screen);
+  screen->cv_marker = -1;
+  daw_screen_clips_changed(screen);
 }
 
-/* the whole sample's cell of frame f (a cell short of the edge at its
+/* the whole sample's cell of `frame` (a cell short of the edge at its
  * end) */
-static int whole_cell(const SCREEN *s, const DAW_CLIP *c, int64_t f) {
-  const int64_t total = (int64_t)c->sample->total, w = s->area_w - 2;
-  const int64_t x = total > 0 ? f * w / total : 0;
+static int whole_cell(const SCREEN *screen, const DAW_CLIP *clip,
+                      int64_t frame) {
+  const int64_t total = (int64_t)clip->sample->total;
+  const int64_t w = screen->area_w - 2;
+  const int64_t x = total > 0 ? frame * w / total : 0;
+
   return (int)(x < 0 ? 0 : (x >= w ? w - 1 : x));
 }
 
 /* the whole sample as braille (no pictures): what the clip plays lit, at
  * its level, the rest dim; [ and ] at its ends */
-static void whole_view(SCREEN *s, CTUI_COMPOSITOR *cc, const DAW_CLIP *c) {
-  const int w = s->area_w - 2, h = daw_screen_clip_wave_h(s),
-            x0 = s->area_col + 1;
-  const int64_t total = (int64_t)c->sample->total;
+static void whole_view(SCREEN *screen, CTUI_COMPOSITOR *comp,
+                       const DAW_CLIP *clip) {
+  const int w = screen->area_w - 2;
+  const int h = daw_screen_clip_wave_h(screen);
+  const int x0 = screen->area_col + 1;
+  const int64_t total = (int64_t)clip->sample->total;
   static unsigned char bits[1 << 16];
-  if (w * h > (int)sizeof bits || total <= 0 || !c->sample->peaks) {
+
+  if (w * h > (int)sizeof bits || total <= 0 || !clip->sample->peaks) {
     return;
   }
-  int64_t a, b;
-  daw_arr_clip_span(s->p, c, &a, &b);
+
+  int64_t a;
+  int64_t b;
+  daw_arr_clip_span(screen->p, clip, &a, &b);
   memset(bits, 0, (size_t)w * (size_t)h);
   const int dots_h = h * 4;
-  const float mid = (float)(dots_h - 1) * 0.5f, level = daw_clip_level(c);
+  const float mid = (float)(dots_h - 1) * 0.5f;
+  const float level = daw_clip_level(clip);
+
   for (int x = 0; x < 2 * w; x++) {
     const int64_t f0 = total * x / (2 * w);
-    int64_t f1 = total * (x + 1) / (2 * w);
-    f1 = f1 > f0 ? f1 : f0 + 1;
+    int64_t frame1 = total * (x + 1) / (2 * w);
+    frame1 = frame1 > f0 ? frame1 : f0 + 1;
     DAW_LANE_COLUMN col;
-    if (!daw_lane_clip_column(c, f0, f1, &col)) {
+
+    if (!daw_lane_clip_column(clip, f0, frame1, &col)) {
       continue;
     }
+
     const float lo = col.lo * level < -1.0f ? -1.0f : col.lo * level;
     const float hi = col.hi * level > 1.0f ? 1.0f : col.hi * level;
-    const int y0 = (int)lroundf(mid - hi * mid),
-              y1 = (int)lroundf(mid - lo * mid);
+    const int y0 = (int)lroundf(mid - hi * mid);
+    const int y1 = (int)lroundf(mid - lo * mid);
+
     for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < dots_h; y++) {
       static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
       static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
+
       bits[(y / 4) * w + x / 2] |=
           (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
     }
   }
-  const CTUI_CELL lit = s->look_on
-                            ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
-                                             daw_ui_pal_get(DAW_PAL_PANEL), 0)
-                            : s->text;
+
+  const CTUI_CELL lit =
+      screen->look_on
+          ? daw_screen_rgb(daw_screen_track_rgb(screen, screen->track),
+                           daw_ui_pal_get(DAW_PAL_PANEL), 0)
+          : screen->text;
   for (int r = 0; r < h; r++) {
     for (int x = 0; x < w; x++) {
-      const unsigned v = bits[r * w + x];
+      const unsigned bit = bits[r * w + x];
       const int64_t fc = total * (2 * x + 1) / (2 * w);
-      char u[4] = " ";
-      if (v) {
-        u[0] = (char)0xe2;
-        u[1] = (char)(0xa0 + (v >> 6));
-        u[2] = (char)(0x80 + (v & 0x3f));
-        u[3] = '\0';
+      char glyph[4] = " ";
+
+      if (bit) {
+        glyph[0] = (char)0xe2;
+        glyph[1] = (char)(0xa0 + (bit >> 6));
+        glyph[2] = (char)(0x80 + (bit & 0x3f));
+        glyph[3] = '\0';
       }
-      daw_screen_put(s, cc, s->area_row + 1 + r, x0 + x, u,
-                     fc >= a && fc < b ? &lit : &s->dim);
+
+      daw_screen_put(screen, comp, screen->area_row + 1 + r, x0 + x, glyph,
+                     fc >= a && fc < b ? &lit : &screen->dim);
     }
   }
-  const int xa = whole_cell(s, c, a), xb = whole_cell(s, c, b - 1);
+
+  const int xa = whole_cell(screen, clip, a);
+  const int xb = whole_cell(screen, clip, b - 1);
+
   for (int r = 0; r < h; r += h - 1 > 0 ? h - 1 : 1) {
-    daw_screen_put(s, cc, s->area_row + 1 + r, x0 + xa, "[",
-                   s->cv_mdrag == DRAG_START ? &s->sel : &s->accent);
-    daw_screen_put(s, cc, s->area_row + 1 + r, x0 + xb, "]",
-                   s->cv_mdrag == DRAG_END ? &s->sel : &s->accent);
+    daw_screen_put(screen, comp, screen->area_row + 1 + r, x0 + xa, "[",
+                   screen->cv_mdrag == DRAG_START ? &screen->sel
+                                                  : &screen->accent);
+    daw_screen_put(screen, comp, screen->area_row + 1 + r, x0 + xb, "]",
+                   screen->cv_mdrag == DRAG_END ? &screen->sel
+                                                : &screen->accent);
   }
 }
 
-void daw_screen_clip_view(SCREEN *s, CTUI_COMPOSITOR *cc) {
-  const DAW_CLIP *c = s->roll_clip;
-  const int rows = s->area_h, w = s->area_w - 2, x0 = s->area_col + 1;
-  if (!c || !c->sample || rows < 3 || w < 8) {
+void daw_screen_clip_view(SCREEN *screen, CTUI_COMPOSITOR *comp) {
+  const DAW_CLIP *clip = screen->roll_clip;
+  const int rows = screen->area_h;
+  const int w = screen->area_w - 2;
+  const int x0 = screen->area_col + 1;
+
+  if (!clip || !clip->sample || rows < 3 || w < 8) {
     return;
   }
-  const DAW_SAMPLE *smp = c->sample;
+
+  const DAW_SAMPLE *sample = clip->sample;
   char name[256];
-  shown_name(smp->path, name, sizeof name);
-  const int64_t n = daw_screen_clip_frames(s, c);
+  shown_name(sample->path, name, sizeof name);
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
   char info[512];
   char mark[96] = "";
-  if (s->cv_marker >= 0 && (size_t)s->cv_marker < c->n_markers) {
-    const DAW_WARP_MARKER *k = &c->markers[s->cv_marker];
-    int64_t bar, beat, rest;
-    daw_tempo_map_bbt(&s->p->tempo, c->start + k->tick, &bar, &beat, &rest);
+
+  if (screen->cv_marker >= 0 && (size_t)screen->cv_marker < clip->n_markers) {
+    const DAW_WARP_MARKER *marker = &clip->markers[screen->cv_marker];
+    int64_t bar;
+    int64_t beat;
+    int64_t rest;
+    daw_tempo_map_bbt(&screen->p->tempo, clip->start + marker->tick, &bar,
+                      &beat, &rest);
     snprintf(mark, sizeof mark, "  marker %d/%zu: %lld.%lld.%03lld = %.3f s",
-             s->cv_marker + 1, c->n_markers, (long long)bar, (long long)beat,
-             (long long)rest, (double)k->frame / smp->rate);
-  } else if (c->warp && c->n_markers) {
-    snprintf(mark, sizeof mark, "  %zu marker%s", c->n_markers,
-             c->n_markers == 1 ? "" : "s");
+             screen->cv_marker + 1, clip->n_markers, (long long)bar,
+             (long long)beat, (long long)rest,
+             (double)marker->frame / sample->rate);
   }
+
+  else if (clip->warp && clip->n_markers) {
+    snprintf(mark, sizeof mark, "  %zu marker%s", clip->n_markers,
+             clip->n_markers == 1 ? "" : "s");
+  }
+
   char zoomed[64];
-  daw_screen_detail_status(s, zoomed, sizeof zoomed);
-  if (s->cv_whole) {
-    int64_t a, b;
-    daw_arr_clip_span(s->p, c, &a, &b);
+  daw_screen_detail_status(screen, zoomed, sizeof zoomed);
+
+  if (screen->cv_whole) {
+    int64_t a;
+    int64_t b;
+    daw_arr_clip_span(screen->p, clip, &a, &b);
     snprintf(info, sizeof info,
              "%s  %u Hz %s  the whole %.2f s, it plays %.3f .. %.3f s%s  "
              "(shift+W: the clip, shift+C: crop)",
-             name, smp->rate, smp->channels == 2 ? "stereo" : "mono",
-             (double)smp->total / s->p->rate, (double)a / s->p->rate,
-             (double)b / s->p->rate, zoomed);
-  } else {
-    /* a render being made (engine/tonal.h): Re-Pitch meanwhile */
-    const char *how = !c->warp   ? ""
-                      : c->tonal ? "  warped: Tonal"
-                                 : "  warped: Re-Pitch";
-    snprintf(info, sizeof info, "%s  %u Hz %s  %.2f s from %.3f s%s%s%s%s",
-             name, smp->rate, smp->channels == 2 ? "stereo" : "mono",
-             (double)n / s->p->rate, (double)c->offset / s->p->rate, how,
-             daw_tonal_needs(c) && !c->render ? " (rendering...)" : "", mark,
-             zoomed);
+             name, sample->rate, sample->channels == 2 ? "stereo" : "mono",
+             (double)sample->total / screen->p->rate,
+             (double)a / screen->p->rate, (double)b / screen->p->rate, zoomed);
   }
-  daw_screen_put_cut(s, cc, s->area_row, x0, info, w, &s->dim);
-  int at[CV_N][3] = {{0}};
-  controls(s, cc, c, at);
 
-  if (daw_screen_detail_on(s)) {
+  else {
+    /* a render being made (engine/tonal.h): Re-Pitch meanwhile */
+    const char *how = !clip->warp   ? ""
+                      : clip->tonal ? "  warped: Tonal"
+                                    : "  warped: Re-Pitch";
+    snprintf(info, sizeof info, "%s  %u Hz %s  %.2f s from %.3f s%s%s%s%s",
+             name, sample->rate, sample->channels == 2 ? "stereo" : "mono",
+             (double)frames / screen->p->rate,
+             (double)clip->offset / screen->p->rate, how,
+             daw_tonal_needs(clip) && !clip->render ? " (rendering...)" : "",
+             mark, zoomed);
+  }
+
+  daw_screen_put_cut(screen, comp, screen->area_row, x0, info, w, &screen->dim);
+  int at[CV_N][3] = {{0}};
+
+  controls(screen, comp, clip, at);
+
+  if (daw_screen_detail_on(screen)) {
     return; /* the image has it (detail_view.c) */
   }
-  if (s->cv_whole) {
-    whole_view(s, cc, c);
+
+  if (screen->cv_whole) {
+    whole_view(screen, comp, clip);
     return;
   }
+
   /* the waveform: from row 1 down to the controls, braille, two half
    * columns a cell */
-  const int h = daw_screen_clip_wave_h(s), dots_h = h * 4;
+  const int h = daw_screen_clip_wave_h(screen);
+  const int dots_h = h * 4;
   static unsigned char bits[1 << 16];
-  if (w * h > (int)sizeof bits || n <= 0 || !smp->peaks) {
+
+  if (w * h > (int)sizeof bits || frames <= 0 || !sample->peaks) {
     return;
   }
+
   memset(bits, 0, (size_t)w * (size_t)h);
   const float mid = (float)(dots_h - 1) * 0.5f;
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const int64_t cf = daw_tempo_map_frame(m, c->start);
-  const int rendered = daw_lane_clip_render(c) != NULL;
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const int64_t frame = daw_tempo_map_frame(tempo_map, clip->start);
+  const int rendered = daw_lane_clip_render(clip) != NULL;
+
   for (int x = 0; x < 2 * w; x++) {
-    const int64_t t0 = n * x / (2 * w), t1 = n * (x + 1) / (2 * w);
-    float lo, hi;
-    if (rendered) { /* its render's own frames (engine/tonal.h) */
-      if (!daw_lane_render_range(c, t0, t1 > t0 ? t1 : t0 + 1, &lo, &hi)) {
-        continue;
-      }
-    } else {
-      /* the sample's frames under the column (a warped clip's at its
-       * speed) */
-      const int64_t f0 = (int64_t)daw_clip_source(c, m, cf + t0);
-      int64_t f1 = (int64_t)daw_clip_source(c, m, cf + (t1 > t0 ? t1 : t0 + 1));
-      f1 = f1 > f0 ? f1 : f0 + 1;
-      if (!daw_lane_peak_range(smp, f0, f1, &lo, &hi)) {
+    const int64_t t0 = frames * x / (2 * w);
+    const int64_t t1 = frames * (x + 1) / (2 * w);
+    float lo;
+    float hi;
+
+    if (rendered) {
+      /* its render's own frames (engine/tonal.h) */
+      if (!daw_lane_render_range(clip, t0, t1 > t0 ? t1 : t0 + 1, &lo, &hi)) {
         continue;
       }
     }
-    const float e = daw_lane_clip_gain(c, t0, n);
-    lo = lo * e < -1.0f ? -1.0f : lo * e;
-    hi = hi * e > 1.0f ? 1.0f : hi * e;
-    const int y0 = (int)lroundf(mid - hi * mid),
-              y1 = (int)lroundf(mid - lo * mid);
+
+    else {
+      /* the sample's frames under the column (a warped clip's at its
+       * speed) */
+      const int64_t f0 = (int64_t)daw_clip_source(clip, tempo_map, frame + t0);
+      int64_t frame1 = (int64_t)daw_clip_source(
+          clip, tempo_map, frame + (t1 > t0 ? t1 : t0 + 1));
+
+      frame1 = frame1 > f0 ? frame1 : f0 + 1;
+      if (!daw_lane_peak_range(sample, f0, frame1, &lo, &hi)) {
+        continue;
+      }
+    }
+
+    const float gain = daw_lane_clip_gain(clip, t0, frames);
+    lo = lo * gain < -1.0f ? -1.0f : lo * gain;
+    hi = hi * gain > 1.0f ? 1.0f : hi * gain;
+    const int y0 = (int)lroundf(mid - hi * mid);
+    const int y1 = (int)lroundf(mid - lo * mid);
+
     for (int y = y0; y <= y1; y++) {
       static const unsigned L[4] = {0x01, 0x02, 0x04, 0x40};
       static const unsigned R[4] = {0x08, 0x10, 0x20, 0x80};
+
       bits[(y / 4) * w + x / 2] |=
           (unsigned char)((x & 1) ? R[y % 4] : L[y % 4]);
     }
   }
-  const CTUI_CELL st = s->look_on
-                           ? daw_screen_rgb(daw_screen_track_rgb(s, s->track),
-                                            daw_ui_pal_get(DAW_PAL_PANEL), 0)
-                           : s->text;
+
+  const CTUI_CELL style =
+      screen->look_on
+          ? daw_screen_rgb(daw_screen_track_rgb(screen, screen->track),
+                           daw_ui_pal_get(DAW_PAL_PANEL), 0)
+          : screen->text;
   for (int r = 0; r < h; r++) {
     for (int x = 0; x < w; x++) {
       const unsigned b = bits[r * w + x];
-      char u[4] = " ";
+      char glyph[4] = " ";
+
       if (b) {
-        u[0] = (char)0xe2;
-        u[1] = (char)(0xa0 + (b >> 6));
-        u[2] = (char)(0x80 + (b & 0x3f));
-        u[3] = '\0';
+        glyph[0] = (char)0xe2;
+        glyph[1] = (char)(0xa0 + (b >> 6));
+        glyph[2] = (char)(0x80 + (b & 0x3f));
+        glyph[3] = '\0';
       }
-      daw_screen_put(s, cc, s->area_row + 1 + r, x0 + x, u, &st);
+
+      daw_screen_put(screen, comp, screen->area_row + 1 + r, x0 + x, glyph,
+                     &style);
     }
   }
+
   /* its fades' handles: where each ends inside the clip */
   for (int k = 0; k < 2; k++) {
-    const int64_t f = k ? n - c->fade_out : c->fade_in;
-    int x = (int)(f * w / n);
+    const int64_t fade = k ? frames - clip->fade_out : clip->fade_in;
+    int x = (int)(fade * w / frames);
     x = x < 0 ? 0 : (x >= w ? w - 1 : x);
-    const int held = s->cv_mdrag == (k ? DRAG_FADE_OUT : DRAG_FADE_IN) ||
-                     s->cv_mdrag == (k ? DRAG_CURVE_OUT : DRAG_CURVE_IN);
-    daw_screen_put(s, cc, s->area_row + 1, x0 + x, "◆",
-                   held ? &s->sel : &s->accent);
+    const int held = screen->cv_mdrag == (k ? DRAG_FADE_OUT : DRAG_FADE_IN) ||
+                     screen->cv_mdrag == (k ? DRAG_CURVE_OUT : DRAG_CURVE_IN);
+
+    daw_screen_put(screen, comp, screen->area_row + 1, x0 + x, "◆",
+                   held ? &screen->sel : &screen->accent);
   }
+
   /* its warp markers over the waveform's top row */
-  for (size_t i = 0; c->warp && i < c->n_markers; i++) {
-    const int x = cell_of(s, c, c->start + c->markers[i].tick);
+  for (size_t i = 0; clip->warp && i < clip->n_markers; i++) {
+    const int x = cell_of(screen, clip, clip->start + clip->markers[i].tick);
     if (x >= 0) {
-      daw_screen_put(s, cc, s->area_row + 1, x0 + x, "▼",
-                     (int)i == s->cv_marker ? &s->sel : &s->accent);
+      daw_screen_put(screen, comp, screen->area_row + 1, x0 + x, "▼",
+                     (int)i == screen->cv_marker ? &screen->sel
+                                                 : &screen->accent);
     }
   }
 }
 
-/* control k of the clip moved dir steps (fine: smaller ones), or put
+/* control `idx` of the clip moved dir steps (fine: smaller ones), or put
  * back (dir 0); a run of them one undo */
-static void move(SCREEN *s, int k, int dir, int fine) {
-  DAW_CLIP *c = s->roll_clip;
-  const int64_t n = daw_screen_clip_frames(s, c);
-  daw_edit_begin(s->h, NAMES[k],
-                 ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^
-                     (uint64_t)(k + 1));
-  if (k >= CV_REV) { /* flipped; put back: off */
-    const uint32_t bit = FX[k - CV_REV];
-    if (dir || (c->fx & bit)) {
-      if (k != CV_REV) {
-        daw_edit_touch(s->h, &c->fx, sizeof c->fx);
-        c->fx ^= bit;
-      } else if (!daw_arr_clip_reverse(s->h, s->p, c)) {
-        snprintf(s->msg, sizeof s->msg, "Reverse: its length isn't known yet.");
+static void move(SCREEN *screen, int idx, int dir, int fine) {
+  DAW_CLIP *clip = screen->roll_clip;
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
+
+  daw_edit_begin(screen->h, NAMES[idx],
+                 ((uint64_t)(uintptr_t)clip * 31u) ^ (screen->gesture << 3) ^
+                     (uint64_t)(idx + 1));
+  if (idx >= CV_REV) {
+    /* flipped; put back: off */
+    const uint32_t bit = FX[idx - CV_REV];
+    if (dir || (clip->fx & bit)) {
+      if (idx != CV_REV) {
+        daw_edit_touch(screen->h, &clip->fx, sizeof clip->fx);
+        clip->fx ^= bit;
+      }
+
+      else if (!daw_arr_clip_reverse(screen->h, screen->p, clip)) {
+        snprintf(screen->msg, sizeof screen->msg,
+                 "Reverse: its length isn't known yet.");
       }
     }
-  } else if (k == CV_GAIN) {
-    daw_edit_touch(s->h, &c->gain, sizeof c->gain);
-    float g = dir ? c->gain + (float)dir * (fine ? 0.1f : 0.5f) : 0.0f;
-    g = roundf(g * 10.0f) / 10.0f;
-    c->gain = g < GAIN_MIN ? GAIN_MIN : (g > GAIN_MAX ? GAIN_MAX : g);
-  } else if (k == CV_START || k == CV_END) { /* 10 ms, 1; put back: all */
-    DAW_TRACK *t = daw_screen_track(s);
-    int64_t a, b;
-    daw_arr_clip_span(s->p, c, &a, &b);
-    const int64_t step = (int64_t)s->p->rate / (fine ? 1000 : 100);
-    if (t && k == CV_START) {
-      daw_arr_clip_start(s->h, s->p, t, c, dir ? a + dir * step : 0);
-    } else if (t) {
-      daw_arr_clip_stop(s->h, s->p, t, c,
-                        dir ? b + dir * step : (int64_t)c->sample->total);
-    }
-  } else if (k == CV_CURVE_IN || k == CV_CURVE_OUT) {
-    float *v = k == CV_CURVE_IN ? &c->curve_in : &c->curve_out;
-    daw_edit_touch(s->h, v, sizeof *v);
-    const float g = dir ? *v + (float)dir * (fine ? 0.01f : 0.05f) : 0.0f;
-    *v = curve_held(roundf(g * 100.0f) / 100.0f);
-  } else if (k == CV_WARP) { /* on (Re-Pitch) or off; on: a BPM first */
-    daw_edit_touch(s->h, &c->warp, sizeof c->warp);
-    daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
-    c->warp = dir ? !c->warp : 0;
-    if (c->warp && !c->bpm_milli) {
-      c->bpm_milli = guessed(s, n);
-    }
-  } else if (k == CV_MODE) { /* Tonal or Re-Pitch; Tonal: warped too */
-    daw_edit_touch(s->h, &c->tonal, sizeof c->tonal);
-    daw_edit_touch(s->h, &c->warp, sizeof c->warp);
-    daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
-    c->tonal = dir ? !c->tonal : 0;
-    if (c->tonal && !c->warp) {
-      c->warp = 1;
-      c->bpm_milli = c->bpm_milli ? c->bpm_milli : guessed(s, n);
-    }
-  } else if (k == CV_PITCH) { /* a semitone, a cent; put back: none */
-    daw_edit_touch(s->h, &c->transpose, sizeof c->transpose);
-    int32_t v = dir ? c->transpose + dir * (fine ? 1 : 100) : 0;
-    v = v < -DAW_CLIP_TRANSPOSE_MAX  ? -DAW_CLIP_TRANSPOSE_MAX
-        : v > DAW_CLIP_TRANSPOSE_MAX ? DAW_CLIP_TRANSPOSE_MAX
-                                     : v;
-    c->transpose = v;
-  } else if (k == CV_FORMANT) { /* kept or not; put back: not */
-    daw_edit_touch(s->h, &c->formants, sizeof c->formants);
-    c->formants = dir ? !c->formants : 0;
-  } else if (k == CV_BPM) { /* its audio's tempo: a whole BPM, a hundredth */
-    daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
-    int64_t b = c->bpm_milli ? c->bpm_milli : guessed(s, n);
-    b = dir ? b + dir * (fine ? 10 : 1000) : guessed(s, n);
-    b = fine || !dir ? b / 10 * 10 : (b + 500) / 1000 * 1000;
-    c->bpm_milli = (uint32_t)(b < BPM_MIN   ? BPM_MIN
-                              : b > BPM_MAX ? BPM_MAX
-                                            : b);
-  } else {
-    int64_t *f = k == CV_FADE_IN ? &c->fade_in : &c->fade_out;
-    daw_edit_touch(s->h, f, sizeof *f);
-    const int64_t ms = s->p->rate / 1000;
-    int64_t v = dir ? *f + dir * (fine ? 1 : 10) * ms
-                    : (int64_t)s->p->rate * DAW_CLIP_FADE_MS / 1000;
-    v = dir ? v / ms * ms : v; /* on whole ms */
-    *f = v < 0 ? 0 : (v > n ? n : v);
   }
-  daw_screen_done(s);
-  daw_screen_clips_changed(s);
+
+  else if (idx == CV_GAIN) {
+    daw_edit_touch(screen->h, &clip->gain, sizeof clip->gain);
+    float gain = dir ? clip->gain + (float)dir * (fine ? 0.1f : 0.5f) : 0.0f;
+
+    gain = roundf(gain * 10.0f) / 10.0f;
+    clip->gain =
+        gain < GAIN_MIN ? GAIN_MIN : (gain > GAIN_MAX ? GAIN_MAX : gain);
+  }
+
+  else if (idx == CV_START || idx == CV_END) {
+    /* 10 ms, 1; put back: all */
+    DAW_TRACK *track = daw_screen_track(screen);
+    int64_t a;
+    int64_t b;
+    daw_arr_clip_span(screen->p, clip, &a, &b);
+
+    const int64_t step = (int64_t)screen->p->rate / (fine ? 1000 : 100);
+    if (track && idx == CV_START) {
+      daw_arr_clip_start(screen->h, screen->p, track, clip,
+                         dir ? a + dir * step : 0);
+    }
+
+    else if (track) {
+      daw_arr_clip_stop(screen->h, screen->p, track, clip,
+                        dir ? b + dir * step : (int64_t)clip->sample->total);
+    }
+  }
+
+  else if (idx == CV_CURVE_IN || idx == CV_CURVE_OUT) {
+    float *values = idx == CV_CURVE_IN ? &clip->curve_in : &clip->curve_out;
+    daw_edit_touch(screen->h, values, sizeof *values);
+    const float gain =
+        dir ? *values + (float)dir * (fine ? 0.01f : 0.05f) : 0.0f;
+
+    *values = curve_held(roundf(gain * 100.0f) / 100.0f);
+  }
+
+  else if (idx == CV_WARP) {
+    /* on (Re-Pitch) or off; on: a BPM first */
+    daw_edit_touch(screen->h, &clip->warp, sizeof clip->warp);
+    daw_edit_touch(screen->h, &clip->bpm_milli, sizeof clip->bpm_milli);
+    clip->warp = dir ? !clip->warp : 0;
+
+    if (clip->warp && !clip->bpm_milli) {
+      clip->bpm_milli = guessed(screen, frames);
+    }
+  }
+
+  else if (idx == CV_MODE) {
+    /* Tonal or Re-Pitch; Tonal: warped too */
+    daw_edit_touch(screen->h, &clip->tonal, sizeof clip->tonal);
+    daw_edit_touch(screen->h, &clip->warp, sizeof clip->warp);
+    daw_edit_touch(screen->h, &clip->bpm_milli, sizeof clip->bpm_milli);
+    clip->tonal = dir ? !clip->tonal : 0;
+
+    if (clip->tonal && !clip->warp) {
+      clip->warp = 1;
+      clip->bpm_milli =
+          clip->bpm_milli ? clip->bpm_milli : guessed(screen, frames);
+    }
+  }
+
+  else if (idx == CV_PITCH) {
+    /* a semitone, a cent; put back: none */
+    daw_edit_touch(screen->h, &clip->transpose, sizeof clip->transpose);
+    int32_t value = dir ? clip->transpose + dir * (fine ? 1 : 100) : 0;
+
+    value = value < -DAW_CLIP_TRANSPOSE_MAX  ? -DAW_CLIP_TRANSPOSE_MAX
+            : value > DAW_CLIP_TRANSPOSE_MAX ? DAW_CLIP_TRANSPOSE_MAX
+                                             : value;
+    clip->transpose = value;
+  }
+
+  else if (idx == CV_FORMANT) {
+    /* kept or not; put back: not */
+    daw_edit_touch(screen->h, &clip->formants, sizeof clip->formants);
+    clip->formants = dir ? !clip->formants : 0;
+  }
+
+  else if (idx == CV_BPM) {
+    /* its audio's tempo: a whole BPM, a hundredth */
+    daw_edit_touch(screen->h, &clip->bpm_milli, sizeof clip->bpm_milli);
+    int64_t b = clip->bpm_milli ? clip->bpm_milli : guessed(screen, frames);
+
+    b = dir ? b + dir * (fine ? 10 : 1000) : guessed(screen, frames);
+    b = fine || !dir ? b / 10 * 10 : (b + 500) / 1000 * 1000;
+    clip->bpm_milli = (uint32_t)(b < BPM_MIN   ? BPM_MIN
+                                 : b > BPM_MAX ? BPM_MAX
+                                               : b);
+  }
+
+  else {
+    int64_t *fade_in = idx == CV_FADE_IN ? &clip->fade_in : &clip->fade_out;
+    daw_edit_touch(screen->h, fade_in, sizeof *fade_in);
+    const int64_t ms = screen->p->rate / 1000;
+    int64_t value = dir ? *fade_in + dir * (fine ? 1 : 10) * ms
+                        : (int64_t)screen->p->rate * DAW_CLIP_FADE_MS / 1000;
+
+    value = dir ? value / ms * ms : value; /* on whole ms */
+    *fade_in = value < 0 ? 0 : (value > frames ? frames : value);
+  }
+
+  daw_screen_done(screen);
+  daw_screen_clips_changed(screen);
 }
 
 /* its BPM doubled or halved (Ableton's x2, :2), an undo of its own */
-static void bpm_scale(SCREEN *s, int up) {
-  DAW_CLIP *c = s->roll_clip;
-  const uint32_t b =
-      c->bpm_milli ? c->bpm_milli : guessed(s, daw_screen_clip_frames(s, c));
-  const uint64_t v = up ? (uint64_t)b * 2 : b / 2;
-  if (v < BPM_MIN || v > BPM_MAX) {
-    snprintf(s->msg, sizeof s->msg, "BPM %.2f is past the range.", v / 1000.0);
+static void bpm_scale(SCREEN *screen, int up) {
+  DAW_CLIP *clip = screen->roll_clip;
+  const uint32_t bpm_milli =
+      clip->bpm_milli ? clip->bpm_milli
+                      : guessed(screen, daw_screen_clip_frames(screen, clip));
+  const uint64_t value = up ? (uint64_t)bpm_milli * 2 : bpm_milli / 2;
+
+  if (value < BPM_MIN || value > BPM_MAX) {
+    snprintf(screen->msg, sizeof screen->msg, "BPM %.2f is past the range.",
+             value / 1000.0);
     return;
   }
-  s->gesture++;
-  daw_edit_begin(s->h, up ? "BPM x2" : "BPM /2", 0);
-  daw_edit_touch(s->h, &c->bpm_milli, sizeof c->bpm_milli);
-  c->bpm_milli = (uint32_t)v;
-  daw_screen_done(s);
-  daw_screen_clips_changed(s);
+
+  screen->gesture++;
+  daw_edit_begin(screen->h, up ? "BPM x2" : "BPM /2", 0);
+  daw_edit_touch(screen->h, &clip->bpm_milli, sizeof clip->bpm_milli);
+  clip->bpm_milli = (uint32_t)value;
+  daw_screen_done(screen);
+  daw_screen_clips_changed(screen);
 }
 
 /* the markers' keys (1 taken) */
-static int marker_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
-  DAW_CLIP *c = s->roll_clip;
-  const int picked = s->cv_marker >= 0 && (size_t)s->cv_marker < c->n_markers;
-  const int alt = (k->mods & CTUI_MOD_ALT) != 0;
-  if (k->type == CTUI_KEY_CHAR && k->ch == 'm') {
-    const int64_t at = daw_tempo_map_tick(&s->p->tempo, s->st.frame);
-    marker_add(s, at >= c->start && at < daw_clip_end(c)
-                      ? at
-                      : c->start + c->length / 2);
+static int marker_key(SCREEN *screen,
+                      const CTUI_KEYPRESS_EVENT_DATA *keypress) {
+  DAW_CLIP *clip = screen->roll_clip;
+  const int picked =
+      screen->cv_marker >= 0 && (size_t)screen->cv_marker < clip->n_markers;
+  const int alt = (keypress->mods & CTUI_MOD_ALT) != 0;
+
+  if (keypress->type == CTUI_KEY_CHAR && keypress->ch == 'm') {
+    const int64_t at = daw_tempo_map_tick(&screen->p->tempo, screen->st.frame);
+    marker_add(screen, at >= clip->start && at < daw_clip_end(clip)
+                           ? at
+                           : clip->start + clip->length / 2);
     return 1;
   }
-  if (k->type == CTUI_KEY_CHAR && (k->ch == ',' || k->ch == '.') &&
-      c->n_markers) {
-    const int n = (int)c->n_markers, d = k->ch == '.' ? 1 : -1;
-    s->cv_marker = !picked ? (d > 0 ? 0 : n - 1) : (s->cv_marker + d + n) % n;
-    s->gesture++;
+
+  if (keypress->type == CTUI_KEY_CHAR &&
+      (keypress->ch == ',' || keypress->ch == '.') && clip->n_markers) {
+    const int n_markers = (int)clip->n_markers;
+    const int step = keypress->ch == '.' ? 1 : -1;
+
+    screen->cv_marker =
+        !picked ? (step > 0 ? 0 : n_markers - 1)
+                : (screen->cv_marker + step + n_markers) % n_markers;
+    screen->gesture++;
     return 1;
   }
+
   if (!picked) {
     return 0;
   }
-  if (alt && (k->type == CTUI_KEY_LEFT || k->type == CTUI_KEY_RIGHT)) {
+
+  if (alt &&
+      (keypress->type == CTUI_KEY_LEFT || keypress->type == CTUI_KEY_RIGHT)) {
     const int64_t step =
-        (k->mods & CTUI_MOD_SHIFT) ? MARK_GRID / 10 : MARK_GRID;
-    marker_move(s, c->start + c->markers[s->cv_marker].tick +
-                       (k->type == CTUI_KEY_LEFT ? -step : step));
+        (keypress->mods & CTUI_MOD_SHIFT) ? MARK_GRID / 10 : MARK_GRID;
+    marker_move(screen, clip->start + clip->markers[screen->cv_marker].tick +
+                            (keypress->type == CTUI_KEY_LEFT ? -step : step));
     return 1;
   }
-  if (k->type == CTUI_KEY_DELETE ||
-      (k->type == CTUI_KEY_CHAR && (k->ch == 0x7f || k->ch == 0x08))) {
-    marker_delete(s, s->cv_marker);
+
+  if (keypress->type == CTUI_KEY_DELETE ||
+      (keypress->type == CTUI_KEY_CHAR &&
+       (keypress->ch == 0x7f || keypress->ch == 0x08))) {
+    marker_delete(screen, screen->cv_marker);
     return 1;
   }
-  if (k->type == CTUI_KEY_ESC) {
-    s->cv_marker = -1;
+
+  if (keypress->type == CTUI_KEY_ESC) {
+    screen->cv_marker = -1;
     return 1;
   }
+
   return 0;
 }
 
 /* the whole sample shown or the clip again */
-static void whole_toggle(SCREEN *s) {
-  const DAW_CLIP *c = s->roll_clip;
-  if (!s->cv_whole && (!c->sample->total || c->sample->loading)) {
-    snprintf(s->msg, sizeof s->msg,
+static void whole_toggle(SCREEN *screen) {
+  const DAW_CLIP *clip = screen->roll_clip;
+  if (!screen->cv_whole && (!clip->sample->total || clip->sample->loading)) {
+    snprintf(screen->msg, sizeof screen->msg,
              "The whole sample: its length isn't "
              "known yet.");
     return;
   }
-  s->cv_whole = !s->cv_whole;
-  s->cv_marker = -1;
-  s->gesture++;
+
+  screen->cv_whole = !screen->cv_whole;
+  screen->cv_marker = -1;
+  screen->gesture++;
 }
 
-void daw_screen_clip_crop(SCREEN *s, DAW_CLIP *c) {
-  const DAW_SAMPLE *smp = c ? c->sample : NULL;
-  if (!smp) {
+void daw_screen_clip_crop(SCREEN *screen, DAW_CLIP *clip) {
+  const DAW_SAMPLE *sample = clip ? clip->sample : NULL;
+  if (!sample) {
     return;
   }
-  const int64_t total = (int64_t)smp->total;
-  int64_t a, b;
-  daw_arr_clip_span(s->p, c, &a, &b);
-  if (!total || smp->loading) {
-    snprintf(s->msg, sizeof s->msg, "Crop: its length isn't known yet.");
+
+  const int64_t total = (int64_t)sample->total;
+  int64_t a;
+  int64_t b;
+  daw_arr_clip_span(screen->p, clip, &a, &b);
+
+  if (!total || sample->loading) {
+    snprintf(screen->msg, sizeof screen->msg,
+             "Crop: its length isn't known yet.");
     return;
   }
+
   /* what's inside the file: a warped clip may start before it (silence,
    * kept by its offset) */
   a = a < 0 ? 0 : a;
   b = b > total ? total : b;
+
   if (a <= 0 && b >= total) {
-    snprintf(s->msg, sizeof s->msg, "Crop: it plays the whole file already.");
+    snprintf(screen->msg, sizeof screen->msg,
+             "Crop: it plays the whole file already.");
     return;
   }
+
   if (b <= a) {
-    snprintf(s->msg, sizeof s->msg, "Crop: it plays none of the file.");
+    snprintf(screen->msg, sizeof screen->msg,
+             "Crop: it plays none of the file.");
     return;
   }
+
   /* the file's frames: a reversed clip's span is its mirror's */
-  const int64_t from = (c->fx & DAW_CLIP_REVERSE) ? total - b : a;
-  char name[256], path[4096], cache[4096], err[512];
+  const int64_t from = (clip->fx & DAW_CLIP_REVERSE) ? total - b : a;
+  char name[256];
+  char path[4096];
+  char cache[4096];
+  char err[512];
+
   err[0] = '\0';
-  shown_name(smp->path, name, sizeof name);
+  shown_name(sample->path, name, sizeof name);
   char *dot = strrchr(name, '.');
+
   if (dot && dot != name) {
     *dot = '\0';
   }
-  if (!daw_screen_new_file(s, "cropped", "Crop", name, path, sizeof path)) {
-    snprintf(s->msg, sizeof s->msg, "Crop: no folder for its file.");
+
+  if (!daw_screen_new_file(screen, "cropped", "Crop", name, path,
+                           sizeof path)) {
+    snprintf(screen->msg, sizeof screen->msg, "Crop: no folder for its file.");
     return;
   }
-  if (!daw_wav_crop(smp, (uint64_t)from, (uint64_t)(b - a), path, err,
+
+  if (!daw_wav_crop(sample, (uint64_t)from, (uint64_t)(b - a), path, err,
                     sizeof err)) {
-    daw_screen_fail(s, "Crop: %.600s", err);
+    daw_screen_fail(screen, "Crop: %.600s", err);
     return;
   }
+
   if (!daw_clip_cache_dir(cache, sizeof cache)) {
     cache[0] = '\0';
   }
+
   const DAW_SAMPLE *to =
-      daw_clip_sample(s->p, path, cache, DAW_SAMPLE_HEAD, err, sizeof err);
+      daw_clip_sample(screen->p, path, cache, DAW_SAMPLE_HEAD, err, sizeof err);
   if (!to) {
     remove(path);
-    daw_screen_fail(s, "Crop: %.600s", err);
+    daw_screen_fail(screen, "Crop: %.600s", err);
     return;
   }
-  s->gesture++;
-  daw_edit_begin(s->h, "Crop", 0);
-  daw_arr_clip_crop(s->h, s->p, c, to, a);
-  daw_screen_done(s);
-  daw_screen_clips_changed(s);
-  s->gesture++;
+
+  screen->gesture++;
+  daw_edit_begin(screen->h, "Crop", 0);
+  daw_arr_clip_crop(screen->h, screen->p, clip, to, a);
+  daw_screen_done(screen);
+  daw_screen_clips_changed(screen);
+  screen->gesture++;
   const char *base = strrchr(path, '/');
-  snprintf(s->msg, sizeof s->msg, "Cropped: %.3f s into %.300s.",
-           (double)(b - a) / s->p->rate, base ? base + 1 : path);
+
+  snprintf(screen->msg, sizeof screen->msg, "Cropped: %.3f s into %.300s.",
+           (double)(b - a) / screen->p->rate, base ? base + 1 : path);
 }
 
-int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
-  const int fine = (k->mods & CTUI_MOD_SHIFT) != 0;
-  if (marker_key(s, k)) {
+int daw_screen_clip_key(SCREEN *screen,
+                        const CTUI_KEYPRESS_EVENT_DATA *keypress) {
+  const int fine = (keypress->mods & CTUI_MOD_SHIFT) != 0;
+  if (marker_key(screen, keypress)) {
     return 1;
   }
-  switch (k->type) {
+
+  switch (keypress->type) {
   case CTUI_KEY_LEFT:
   case CTUI_KEY_RIGHT:
-    s->cv_sel += k->type == CTUI_KEY_LEFT ? -1 : 1;
-    s->cv_sel = s->cv_sel < 0 ? 0 : (s->cv_sel >= CV_N ? CV_N - 1 : s->cv_sel);
-    s->gesture++;
+    screen->cv_sel += keypress->type == CTUI_KEY_LEFT ? -1 : 1;
+    screen->cv_sel = screen->cv_sel < 0
+                         ? 0
+                         : (screen->cv_sel >= CV_N ? CV_N - 1 : screen->cv_sel);
+    screen->gesture++;
     return 1;
   case CTUI_KEY_UP:
   case CTUI_KEY_DOWN:
-    move(s, s->cv_sel, k->type == CTUI_KEY_UP ? 1 : -1, fine);
+    move(screen, screen->cv_sel, keypress->type == CTUI_KEY_UP ? 1 : -1, fine);
     return 1;
   case CTUI_KEY_DELETE:
-    s->gesture++;
-    move(s, s->cv_sel, 0, 0);
-    s->gesture++;
+    screen->gesture++;
+    move(screen, screen->cv_sel, 0, 0);
+    screen->gesture++;
     return 1;
   case CTUI_KEY_CHAR:
-    if (daw_screen_detail_on(s) && (k->mods & CTUI_MOD_ALT) &&
-        (k->ch == 'g' || k->ch == 'G')) {
-      daw_screen_wave_log(s);
+    if (daw_screen_detail_on(screen) && (keypress->mods & CTUI_MOD_ALT) &&
+        (keypress->ch == 'g' || keypress->ch == 'G')) {
+      daw_screen_wave_log(screen);
       return 1;
     }
-    if (daw_screen_detail_on(s) &&
-        (k->ch == '-' || k->ch == '=' || k->ch == '+' || k->ch == '0' ||
-         k->ch == '[' || k->ch == ']')) {
-      if (k->ch == '0') {
-        daw_screen_detail_fit(s);
-      } else if (k->ch == '[' || k->ch == ']') {
-        daw_screen_detail_scroll(s, k->ch == '[' ? -1 : 1);
-      } else {
-        daw_screen_detail_zoom(s, k->ch != '-', -1);
+
+    if (daw_screen_detail_on(screen) &&
+        (keypress->ch == '-' || keypress->ch == '=' || keypress->ch == '+' ||
+         keypress->ch == '0' || keypress->ch == '[' || keypress->ch == ']')) {
+      if (keypress->ch == '0') {
+        daw_screen_detail_fit(screen);
       }
+
+      else if (keypress->ch == '[' || keypress->ch == ']') {
+        daw_screen_detail_scroll(screen, keypress->ch == '[' ? -1 : 1);
+      }
+
+      else {
+        daw_screen_detail_zoom(screen, keypress->ch != '-', -1);
+      }
+
       return 1;
     }
-    if (k->ch == 0x7f || k->ch == 0x08) {
-      s->gesture++;
-      move(s, s->cv_sel, 0, 0);
-      s->gesture++;
+
+    if (keypress->ch == 0x7f || keypress->ch == 0x08) {
+      screen->gesture++;
+      move(screen, screen->cv_sel, 0, 0);
+      screen->gesture++;
+
       return 1;
     }
-    if (k->ch == '*' || k->ch == '/') {
-      bpm_scale(s, k->ch == '*');
+
+    if (keypress->ch == '*' || keypress->ch == '/') {
+      bpm_scale(screen, keypress->ch == '*');
       return 1;
     }
-    if (k->ch == 'W' && !(k->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT))) {
-      whole_toggle(s);
+
+    if (keypress->ch == 'W' &&
+        !(keypress->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT))) {
+      whole_toggle(screen);
       return 1;
     }
-    if (k->ch == 'C' && !(k->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT))) {
-      daw_screen_clip_crop(s, s->roll_clip);
+
+    if (keypress->ch == 'C' &&
+        !(keypress->mods & (CTUI_MOD_CTRL | CTUI_MOD_ALT))) {
+      daw_screen_clip_crop(screen, screen->roll_clip);
       return 1;
     }
+
     return 0;
   default:
     return 0;
@@ -820,118 +1063,148 @@ int daw_screen_clip_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
 
 /* the tick under the pointer: on a 16th unless shift frees it; in the
  * picture free from a pixel */
-static int64_t pointer_tick(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                            const DAW_CLIP *c, int col) {
-  const int free = (m->mods & CTUI_MOD_SHIFT) != 0;
+static int64_t pointer_tick(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                            const DAW_CLIP *clip, int col) {
+  const int free = (mouse->mods & CTUI_MOD_SHIFT) != 0;
   int x;
-  if (!daw_screen_detail_px(s, m, &x)) {
-    return tick_at(s, c, col, free);
+
+  if (!daw_screen_detail_px(screen, mouse, &x)) {
+    return tick_at(screen, clip, col, free);
   }
-  int64_t t = daw_screen_detail_tick(s, x);
+
+  int64_t tick = daw_screen_detail_tick(screen, x);
   if (!free) {
-    t = (t + MARK_GRID / 2) / MARK_GRID * MARK_GRID;
+    tick = (tick + MARK_GRID / 2) / MARK_GRID * MARK_GRID;
   }
-  const int64_t end = daw_clip_end(c);
-  return t < c->start ? c->start : t >= end ? end - 1 : t;
+
+  const int64_t end = daw_clip_end(clip);
+  return tick < clip->start ? clip->start : tick >= end ? end - 1 : tick;
 }
 
 /* the marker under the pointer */
-static int pointer_marker(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                          const DAW_CLIP *c, int col) {
+static int pointer_marker(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                          const DAW_CLIP *clip, int col) {
   int x;
-  return daw_screen_detail_px(s, m, &x) ? daw_screen_detail_marker(s, x)
-                                        : marker_at(s, c, col);
+  return daw_screen_detail_px(screen, mouse, &x)
+             ? daw_screen_detail_marker(screen, x)
+             : marker_at(screen, clip, col);
 }
 
 /* the clip's frame (from its start, 0 .. its frames) under the pointer:
  * a pixel's in the picture */
-static int64_t pointer_frame(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                             const DAW_CLIP *c, int col) {
-  const int64_t n = daw_screen_clip_frames(s, c), w = s->area_w - 2;
+static int64_t pointer_frame(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                             const DAW_CLIP *clip, int col) {
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
+  const int64_t w = screen->area_w - 2;
   int x;
-  int64_t f;
-  if (daw_screen_detail_px(s, m, &x)) {
-    f = (int64_t)llround(daw_screen_detail_frame(s, x));
-  } else {
-    f = (n * (col - (s->area_col + 1)) + n / 2) / w;
+  int64_t frame;
+
+  if (daw_screen_detail_px(screen, mouse, &x)) {
+    frame = (int64_t)llround(daw_screen_detail_frame(screen, x));
   }
-  return f < 0 ? 0 : (f > n ? n : f);
+
+  else {
+    frame = (frames * (col - (screen->area_col + 1)) + frames / 2) / w;
+  }
+
+  return frame < 0 ? 0 : (frame > frames ? frames : frame);
 }
 
 /* the fade whose handle is under the pointer (DRAG_FADE_IN, _OUT), the
  * nearer of the two; DRAG_NONE */
-static int pointer_fade(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                        const DAW_CLIP *c, int col) {
-  const int64_t n = daw_screen_clip_frames(s, c), w = s->area_w - 2;
-  int x, reach, at[2];
-  const int64_t f[2] = {c->fade_in, n - c->fade_out};
-  if (n <= 0) {
+static int pointer_fade(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                        const DAW_CLIP *clip, int col) {
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
+  const int64_t w = screen->area_w - 2;
+  int x;
+  int reach;
+  int at[2];
+  const int64_t f[2] = {clip->fade_in, frames - clip->fade_out};
+
+  if (frames <= 0) {
     return DRAG_NONE;
   }
-  if (daw_screen_detail_px(s, m, &x)) {
+
+  if (daw_screen_detail_px(screen, mouse, &x)) {
     reach = 6;
     for (int k = 0; k < 2; k++) {
-      at[k] = daw_screen_detail_frame_x(s, (double)f[k]);
-    }
-  } else {
-    x = col - (s->area_col + 1);
-    reach = 1;
-    for (int k = 0; k < 2; k++) {
-      const int64_t v = f[k] * w / n;
-      at[k] = (int)(v < 0 ? 0 : (v >= w ? w - 1 : v));
+      at[k] = daw_screen_detail_frame_x(screen, (double)f[k]);
     }
   }
-  const int din = abs(x - at[0]), dout = abs(x - at[1]);
+
+  else {
+    x = col - (screen->area_col + 1);
+    reach = 1;
+
+    for (int k = 0; k < 2; k++) {
+      const int64_t value = f[k] * w / frames;
+      at[k] = (int)(value < 0 ? 0 : (value >= w ? w - 1 : value));
+    }
+  }
+
+  const int din = abs(x - at[0]);
+  const int dout = abs(x - at[1]);
+
   if (din > reach && dout > reach) {
     return DRAG_NONE;
   }
+
   return din < dout || (din == dout && x <= at[0]) ? DRAG_FADE_IN
                                                    : DRAG_FADE_OUT;
 }
 
 /* how far down the waveform the pointer is, in its heights (a pixel's
  * in the picture): a curve's drag reads how far it moved */
-static double pointer_y(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r) {
-  int cw = 0, ch = 0;
-  const int h = daw_screen_clip_wave_h(s);
-  if (daw_screen_detail_on(s) && m->py >= 0 &&
-      ctui_drawn_cell_px(&cw, &ch) == 0 && ch > 0) {
-    return (double)m->py / (double)(h * ch);
+static double pointer_y(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                        int row) {
+  int cell_w = 0;
+  int ch = 0;
+  const int h = daw_screen_clip_wave_h(screen);
+
+  if (daw_screen_detail_on(screen) && mouse->py >= 0 &&
+      ctui_drawn_cell_px(&cell_w, &ch) == 0 && ch > 0) {
+    return (double)mouse->py / (double)(h * ch);
   }
-  return (double)r / (double)h;
+
+  return (double)row / (double)h;
 }
 
-/* control k (a fade or a curve) to v by a drag: a run of them one undo */
-static void drag_set(SCREEN *s, int k, double v) {
-  DAW_CLIP *c = s->roll_clip;
-  daw_edit_begin(s->h, NAMES[k],
-                 ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^
-                     (uint64_t)(k + 1));
-  if (k == CV_FADE_IN || k == CV_FADE_OUT) {
-    int64_t *f = k == CV_FADE_IN ? &c->fade_in : &c->fade_out;
-    daw_edit_touch(s->h, f, sizeof *f);
-    *f = (int64_t)v;
-  } else {
-    float *g = k == CV_CURVE_IN ? &c->curve_in : &c->curve_out;
-    daw_edit_touch(s->h, g, sizeof *g);
-    *g = curve_held(roundf((float)v * 100.0f) / 100.0f);
+/* control `idx` (a fade or a curve) to `value` by a drag: a run of them one
+ * undo */
+static void drag_set(SCREEN *screen, int idx, double value) {
+  DAW_CLIP *clip = screen->roll_clip;
+  daw_edit_begin(screen->h, NAMES[idx],
+                 ((uint64_t)(uintptr_t)clip * 31u) ^ (screen->gesture << 3) ^
+                     (uint64_t)(idx + 1));
+
+  if (idx == CV_FADE_IN || idx == CV_FADE_OUT) {
+    int64_t *fade_in = idx == CV_FADE_IN ? &clip->fade_in : &clip->fade_out;
+    daw_edit_touch(screen->h, fade_in, sizeof *fade_in);
+    *fade_in = (int64_t)value;
   }
-  daw_screen_done(s);
-  daw_screen_clips_changed(s);
+
+  else {
+    float *gains = idx == CV_CURVE_IN ? &clip->curve_in : &clip->curve_out;
+    daw_edit_touch(screen->h, gains, sizeof *gains);
+    *gains = curve_held(roundf((float)value * 100.0f) / 100.0f);
+  }
+
+  daw_screen_done(screen);
+  daw_screen_clips_changed(screen);
 }
 
 /* a fade's handle or curve picked up (DRAG_*): its control selected */
-static void drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
-                       int what) {
-  const DAW_CLIP *c = s->roll_clip;
-  s->cv_mdrag = what;
-  s->cv_sel = what == DRAG_FADE_IN    ? CV_FADE_IN
-              : what == DRAG_FADE_OUT ? CV_FADE_OUT
-              : what == DRAG_CURVE_IN ? CV_CURVE_IN
-                                      : CV_CURVE_OUT;
-  s->cv_y0 = pointer_y(s, m, r);
-  s->cv_curve0 = what == DRAG_CURVE_IN ? c->curve_in : c->curve_out;
-  s->gesture++;
+static void drag_start(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                       int row, int what) {
+  const DAW_CLIP *clip = screen->roll_clip;
+  screen->cv_mdrag = what;
+  screen->cv_sel = what == DRAG_FADE_IN    ? CV_FADE_IN
+                   : what == DRAG_FADE_OUT ? CV_FADE_OUT
+                   : what == DRAG_CURVE_IN ? CV_CURVE_IN
+                                           : CV_CURVE_OUT;
+  screen->cv_y0 = pointer_y(screen, mouse, row);
+  screen->cv_curve0 = what == DRAG_CURVE_IN ? clip->curve_in : clip->curve_out;
+  screen->gesture++;
   ctui_pointer_shape(what == DRAG_CURVE_IN || what == DRAG_CURVE_OUT
                          ? "ns-resize"
                          : "ew-resize");
@@ -940,228 +1213,297 @@ static void drag_start(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
 /* a fade or curve's drag moved to the pointer: a fade ends under it (no
  * further than the clip), a curve rises with it -- the waveform's height
  * up is +2 */
-static void drag_fade(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
-                      int col) {
-  const DAW_CLIP *c = s->roll_clip;
-  const int64_t n = daw_screen_clip_frames(s, c);
-  const int64_t f = pointer_frame(s, m, c, col);
-  switch (s->cv_mdrag) {
+static void drag_fade(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                      int row, int col) {
+  const DAW_CLIP *clip = screen->roll_clip;
+  const int64_t frames = daw_screen_clip_frames(screen, clip);
+  const int64_t frame = pointer_frame(screen, mouse, clip, col);
+
+  switch (screen->cv_mdrag) {
   case DRAG_FADE_IN:
-    if (f != c->fade_in) {
-      drag_set(s, CV_FADE_IN, (double)f);
+    if (frame != clip->fade_in) {
+      drag_set(screen, CV_FADE_IN, (double)frame);
     }
+
     break;
   case DRAG_FADE_OUT:
-    if (n - f != c->fade_out) {
-      drag_set(s, CV_FADE_OUT, (double)(n - f));
+    if (frames - frame != clip->fade_out) {
+      drag_set(screen, CV_FADE_OUT, (double)(frames - frame));
     }
+
     break;
   default: {
-    const int in = s->cv_mdrag == DRAG_CURVE_IN;
-    const double v = s->cv_curve0 + 2.0 * (s->cv_y0 - pointer_y(s, m, r));
-    const float was = in ? c->curve_in : c->curve_out;
-    if (curve_held(roundf((float)v * 100.0f) / 100.0f) != was) {
-      drag_set(s, in ? CV_CURVE_IN : CV_CURVE_OUT, v);
+    const int in = screen->cv_mdrag == DRAG_CURVE_IN;
+    const double value = screen->cv_curve0 +
+                         2.0 * (screen->cv_y0 - pointer_y(screen, mouse, row));
+    const float was = in ? clip->curve_in : clip->curve_out;
+
+    if (curve_held(roundf((float)value * 100.0f) / 100.0f) != was) {
+      drag_set(screen, in ? CV_CURVE_IN : CV_CURVE_OUT, value);
     }
+
     break;
   }
   }
 }
 
 /* the whole sample's frame under the pointer, 0 .. its frames */
-static int64_t whole_frame(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                           const DAW_CLIP *c, int col) {
-  const int64_t total = (int64_t)c->sample->total, w = s->area_w - 2;
+static int64_t whole_frame(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                           const DAW_CLIP *clip, int col) {
+  const int64_t total = (int64_t)clip->sample->total;
+  const int64_t w = screen->area_w - 2;
   int x;
-  int64_t f;
-  if (daw_screen_detail_px(s, m, &x)) {
-    f = (int64_t)llround(daw_screen_detail_frame(s, x));
-  } else {
-    f = (total * (col - (s->area_col + 1)) + total / 2) / w;
+  int64_t frame;
+
+  if (daw_screen_detail_px(screen, mouse, &x)) {
+    frame = (int64_t)llround(daw_screen_detail_frame(screen, x));
   }
-  return f < 0 ? 0 : (f > total ? total : f);
+
+  else {
+    frame = (total * (col - (screen->area_col + 1)) + total / 2) / w;
+  }
+
+  return frame < 0 ? 0 : (frame > total ? total : frame);
 }
 
 /* the whole sample's handle under the pointer: DRAG_START, _END, or
  * DRAG_NONE -- the nearer, a cell's (6 px') reach */
-static int whole_handle(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m,
-                        const DAW_CLIP *c, int col) {
-  int64_t a, b;
-  daw_arr_clip_span(s->p, c, &a, &b);
-  int x, at[2], reach;
-  if (daw_screen_detail_px(s, m, &x)) {
+static int whole_handle(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                        const DAW_CLIP *clip, int col) {
+  int64_t a;
+  int64_t b;
+  daw_arr_clip_span(screen->p, clip, &a, &b);
+
+  int x;
+  int at[2];
+  int reach;
+
+  if (daw_screen_detail_px(screen, mouse, &x)) {
     reach = 6;
-    at[0] = daw_screen_detail_frame_x(s, (double)a);
-    at[1] = daw_screen_detail_frame_x(s, (double)b);
-  } else {
-    x = col - (s->area_col + 1);
-    reach = 1;
-    at[0] = whole_cell(s, c, a);
-    at[1] = whole_cell(s, c, b - 1);
+    at[0] = daw_screen_detail_frame_x(screen, (double)a);
+    at[1] = daw_screen_detail_frame_x(screen, (double)b);
   }
-  const int da = abs(x - at[0]), db = abs(x - at[1]);
+
+  else {
+    x = col - (screen->area_col + 1);
+    reach = 1;
+    at[0] = whole_cell(screen, clip, a);
+    at[1] = whole_cell(screen, clip, b - 1);
+  }
+
+  const int da = abs(x - at[0]);
+  const int db = abs(x - at[1]);
+
   if (da > reach && db > reach) {
     return DRAG_NONE;
   }
+
   return da < db || (da == db && x <= at[0]) ? DRAG_START : DRAG_END;
 }
 
 /* the start or end dragged to the frame under the pointer: one undo */
-static void drag_span(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int col) {
-  DAW_CLIP *c = s->roll_clip;
-  DAW_TRACK *t = daw_screen_track(s);
-  const int k = s->cv_mdrag == DRAG_START ? CV_START : CV_END;
-  if (!t) {
+static void drag_span(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                      int col) {
+  DAW_CLIP *clip = screen->roll_clip;
+  DAW_TRACK *track = daw_screen_track(screen);
+  const int idx = screen->cv_mdrag == DRAG_START ? CV_START : CV_END;
+
+  if (!track) {
     return;
   }
-  const int64_t f = whole_frame(s, m, c, col);
-  daw_edit_begin(s->h, NAMES[k],
-                 ((uint64_t)(uintptr_t)c * 31u) ^ (s->gesture << 3) ^
-                     (uint64_t)(k + 1));
-  if (k == CV_START) {
-    daw_arr_clip_start(s->h, s->p, t, c, f);
-  } else {
-    daw_arr_clip_stop(s->h, s->p, t, c, f);
+
+  const int64_t frame = whole_frame(screen, mouse, clip, col);
+  daw_edit_begin(screen->h, NAMES[idx],
+                 ((uint64_t)(uintptr_t)clip * 31u) ^ (screen->gesture << 3) ^
+                     (uint64_t)(idx + 1));
+
+  if (idx == CV_START) {
+    daw_arr_clip_start(screen->h, screen->p, track, clip, frame);
   }
-  daw_screen_done(s);
-  daw_screen_clips_changed(s);
+
+  else {
+    daw_arr_clip_stop(screen->h, screen->p, track, clip, frame);
+  }
+
+  daw_screen_done(screen);
+  daw_screen_clips_changed(screen);
 }
 
-int daw_screen_clip_mdrag(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
-                          int col) {
-  DAW_CLIP *c = s->roll_clip;
-  const int marker = s->cv_mdrag == DRAG_MARKER;
-  if (!c || !c->sample ||
-      (marker && (s->cv_marker < 0 || (size_t)s->cv_marker >= c->n_markers))) {
-    s->cv_mdrag = 0;
+int daw_screen_clip_mdrag(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                          int row, int col) {
+  DAW_CLIP *clip = screen->roll_clip;
+  const int marker = screen->cv_mdrag == DRAG_MARKER;
+
+  if (!clip || !clip->sample ||
+      (marker && (screen->cv_marker < 0 ||
+                  (size_t)screen->cv_marker >= clip->n_markers))) {
+    screen->cv_mdrag = 0;
     return 1;
   }
-  if (m->action == CTUI_MOUSE_MOTION && m->button == 0) {
-    if (s->cv_mdrag == DRAG_START || s->cv_mdrag == DRAG_END) {
-      drag_span(s, m, col);
+
+  if (mouse->action == CTUI_MOUSE_MOTION && mouse->button == 0) {
+    if (screen->cv_mdrag == DRAG_START || screen->cv_mdrag == DRAG_END) {
+      drag_span(screen, mouse, col);
       return 1;
     }
+
     if (!marker) {
-      drag_fade(s, m, r, col);
+      drag_fade(screen, mouse, row, col);
       return 1;
     }
-    const int64_t t = pointer_tick(s, m, c, col);
-    if (t != c->start + c->markers[s->cv_marker].tick) {
-      marker_move(s, t);
+
+    const int64_t tick = pointer_tick(screen, mouse, clip, col);
+    if (tick != clip->start + clip->markers[screen->cv_marker].tick) {
+      marker_move(screen, tick);
     }
+
     return 1;
   }
-  if (m->action == CTUI_MOUSE_RELEASE || m->button < 0) {
-    s->cv_mdrag = 0;
-    s->gesture++;
+
+  if (mouse->action == CTUI_MOUSE_RELEASE || mouse->button < 0) {
+    screen->cv_mdrag = 0;
+    screen->gesture++;
     ctui_pointer_shape("default");
   }
+
   return 1;
 }
 
-int daw_screen_clip_mouse(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int r,
-                          int col) {
-  DAW_CLIP *c = s->roll_clip;
-  const int wave =
-      r >= s->area_row + 1 && r < s->area_row + 1 + daw_screen_clip_wave_h(s);
-  const int top = r == s->area_row + 1;
-  if (m->action == CTUI_MOUSE_PRESS && wave && s->cv_whole) {
-    const int k = m->button == 0 ? whole_handle(s, m, c, col) : DRAG_NONE;
-    if (k) { /* [ or ]: dragged */
-      s->cv_mdrag = k;
-      s->cv_sel = k == DRAG_START ? CV_START : CV_END;
-      s->gesture++;
+int daw_screen_clip_mouse(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                          int row, int col) {
+  DAW_CLIP *clip = screen->roll_clip;
+  const int wave = row >= screen->area_row + 1 &&
+                   row < screen->area_row + 1 + daw_screen_clip_wave_h(screen);
+  const int top = row == screen->area_row + 1;
+
+  if (mouse->action == CTUI_MOUSE_PRESS && wave && screen->cv_whole) {
+    const int idx =
+        mouse->button == 0 ? whole_handle(screen, mouse, clip, col) : DRAG_NONE;
+    if (idx) {
+      /* [ or ]: dragged */
+      screen->cv_mdrag = idx;
+      screen->cv_sel = idx == DRAG_START ? CV_START : CV_END;
+      screen->gesture++;
       ctui_pointer_shape("ew-resize");
     }
+
     return 1;
   }
-  if (m->action == CTUI_MOUSE_PRESS && wave) {
-    const int k = c->warp ? pointer_marker(s, m, c, col) : -1;
-    if (k >= 0 && m->button == 2) { /* a right click: taken out */
-      marker_delete(s, k);
+
+  if (mouse->action == CTUI_MOUSE_PRESS && wave) {
+    const int idx = clip->warp ? pointer_marker(screen, mouse, clip, col) : -1;
+    if (idx >= 0 && mouse->button == 2) {
+      /* a right click: taken out */
+      marker_delete(screen, idx);
       return 1;
     }
-    if (k >= 0 && m->button == 0 && top) {
-      s->cv_marker = k; /* picked, and dragged as the mouse moves */
-      s->cv_mdrag = DRAG_MARKER;
-      s->gesture++;
+
+    if (idx >= 0 && mouse->button == 0 && top) {
+      screen->cv_marker = idx; /* picked, and dragged as the mouse moves */
+      screen->cv_mdrag = DRAG_MARKER;
+      screen->gesture++;
       ctui_pointer_shape("ew-resize");
+
       return 1;
     }
-    const int fade = m->button == 0 && top ? pointer_fade(s, m, c, col) : 0;
-    if (fade) { /* a fade's handle: its length dragged */
-      drag_start(s, m, r, fade);
+
+    const int fade =
+        mouse->button == 0 && top ? pointer_fade(screen, mouse, clip, col) : 0;
+    if (fade) {
+      /* a fade's handle: its length dragged */
+      drag_start(screen, mouse, row, fade);
       return 1;
     }
-    if (m->button == 0) {
-      const long long t = daw_screen_now_ms();
-      if (c->warp && t - s->click_ms < DOUBLE_MS &&
-          abs(col - s->click_col) <= 1) {
-        marker_add(s, pointer_tick(s, m, c, col));
-        s->click_ms = 0;
+
+    if (mouse->button == 0) {
+      const long long ms = daw_screen_now_ms();
+      if (clip->warp && ms - screen->click_ms < DOUBLE_MS &&
+          abs(col - screen->click_col) <= 1) {
+        marker_add(screen, pointer_tick(screen, mouse, clip, col));
+        screen->click_ms = 0;
         return 1;
       }
-      s->click_ms = t;
-      s->click_col = col;
-      s->cv_marker = -1;
+
+      screen->click_ms = ms;
+      screen->click_col = col;
+      screen->cv_marker = -1;
       /* inside a fade: its curve dragged up or down */
-      const int64_t f = pointer_frame(s, m, c, col);
-      const int64_t n = daw_screen_clip_frames(s, c);
-      if (f < c->fade_in) {
-        drag_start(s, m, r, DRAG_CURVE_IN);
+      const int64_t frame = pointer_frame(screen, mouse, clip, col);
+      const int64_t frames = daw_screen_clip_frames(screen, clip);
+
+      if (frame < clip->fade_in) {
+        drag_start(screen, mouse, row, DRAG_CURVE_IN);
         return 1;
       }
-      if (f > n - c->fade_out) {
-        drag_start(s, m, r, DRAG_CURVE_OUT);
+
+      if (frame > frames - clip->fade_out) {
+        drag_start(screen, mouse, row, DRAG_CURVE_OUT);
         return 1;
       }
     }
   }
+
   int at[CV_N][3] = {{0}};
-  controls(s, NULL, s->roll_clip, at);
+  controls(screen, NULL, screen->roll_clip, at);
   int under = -1;
+
   for (int k = 0; k < CV_N; k++) {
-    under = r == at[k][2] && col >= at[k][0] && col <= at[k][1] ? k : under;
+    under = row == at[k][2] && col >= at[k][0] && col <= at[k][1] ? k : under;
   }
-  if (m->action == CTUI_MOUSE_SCROLL) {
+
+  if (mouse->action == CTUI_MOUSE_SCROLL) {
     /* sideways (a tilt): along the zoomed waveform, as shift+wheel */
-    if (wave && daw_screen_detail_on(s) && m->scroll_x) {
-      daw_screen_detail_scroll(s, m->scroll_x / (double)CTUI_SCROLL_CLICK);
+    if (wave && daw_screen_detail_on(screen) && mouse->scroll_x) {
+      daw_screen_detail_scroll(screen,
+                               mouse->scroll_x / (double)CTUI_SCROLL_CLICK);
     }
+
     return 1;
   }
-  if (m->action == CTUI_MOUSE_SCROLL_UP ||
-      m->action == CTUI_MOUSE_SCROLL_DOWN) {
-    const int up = m->action == CTUI_MOUSE_SCROLL_UP;
-    if (wave && daw_screen_detail_on(s) &&
-        (m->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
+
+  if (mouse->action == CTUI_MOUSE_SCROLL_UP ||
+      mouse->action == CTUI_MOUSE_SCROLL_DOWN) {
+    const int up = mouse->action == CTUI_MOUSE_SCROLL_UP;
+    if (wave && daw_screen_detail_on(screen) &&
+        (mouse->mods & (CTUI_MOD_CTRL | CTUI_MOD_SHIFT | CTUI_MOD_ALT))) {
       int x = -1;
-      if (m->mods & CTUI_MOD_ALT) {
-        daw_screen_wave_zoom(s, up);
-      } else if (m->mods & CTUI_MOD_CTRL) {
-        daw_screen_detail_px(s, m, &x);
-        daw_screen_detail_zoom(s, up, x);
-      } else {
-        daw_screen_detail_scroll(s, up ? -1 : 1);
+      if (mouse->mods & CTUI_MOD_ALT) {
+        daw_screen_wave_zoom(screen, up);
       }
+
+      else if (mouse->mods & CTUI_MOD_CTRL) {
+        daw_screen_detail_px(screen, mouse, &x);
+        daw_screen_detail_zoom(screen, up, x);
+      }
+
+      else {
+        daw_screen_detail_scroll(screen, up ? -1 : 1);
+      }
+
       return 1;
     }
-    if (under >= 0 && under != s->cv_sel) {
-      s->cv_sel = under;
-      s->gesture++;
+
+    if (under >= 0 && under != screen->cv_sel) {
+      screen->cv_sel = under;
+      screen->gesture++;
     }
-    move(s, s->cv_sel, m->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1,
-         (m->mods & CTUI_MOD_SHIFT) != 0);
+
+    move(screen, screen->cv_sel, mouse->action == CTUI_MOUSE_SCROLL_UP ? 1 : -1,
+         (mouse->mods & CTUI_MOD_SHIFT) != 0);
     return 1;
   }
-  if (m->action == CTUI_MOUSE_PRESS && under >= 0) {
-    s->cv_sel = under;
-    s->gesture++;
+
+  if (mouse->action == CTUI_MOUSE_PRESS && under >= 0) {
+    screen->cv_sel = under;
+    screen->gesture++;
+
     if ((under >= CV_REV || under == CV_MODE || under == CV_FORMANT) &&
-        m->button == 0) { /* a switch: flipped */
-      move(s, under, 1, 0);
-      s->gesture++;
+        mouse->button == 0) {
+      /* a switch: flipped */
+      move(screen, under, 1, 0);
+      screen->gesture++;
     }
   }
+
   return 1;
 }

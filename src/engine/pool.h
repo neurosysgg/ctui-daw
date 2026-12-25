@@ -26,12 +26,12 @@ DAW_POOL *daw_pool_new(unsigned threads);
  * daw_pool_new_with returns (denormals flushed); spin_ns the spin after a
  * job or a wake (0: daw_pool_new's 200 us). */
 typedef struct {
-  int (*create)(void *user, pthread_t *t, void *(*fn)(void *), void *arg);
-  void (*start)(void *user, unsigned i);
+  int (*create)(void *user, pthread_t *thread, void *(*fn)(void *), void *arg);
+  void (*start)(void *user, unsigned worker);
   void *user;
   uint32_t spin_ns;
 } DAW_POOL_OPTS;
-DAW_POOL *daw_pool_new_with(unsigned threads, const DAW_POOL_OPTS *o);
+DAW_POOL *daw_pool_new_with(unsigned threads, const DAW_POOL_OPTS *pool_opts);
 void daw_pool_free(DAW_POOL *pool);
 /* its threads, the caller's among them (1 for NULL) */
 unsigned daw_pool_threads(const DAW_POOL *pool);
@@ -41,7 +41,7 @@ unsigned daw_pool_threads(const DAW_POOL *pool);
  * or NULL). fn returns
  * when there's nothing left for it: a worker that comes late finds that
  * at once. */
-unsigned daw_pool_run(DAW_POOL *pool, void (*fn)(void *arg, unsigned i),
+unsigned daw_pool_run(DAW_POOL *pool, void (*fn)(void *arg, unsigned worker),
                       void *arg);
 
 /* how many of its threads take jobs from now on (1 .. threads; the
@@ -54,9 +54,9 @@ unsigned daw_pool_using(const DAW_POOL *pool);
 
 /* the clock the pool and the plan's cost read (ns) */
 static inline uint64_t daw_pool_now(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
 }
 
 /* worker i's thread (1 .. threads - 1), and its kernel id (what the

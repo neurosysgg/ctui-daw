@@ -37,151 +37,178 @@ struct DAW_RECORDER {
 
 DAW_RECORDER *daw_recorder_new(void) { return calloc(1, sizeof(DAW_RECORDER)); }
 
-void daw_take_free(DAW_TAKE *t) {
-  if (t) {
+void daw_take_free(DAW_TAKE *take) {
+  if (take) {
     for (int k = 0; k < DAW_CAPTURE_LANES; k++) {
-      free(t->path[k]);
+      free(take->path[k]);
     }
-    daw_capture_free(t->capture);
-    free(t);
+
+    daw_capture_free(take->capture);
+    free(take);
   }
 }
 
-static void close_all(SLOT *s) {
-  DAW_TAKE *t = s->take;
+static void close_all(SLOT *slot) {
+  DAW_TAKE *take = slot->take;
   for (uint32_t k = 0; k < DAW_CAPTURE_LANES; k++) {
-    if (s->w[k] && !daw_wav_close(s->w[k]) && !t->failed) {
-      t->failed = 1;
-      snprintf(t->err, sizeof t->err, "%.200s: not written whole", t->path[k]);
+    if (slot->w[k] && !daw_wav_close(slot->w[k]) && !take->failed) {
+      take->failed = 1;
+      snprintf(take->err, sizeof take->err, "%.200s: not written whole",
+               take->path[k]);
     }
-    s->w[k] = NULL;
+
+    slot->w[k] = NULL;
   }
 }
 
 /* a slot's lanes drained; done once the engine's let go and nothing's
  * left */
-static void drain(DAW_RECORDER *r, SLOT *s) {
-  DAW_TAKE *t = s->take;
-  DAW_CAPTURE *c = t->capture;
-  const int done = atomic_load_explicit(&c->done, memory_order_acquire) != 0;
-  for (uint32_t k = 0; k < c->n_lanes; k++) {
-    size_t n;
-    while ((n = daw_capture_read(c, k, r->buf, CHUNK)) > 0) {
-      if (s->w[k] && !daw_wav_write(s->w[k], r->buf, n) && !t->failed) {
-        t->failed = 1;
-        snprintf(t->err, sizeof t->err, "%.200s: a write failed (the disk?)",
-                 t->path[k]);
+static void drain(DAW_RECORDER *recorder, SLOT *slot) {
+  DAW_TAKE *take = slot->take;
+  DAW_CAPTURE *capture = take->capture;
+  const int done =
+      atomic_load_explicit(&capture->done, memory_order_acquire) != 0;
+
+  for (uint32_t k = 0; k < capture->n_lanes; k++) {
+    size_t len;
+    while ((len = daw_capture_read(capture, k, recorder->buf, CHUNK)) > 0) {
+      if (slot->w[k] && !daw_wav_write(slot->w[k], recorder->buf, len) &&
+          !take->failed) {
+        take->failed = 1;
+        snprintf(take->err, sizeof take->err,
+                 "%.200s: a write failed (the disk?)", take->path[k]);
       }
-      t->frames[k] += (int64_t)n;
+
+      take->frames[k] += (int64_t)len;
     }
   }
+
   if (done) {
-    close_all(s);
-    atomic_store_explicit(&s->state, SLOT_DONE, memory_order_release);
+    close_all(slot);
+    atomic_store_explicit(&slot->state, SLOT_DONE, memory_order_release);
   }
 }
 
-void daw_recorder_pump(DAW_RECORDER *r) {
+void daw_recorder_pump(DAW_RECORDER *recorder) {
   for (int i = 0; i < TAKES; i++) {
-    if (atomic_load_explicit(&r->slot[i].state, memory_order_acquire) ==
+    if (atomic_load_explicit(&recorder->slot[i].state, memory_order_acquire) ==
         SLOT_WRITING) {
-      drain(r, &r->slot[i]);
+      drain(recorder, &recorder->slot[i]);
     }
   }
 }
 
 static void *run(void *arg) {
-  DAW_RECORDER *r = arg;
-  const struct timespec ts = {0, 10 * 1000000};
-  while (!atomic_load(&r->stop)) {
-    daw_recorder_pump(r);
-    nanosleep(&ts, NULL);
+  DAW_RECORDER *recorder = arg;
+  const struct timespec now = {0, 10 * 1000000};
+
+  while (!atomic_load(&recorder->stop)) {
+    daw_recorder_pump(recorder);
+    nanosleep(&now, NULL);
   }
+
   return NULL;
 }
 
-int daw_recorder_start(DAW_RECORDER *r) {
-  r->started = pthread_create(&r->thread, NULL, run, r) == 0;
-  return r->started;
+int daw_recorder_start(DAW_RECORDER *recorder) {
+  recorder->started =
+      pthread_create(&recorder->thread, NULL, run, recorder) == 0;
+  return recorder->started;
 }
 
-void daw_recorder_free(DAW_RECORDER *r) {
-  if (!r) {
+void daw_recorder_free(DAW_RECORDER *recorder) {
+  if (!recorder) {
     return;
   }
-  if (r->started) {
-    atomic_store(&r->stop, 1);
-    pthread_join(r->thread, NULL);
+
+  if (recorder->started) {
+    atomic_store(&recorder->stop, 1);
+    pthread_join(recorder->thread, NULL);
   }
+
   for (int i = 0; i < TAKES; i++) {
-    SLOT *s = &r->slot[i];
-    if (atomic_load(&s->state) == SLOT_WRITING) {
-      drain(r, s);
-      close_all(s); /* never done: what came is kept */
+    SLOT *slot = &recorder->slot[i];
+    if (atomic_load(&slot->state) == SLOT_WRITING) {
+      drain(recorder, slot);
+      close_all(slot); /* never done: what came is kept */
     }
-    if (atomic_load(&s->state) != SLOT_FREE) {
-      daw_take_free(s->take);
+
+    if (atomic_load(&slot->state) != SLOT_FREE) {
+      daw_take_free(slot->take);
     }
   }
-  free(r);
+
+  free(recorder);
 }
 
-DAW_TAKE *daw_recorder_add(DAW_RECORDER *r, DAW_CAPTURE *c,
+DAW_TAKE *daw_recorder_add(DAW_RECORDER *recorder, DAW_CAPTURE *capture,
                            const char *const *paths, uint32_t rate, char *err,
                            size_t errlen) {
-  SLOT *s = NULL;
-  for (int i = 0; i < TAKES && !s; i++) {
-    if (atomic_load_explicit(&r->slot[i].state, memory_order_acquire) ==
+  SLOT *slot = NULL;
+  for (int i = 0; i < TAKES && !slot; i++) {
+    if (atomic_load_explicit(&recorder->slot[i].state, memory_order_acquire) ==
         SLOT_FREE) {
-      s = &r->slot[i];
+      slot = &recorder->slot[i];
     }
   }
-  if (!s) {
+
+  if (!slot) {
     snprintf(err, errlen, "%d takes still being written", TAKES);
     return NULL;
   }
-  DAW_TAKE *t = calloc(1, sizeof(*t));
-  if (!t) {
+
+  DAW_TAKE *take = calloc(1, sizeof(*take));
+  if (!take) {
     snprintf(err, errlen, "out of memory");
     return NULL;
   }
-  memset(s->w, 0, sizeof s->w);
-  for (uint32_t k = 0; k < c->n_lanes; k++) {
-    t->path[k] = strdup(paths[k]);
-    s->w[k] = t->path[k]
-                  ? daw_wav_create_channels(paths[k], rate, c->lane[k].channels,
-                                            DAW_WAV_FLOAT, err, errlen)
-                  : NULL;
-    if (!s->w[k]) {
-      if (!t->path[k]) {
+
+  memset(slot->w, 0, sizeof slot->w);
+  for (uint32_t k = 0; k < capture->n_lanes; k++) {
+    take->path[k] = strdup(paths[k]);
+    slot->w[k] =
+        take->path[k]
+            ? daw_wav_create_channels(paths[k], rate, capture->lane[k].channels,
+                                      DAW_WAV_FLOAT, err, errlen)
+            : NULL;
+
+    if (!slot->w[k]) {
+      if (!take->path[k]) {
         snprintf(err, errlen, "out of memory");
       }
+
       for (uint32_t j = 0; j < k; j++) {
-        daw_wav_close(s->w[j]);
+        daw_wav_close(slot->w[j]);
         remove(paths[j]);
       }
+
       for (uint32_t j = 0; j <= k; j++) {
-        free(t->path[j]);
+        free(take->path[j]);
       }
-      free(t);
+
+      free(take);
       return NULL;
     }
   }
-  t->capture = c;
-  s->take = t;
-  atomic_store_explicit(&s->state, SLOT_WRITING, memory_order_release);
-  return t;
+
+  take->capture = capture;
+  slot->take = take;
+  atomic_store_explicit(&slot->state, SLOT_WRITING, memory_order_release);
+
+  return take;
 }
 
-DAW_TAKE *daw_recorder_collect(DAW_RECORDER *r) {
+DAW_TAKE *daw_recorder_collect(DAW_RECORDER *recorder) {
   for (int i = 0; i < TAKES; i++) {
-    SLOT *s = &r->slot[i];
-    if (atomic_load_explicit(&s->state, memory_order_acquire) == SLOT_DONE) {
-      DAW_TAKE *t = s->take;
-      s->take = NULL;
-      atomic_store_explicit(&s->state, SLOT_FREE, memory_order_release);
-      return t;
+    SLOT *slot = &recorder->slot[i];
+    if (atomic_load_explicit(&slot->state, memory_order_acquire) == SLOT_DONE) {
+      DAW_TAKE *take = slot->take;
+      slot->take = NULL;
+      atomic_store_explicit(&slot->state, SLOT_FREE, memory_order_release);
+
+      return take;
     }
   }
+
   return NULL;
 }

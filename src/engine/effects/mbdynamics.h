@@ -53,7 +53,7 @@ enum {
   MBD_OUTPUT,
   MBD_PARAMS
 };
-#define MBD_BAND(b) (MBD_BAND0 + MBD_PER_BAND * (b))
+#define MBD_BAND(band) (MBD_BAND0 + MBD_PER_BAND * (band))
 
 #define MBD_CENTRE_MS 8.0
 

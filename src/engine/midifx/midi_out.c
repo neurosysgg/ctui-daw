@@ -19,33 +19,41 @@ static const DAW_PARAM_INFO MO_INFO[MO_PARAMS] = {
     {5, "bend range", "st", 1, 96, 48, DAW_SCALE_INT, NULL, 0, 0, "bend"},
 };
 
-static size_t mo_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t mo_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(DAW_MIDISEND);
 }
 
-static void mo_set(void *st, uint32_t index, float value) {
-  DAW_MIDISEND *m = st;
+static void mo_set(void *state, uint32_t index, float value) {
+  DAW_MIDISEND *sender = state;
   if (index == MO_CHANNEL) {
-    daw_midisend_channel(m, value);
-  } else if (index == MO_DELAY) {
-    daw_midisend_late(m, value);
-  } else if (index == MO_MPE) {
-    daw_midisend_mpe(m, DAW_MIDISEND_ZONE, value);
-  } else if (index == MO_VOICES) {
-    daw_midisend_mpe(m, DAW_MIDISEND_VOICES, value);
-  } else if (index == MO_BEND) {
-    daw_midisend_mpe(m, DAW_MIDISEND_BEND, value);
+    daw_midisend_channel(sender, value);
+  }
+
+  else if (index == MO_DELAY) {
+    daw_midisend_late(sender, value);
+  }
+
+  else if (index == MO_MPE) {
+    daw_midisend_mpe(sender, DAW_MIDISEND_ZONE, value);
+  }
+
+  else if (index == MO_VOICES) {
+    daw_midisend_mpe(sender, DAW_MIDISEND_VOICES, value);
+  }
+
+  else if (index == MO_BEND) {
+    daw_midisend_mpe(sender, DAW_MIDISEND_BEND, value);
   }
 }
 
-static void mo_init(void *st, const DAW_SETUP *s, const void *data) {
+static void mo_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  daw_midisend_init(st, s->rate);
+  daw_midisend_init(state, setup->rate);
 }
 
-static void mo_process(void *st, const DAW_PROCESS *p) {
-  daw_midisend_block(st, p, MO_CHANNEL, mo_set, st, p->notes_out);
+static void mo_process(void *state, const DAW_PROCESS *proc) {
+  daw_midisend_block(state, proc, MO_CHANNEL, mo_set, state, proc->notes_out);
 }
 
 const DAW_DEVICE_TYPE daw_midi_out_type = {

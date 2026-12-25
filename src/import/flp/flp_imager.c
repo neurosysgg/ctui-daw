@@ -54,56 +54,65 @@
 #define N(a) (sizeof(a) / sizeof *(a))
 #define BANDS 4 /* Ozone 11 Imager's */
 
-static uint32_t u32(const uint8_t *p) {
-  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-         (uint32_t)p[3] << 24;
+static uint32_t u32(const uint8_t *bytes) {
+  return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
-CTUI_JSON *daw_flp_iz_state(const uint8_t *p, size_t n, const char *magic) {
-  const uint8_t *m = NULL;
-  for (size_t i = 0; !m && i + 16 <= n; i++) {
-    m = memcmp(p + i, magic, 4) ? NULL : p + i;
+CTUI_JSON *daw_flp_iz_state(const uint8_t *bytes, size_t len,
+                            const char *magic) {
+  const uint8_t *mask = NULL;
+  for (size_t i = 0; !mask && i + 16 <= len; i++) {
+    mask = memcmp(bytes + i, magic, 4) ? NULL : bytes + i;
   }
-  if (!m) {
+
+  if (!mask) {
     return NULL;
   }
+
   /* Ozone 11's length counts 4 bytes past its stream: zlib ends it, so
    * whatever the record holds of it will do */
-  const size_t left = (size_t)(p + n - m) - 16;
-  const uint32_t plen = u32(m + 12);
-  const size_t clen = u32(m + 8) < left ? u32(m + 8) : left;
+  const size_t left = (size_t)(bytes + len - mask) - 16;
+  const uint32_t plen = u32(mask + 12);
+  const size_t clen = u32(mask + 8) < left ? u32(mask + 8) : left;
+
   if (plen == 0 || plen > PLAIN_MAX) {
     return NULL;
   }
+
   char *text = malloc((size_t)plen + 1);
   if (!text) {
     return NULL;
   }
-  CTUI_JSON *j = NULL;
-  if (ctui_inflate_zlib(m + 16, clen, (unsigned char *)text, plen) == 0 &&
+
+  CTUI_JSON *value = NULL;
+  if (ctui_inflate_zlib(mask + 16, clen, (unsigned char *)text, plen) == 0 &&
       !memchr(text, 0, plen)) {
     text[plen] = 0;
     char err[128];
-    j = ctui_json_parse(text, err, sizeof err);
+
+    value = ctui_json_parse(text, err, sizeof err);
   }
+
   free(text);
-  return j;
+  return value;
 }
 
-const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *o, const char *key) {
-  return ctui_json_get(ctui_json_get(o, key), "Value");
+const CTUI_JSON *daw_flp_iz_value(const CTUI_JSON *object, const char *key) {
+  return ctui_json_get(ctui_json_get(object, key), "Value");
 }
 
 /* the Stereo Imager's member key: Imager 2's in its module, Imager 1's
  * flat in the chain, prefixed */
-static const CTUI_JSON *imager(const CTUI_JSON *el, int which,
+static const CTUI_JSON *imager(const CTUI_JSON *element, int which,
                                const char *key) {
   if (which != FLP_IMAGER_1) {
-    return daw_flp_iz_value(daw_flp_iz_value(el, "Stereo Imager"), key);
+    return daw_flp_iz_value(daw_flp_iz_value(element, "Stereo Imager"), key);
   }
+
   char flat[96];
   snprintf(flat, sizeof flat, "Stereo Imager%s", key);
-  return daw_flp_iz_value(daw_flp_iz_value(el, "ElementChain"), flat);
+  return daw_flp_iz_value(daw_flp_iz_value(element, "ElementChain"), flat);
 }
 
 /* the settings checked at Ozone's defaults: a module's member, false or 0
@@ -148,8 +157,9 @@ static const AT_REST REST[] = {
 };
 
 /* at rest: false, 0, or missing */
-static int rest(const CTUI_JSON *v) {
-  return !v || (ctui_json_bool(v, 0) == 0 && ctui_json_num(v, 0) == 0);
+static int rest(const CTUI_JSON *value) {
+  return !value ||
+         (ctui_json_bool(value, 0) == 0 && ctui_json_num(value, 0) == 0);
 }
 
 /* Ozone 11 Imager's besides: the other bands', its modes */
@@ -161,129 +171,161 @@ static const char *const REST_11[] = {
 };
 
 /* what in it isn't ours (NULL: all of it is) */
-static const char *exotic(const CTUI_JSON *el, int which, char *buf,
+static const char *exotic(const CTUI_JSON *element, int which, char *buf,
                           size_t cap) {
-  if (!imager(el, which, "Band 1 Width Percent")) {
+  if (!imager(element, which, "Band 1 Width Percent")) {
     return "no Stereo Imager in its state";
   }
+
   if (which != FLP_IMAGER_11 &&
-      ctui_json_num(imager(el, which, "Num Bands"), 1) != 1) {
+      ctui_json_num(imager(element, which, "Num Bands"), 1) != 1) {
     return "more than one band";
   }
+
   if (which != FLP_IMAGER_11 &&
-      ctui_json_bool(imager(el, which, "Recover Sides Enabled"), 0)) {
+      ctui_json_bool(imager(element, which, "Recover Sides Enabled"), 0)) {
     return "its Recover Sides";
   }
-  if (ctui_json_num(imager(el, which, "Module Amount"), 100) != 100) {
+
+  if (ctui_json_num(imager(element, which, "Module Amount"), 100) != 100) {
     return "its module's amount";
   }
+
   for (size_t i = 0; which == FLP_IMAGER_11 && i < N(REST_11); i++) {
-    if (!rest(imager(el, which, REST_11[i]))) {
+    if (!rest(imager(element, which, REST_11[i]))) {
       snprintf(buf, cap, "its Stereo Imager's %s", REST_11[i]);
       return buf;
     }
   }
+
   for (size_t i = 0; i < sizeof REST / sizeof *REST; i++) {
-    const CTUI_JSON *v =
+    const CTUI_JSON *value =
         strcmp(REST[i].module, "Stereo Imager")
-            ? daw_flp_iz_value(daw_flp_iz_value(el, REST[i].module),
+            ? daw_flp_iz_value(daw_flp_iz_value(element, REST[i].module),
                                REST[i].key)
-            : imager(el, which, REST[i].key);
-    if (!rest(v)) {
+            : imager(element, which, REST[i].key);
+    if (!rest(value)) {
       snprintf(buf, cap, "its %s's %s", REST[i].module, REST[i].key);
       return buf;
     }
   }
+
   return NULL;
 }
 
-DAW_DEVICE *daw_flp_imager(FLP_BUILD *b, DAW_CHAIN *ch, const uint8_t *p,
-                           size_t n, int which) {
+DAW_DEVICE *daw_flp_imager(FLP_BUILD *build, DAW_CHAIN *chain,
+                           const uint8_t *bytes, size_t len, int which) {
   static const char *const NAME[] = {"Ozone Imager 2", "Ozone Imager",
                                      "Ozone 11 Imager"};
   const char *name = NAME[which];
-  CTUI_JSON *j =
-      daw_flp_iz_state(p, n, which == FLP_IMAGER_1 ? MAGIC_1 : MAGIC);
-  const CTUI_JSON *el =
-      daw_flp_iz_value(daw_flp_iz_value(j, "DSP State"), "DSP Elements");
+  CTUI_JSON *value =
+      daw_flp_iz_state(bytes, len, which == FLP_IMAGER_1 ? MAGIC_1 : MAGIC);
+  const CTUI_JSON *element =
+      daw_flp_iz_value(daw_flp_iz_value(value, "DSP State"), "DSP Elements");
   char buf[96];
   const char *why =
-      el ? exotic(el, which, buf, sizeof buf) : "a state not read";
+      element ? exotic(element, which, buf, sizeof buf) : "a state not read";
+
   if (why) {
-    daw_flp_report(b->doc, "%s: %s: a placeholder", name, why);
-    ctui_json_free(j);
+    daw_flp_report(build->doc, "%s: %s: a placeholder", name, why);
+    ctui_json_free(value);
     return NULL;
   }
+
   /* the bands in use (Ozone 11 Imager's on, in order; the others' one)
    * and their widths */
   double w[BANDS];
-  int m = 0;
+  int count = 0;
+
   for (int k = 0; k < BANDS && (which == FLP_IMAGER_11 || k == 0); k++) {
     char key[40];
     snprintf(key, sizeof key, "Band %d Active", k);
-    if (which != FLP_IMAGER_11 || ctui_json_bool(imager(el, which, key), 1)) {
+
+    if (which != FLP_IMAGER_11 ||
+        ctui_json_bool(imager(element, which, key), 1)) {
       snprintf(key, sizeof key, "Band %d Width Percent", k + 1);
-      w[m++] = fmin(fmax(ctui_json_num(imager(el, which, key), 0), -100), 100);
+      w[count++] =
+          fmin(fmax(ctui_json_num(imager(element, which, key), 0), -100), 100);
     }
   }
-  if (m == 0) { /* none on: the first, as the plugin */
-    w[m++] = ctui_json_num(imager(el, which, "Band 1 Width Percent"), 0);
+
+  if (count == 0) {
+    /* none on: the first, as the plugin */
+    w[count++] =
+        ctui_json_num(imager(element, which, "Band 1 Width Percent"), 0);
   }
-  const int on = ctui_json_bool(imager(el, which, "Enable Stereoizer"), 0);
-  const int mode = ctui_json_int(imager(el, which, "Stereoizer Mode"), 0);
-  const int stz = !on ? UT_STZ_OFF : mode ? UT_STZ_DIFFUSE : UT_STZ_DELAY;
+
+  const int on = ctui_json_bool(imager(element, which, "Enable Stereoizer"), 0);
+  const int mode = ctui_json_int(imager(element, which, "Stereoizer Mode"), 0);
+  const int stereoize = !on ? UT_STZ_OFF : mode ? UT_STZ_DIFFUSE : UT_STZ_DELAY;
   const double ms = fmin(
-      fmax(ctui_json_num(imager(el, which, "Stereoizer Delay"), 6), 1), 20);
-  const int rec = ctui_json_bool(imager(el, which, "Recover Sides Enabled"), 0);
-  const double rec_db =
-      fmin(fmax(ctui_json_num(
-                    imager(el, which, "Recover Sides Gain Offset (dB)"), 0),
-                -60),
-           12);
+      fmax(ctui_json_num(imager(element, which, "Stereoizer Delay"), 6), 1),
+      20);
+  const int rec =
+      ctui_json_bool(imager(element, which, "Recover Sides Enabled"), 0);
+  const double rec_db = fmin(
+      fmax(ctui_json_num(
+               imager(element, which, "Recover Sides Gain Offset (dB)"), 0),
+           -60),
+      12);
   double hz[BANDS - 1];
-  for (int k = 0; k < m - 1; k++) {
+
+  for (int k = 0; k < count - 1; k++) {
     char key[40];
     snprintf(key, sizeof key, "Crossover Cutoff %d", k + 1);
     /* each above the one before: ours split in order */
     const double lo = k ? hz[k - 1] : 20;
-    hz[k] = fmin(fmax(ctui_json_num(imager(el, which, key), lo), lo), 20000);
+
+    hz[k] =
+        fmin(fmax(ctui_json_num(imager(element, which, key), lo), lo), 20000);
   }
-  ctui_json_free(j);
-  const char *stz_said = stz == UT_STZ_OFF       ? ""
-                         : stz == UT_STZ_DIFFUSE ? ", stereoize II our diffuser"
-                                                 : ", stereoize I our delay";
+
+  ctui_json_free(value);
+  const char *stz_said = stereoize == UT_STZ_OFF ? ""
+                         : stereoize == UT_STZ_DIFFUSE
+                             ? ", stereoize II our diffuser"
+                             : ", stereoize I our delay";
+
   if (which == FLP_IMAGER_11) {
-    DAW_DEVICE *im = daw_chain_add(ch, "daw.imager");
-    if (!im) {
-      daw_flp_failed(b);
+    DAW_DEVICE *imager = daw_chain_add(chain, "daw.imager");
+    if (!imager) {
+      daw_flp_failed(build);
       return NULL;
     }
-    daw_device_set(im, "bands", (float)m);
-    for (int k = 0; k < m; k++) {
+
+    daw_device_set(imager, "bands", (float)count);
+    for (int k = 0; k < count; k++) {
       char key[16];
       snprintf(key, sizeof key, "width %d", k + 1);
-      daw_device_set(im, key, (float)w[k]);
-      if (k < m - 1) {
+      daw_device_set(imager, key, (float)w[k]);
+
+      if (k < count - 1) {
         snprintf(key, sizeof key, "split %d", k + 1);
-        daw_device_set(im, key, (float)hz[k]);
+        daw_device_set(imager, key, (float)hz[k]);
       }
     }
-    daw_device_set(im, "stereoize", (float)stz);
-    daw_device_set(im, "stz time", (float)ms);
-    daw_device_set(im, "recover", (float)rec);
-    daw_device_set(im, "recover gain", (float)rec_db);
-    daw_flp_report(b->doc, "%s: our Stereo Width (%d band%s%s%s)", name, m,
-                   m == 1 ? "" : "s", stz_said, rec ? ", recover sides" : "");
-    return im;
+
+    daw_device_set(imager, "stereoize", (float)stereoize);
+    daw_device_set(imager, "stz time", (float)ms);
+    daw_device_set(imager, "recover", (float)rec);
+    daw_device_set(imager, "recover gain", (float)rec_db);
+    daw_flp_report(build->doc, "%s: our Stereo Width (%d band%s%s%s)", name,
+                   count, count == 1 ? "" : "s", stz_said,
+                   rec ? ", recover sides" : "");
+
+    return imager;
   }
-  DAW_DEVICE *ut = daw_chain_add(ch, "daw.utility");
-  if (!ut) {
-    daw_flp_failed(b);
+
+  DAW_DEVICE *utility = daw_chain_add(chain, "daw.utility");
+  if (!utility) {
+    daw_flp_failed(build);
     return NULL;
   }
-  daw_device_set(ut, "width", (float)(100 + w[0]));
-  daw_device_set(ut, "stereoize", (float)stz);
-  daw_device_set(ut, "stz time", (float)ms);
-  daw_flp_report(b->doc, "%s: our Gain Tool (its width%s)", name, stz_said);
-  return ut;
+
+  daw_device_set(utility, "width", (float)(100 + w[0]));
+  daw_device_set(utility, "stereoize", (float)stereoize);
+  daw_device_set(utility, "stz time", (float)ms);
+  daw_flp_report(build->doc, "%s: our Gain Tool (its width%s)", name, stz_said);
+
+  return utility;
 }

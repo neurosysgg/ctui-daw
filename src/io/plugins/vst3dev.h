@@ -16,9 +16,9 @@
 
 /* the type made (not added: daw_device_type_add does that); NULL out of
  * memory or for a class that wasn't made at its scan */
-DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *b,
-                                   const DAW_VST3_CLASS *c);
-void daw_vst3_type_free(DAW_DEVICE_TYPE *t);
+DAW_DEVICE_TYPE *daw_vst3_type_new(const DAW_VST3_BUNDLE *bundle,
+                                   const DAW_VST3_CLASS *class_info);
+void daw_vst3_type_free(DAW_DEVICE_TYPE *type);
 
 /* "vst3." and the class id */
 #define DAW_VST3_TYPE_PREFIX "vst3."

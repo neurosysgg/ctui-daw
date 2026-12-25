@@ -1,1 +1,7 @@
 BasedOnStyle: LLVM
+BreakBeforeBraces: Custom
+BraceWrapping:
+  BeforeElse: true
+InsertBraces: true
+ReflowComments: Never
+AllowShortFunctionsOnASingleLine: All

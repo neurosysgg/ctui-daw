@@ -45,110 +45,135 @@ typedef struct {
 
 static uint32_t rv_ring(uint32_t rate) {
   /* a slice and its fade back, at most two slices: a power of two */
-  uint32_t n = 1;
-  while (n < 2u * DAW_REVERSER_MAX_S * rate + 4) {
-    n <<= 1;
+  uint32_t count = 1;
+  while (count < 2u * DAW_REVERSER_MAX_S * rate + 4) {
+    count <<= 1;
   }
-  return n;
+
+  return count;
 }
 
-static size_t rv_size(const DAW_SETUP *s) {
-  return sizeof(RV) + 2 * (size_t)rv_ring(s->rate) * sizeof(float);
+static size_t rv_size(const DAW_SETUP *setup) {
+  return sizeof(RV) + 2 * (size_t)rv_ring(setup->rate) * sizeof(float);
 }
 
 /* the slice the parameters and the tempo ask for, frames */
-static uint32_t rv_slice(const RV *r) {
-  const double s = r->p[RVS_SYNC] >= 0.5f
-                       ? daw_delay_beats((int)r->p[RVS_DIV]) * 60.0 / r->bpm
-                       : r->p[RVS_TIME] / 1000.0;
-  const double top = (double)DAW_REVERSER_MAX_S * r->rate;
-  const double f = s * r->rate;
+static uint32_t rv_slice(const RV *reverser) {
+  const double s =
+      reverser->p[RVS_SYNC] >= 0.5f
+          ? daw_delay_beats((int)reverser->p[RVS_DIV]) * 60.0 / reverser->bpm
+          : reverser->p[RVS_TIME] / 1000.0;
+  const double top = (double)DAW_REVERSER_MAX_S * reverser->rate;
+  const double f = s * reverser->rate;
+
   return (uint32_t)(f < 16.0 ? 16.0 : f > top ? top : f);
 }
 
-static void rv_init(void *st, const DAW_SETUP *s, const void *data) {
+static void rv_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  RV *r = st;
-  r->rate = s->rate;
-  r->mask = rv_ring(s->rate) - 1;
-  r->bpm = 120.0;
+  RV *reverser = state;
+
+  reverser->rate = setup->rate;
+  reverser->mask = rv_ring(setup->rate) - 1;
+  reverser->bpm = 120.0;
+
   for (uint32_t i = 0; i < RVS_PARAMS; i++) {
-    r->p[i] = INFO[i].def;
+    reverser->p[i] = INFO[i].def;
   }
-  udsp_smooth_init(&r->mix, 1.0f, daw_fx_smooth_frames(s->rate));
+
+  udsp_smooth_init(&reverser->mix, 1.0f, daw_fx_smooth_frames(setup->rate));
 }
 
-static void rv_set(void *st, uint32_t i, float x) {
-  RV *r = st;
-  r->p[i] = x;
+static void rv_set(void *state, uint32_t i, float x) {
+  RV *reverser = state;
+  reverser->p[i] = x;
+
   if (i == RVS_MIX) {
-    daw_fx_glide(&r->mix, x * 0.01f, r->live);
+    daw_fx_glide(&reverser->mix, x * 0.01f, reverser->live);
   }
 }
 
 /* smoothstep: 0 at 0, 1 at 1, and s(x) + s(1 - x) = 1 */
 static float ease(float x) { return x * x * (3.0f - 2.0f * x); }
 
-static void rv_render(void *st, float *io, uint32_t frames) {
-  RV *r = st;
+static void rv_render(void *state, float *io, uint32_t frames) {
+  RV *reverser = state;
   for (uint32_t i = 0; i < frames; i++) {
-    if (r->pos == 0) {
+    if (reverser->pos == 0) {
       /* a new grain: the last one fades out over its start */
-      r->slice = rv_slice(r);
-      uint32_t fade = (uint32_t)(r->p[RVS_FADE] * 0.01f * (float)r->slice);
-      const uint32_t least = RVS_FADE_MS * r->rate / 1000;
+      reverser->slice = rv_slice(reverser);
+      uint32_t fade =
+          (uint32_t)(reverser->p[RVS_FADE] * 0.01f * (float)reverser->slice);
+      const uint32_t least = RVS_FADE_MS * reverser->rate / 1000;
+
       fade = fade < least ? least : fade;
-      fade = fade > r->slice ? r->slice : fade;
+      fade = fade > reverser->slice ? reverser->slice : fade;
       /* a free slot, else the one nearest its end */
-      GRAIN *g = &r->g[0];
+      GRAIN *grain = &reverser->g[0];
+
       for (int k = 1; k < 3; k++) {
-        if (r->g[k].len - r->g[k].n < g->len - g->n) {
-          g = &r->g[k];
+        if (reverser->g[k].len - reverser->g[k].n < grain->len - grain->n) {
+          grain = &reverser->g[k];
         }
       }
-      *g = (GRAIN){r->w, 0, r->slice + fade, fade};
+
+      *grain = (GRAIN){reverser->w, 0, reverser->slice + fade, fade};
     }
+
     float y[2] = {0.0f, 0.0f};
     for (int k = 0; k < 3; k++) {
-      GRAIN *g = &r->g[k];
-      if (g->n >= g->len) {
+      GRAIN *grain = &reverser->g[k];
+      if (grain->n >= grain->len) {
         continue;
       }
-      const uint32_t at = (g->start - 1 - g->n) & r->mask;
+
+      const uint32_t at = (grain->start - 1 - grain->n) & reverser->mask;
       float w = 1.0f;
-      if (g->n < g->fade) {
-        w = ease((float)g->n / (float)g->fade);
-      } else if (g->n >= g->len - g->fade) {
-        w = 1.0f - ease((float)(g->n - (g->len - g->fade)) / (float)g->fade);
+
+      if (grain->n < grain->fade) {
+        w = ease((float)grain->n / (float)grain->fade);
       }
-      y[0] += w * r->buf[2 * at];
-      y[1] += w * r->buf[2 * at + 1];
-      g->n++;
+
+      else if (grain->n >= grain->len - grain->fade) {
+        w = 1.0f - ease((float)(grain->n - (grain->len - grain->fade)) /
+                        (float)grain->fade);
+      }
+
+      y[0] += w * reverser->buf[2 * at];
+      y[1] += w * reverser->buf[2 * at + 1];
+      grain->n++;
     }
-    const float l = io[2 * i], rr = io[2 * i + 1];
-    r->buf[2 * r->w] = l;
-    r->buf[2 * r->w + 1] = rr;
-    r->w = (r->w + 1) & r->mask;
-    r->pos = r->pos + 1 >= r->slice ? 0 : r->pos + 1;
-    const float m = udsp_smooth_next(&r->mix);
-    io[2 * i] = l * (1.0f - m) + y[0] * m;
-    io[2 * i + 1] = rr * (1.0f - m) + y[1] * m;
+
+    const float l = io[2 * i];
+    const float right = io[2 * i + 1];
+
+    reverser->buf[2 * reverser->w] = l;
+    reverser->buf[2 * reverser->w + 1] = right;
+    reverser->w = (reverser->w + 1) & reverser->mask;
+    reverser->pos =
+        reverser->pos + 1 >= reverser->slice ? 0 : reverser->pos + 1;
+    const float mix = udsp_smooth_next(&reverser->mix);
+
+    io[2 * i] = l * (1.0f - mix) + y[0] * mix;
+    io[2 * i + 1] = right * (1.0f - mix) + y[1] * mix;
   }
 }
 
 static const DAW_SPLIT SPLIT = {rv_set, NULL, rv_render, NULL};
 
-static void rv_process(void *st, const DAW_PROCESS *p) {
-  RV *r = st;
-  r->bpm = p->transport && p->transport->bpm > 0.0 ? p->transport->bpm : 120.0;
-  r->live = 1;
-  daw_process_split(st, p, &SPLIT);
+static void rv_process(void *state, const DAW_PROCESS *proc) {
+  RV *reverser = state;
+  reverser->bpm = proc->transport && proc->transport->bpm > 0.0
+                      ? proc->transport->bpm
+                      : 120.0;
+  reverser->live = 1;
+  daw_process_split(state, proc, &SPLIT);
 }
 
 /* the last grain: a slice and its fade */
-static uint32_t rv_tail(const void *st) {
-  const RV *r = st;
-  return 2 * rv_slice(r);
+static uint32_t rv_tail(const void *state) {
+  const RV *reverser = state;
+  return 2 * rv_slice(reverser);
 }
 
 const DAW_DEVICE_TYPE daw_reverser_type = {

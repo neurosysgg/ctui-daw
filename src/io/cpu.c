@@ -11,6 +11,7 @@ unsigned daw_cpu_threads(int setting) {
   if (setting <= 0) {
     return daw_cpu_cores();
   }
+
   return (unsigned)setting < most ? (unsigned)setting : most;
 }
 

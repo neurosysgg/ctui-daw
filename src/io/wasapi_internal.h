@@ -108,19 +108,19 @@ typedef struct WASAPI {
 
 /* wasapi_rt_win.c: the realtime thread (its argument the WASAPI), and a
  * sample's size */
-void *daw_wasapi_run(void *w);
-uint32_t daw_wasapi_sample_bytes(SAMPLE f);
+void *daw_wasapi_run(void *data);
+uint32_t daw_wasapi_sample_bytes(SAMPLE sample);
 
 /* wasapi_open_win.c, the control thread's */
-int daw_wasapi_dev_id(IMMDevice *d, char *out, size_t cap);
-void daw_wasapi_dev_desc(IMMDevice *d, char *out, size_t cap);
-/* a client of d's into *c, the one there let go of (a refused Initialize
+int daw_wasapi_dev_id(IMMDevice *device, char *out, size_t cap);
+void daw_wasapi_dev_desc(IMMDevice *device, char *out, size_t cap);
+/* a client of d's into *client, the one there let go of (a refused Initialize
  * leaves it spent) */
-HRESULT daw_wasapi_activate(IMMDevice *d, IAudioClient **c);
-/* d opened, an output (started by the realtime thread) or an input
+HRESULT daw_wasapi_activate(IMMDevice *device, IAudioClient **client);
+/* `device` opened, an output (started by the realtime thread) or an input
  * (running); NULL and the reason in err */
-STREAM *daw_wasapi_open(WASAPI *w, IMMDevice *d, int output, char *err,
+STREAM *daw_wasapi_open(WASAPI *w, IMMDevice *device, int output, char *err,
                         size_t errlen);
-void daw_wasapi_close(STREAM *s);
+void daw_wasapi_close(STREAM *stream);
 
 #endif

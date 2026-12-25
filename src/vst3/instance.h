@@ -22,11 +22,11 @@ typedef struct {
 } DAW_VST3_INSTANCE;
 
 /* handler (NULL: none) is what the controller reports edits to */
-int daw_vst3_instance_open(DAW_VST3_INSTANCE *in,
-                           struct Steinberg_IPluginFactory *f,
+int daw_vst3_instance_open(DAW_VST3_INSTANCE *instance,
+                           struct Steinberg_IPluginFactory *factory,
                            const Steinberg_TUID cid,
                            struct Steinberg_Vst_IComponentHandler *handler,
                            char *err, size_t cap);
-void daw_vst3_instance_close(DAW_VST3_INSTANCE *in);
+void daw_vst3_instance_close(DAW_VST3_INSTANCE *instance);
 
 #endif

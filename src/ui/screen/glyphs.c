@@ -51,163 +51,199 @@ struct DAW_SCREEN_GLYPHS {
 };
 
 DAW_SCREEN_GLYPHS *daw_screen_glyphs_new(void) {
-  DAW_SCREEN_GLYPHS *g = calloc(1, sizeof *g);
+  DAW_SCREEN_GLYPHS *glyphs = calloc(1, sizeof *glyphs);
 #ifndef _WIN32
-  if (g) {
-    g->fc = FcInitLoadConfigAndFonts();
+  if (glyphs) {
+    glyphs->fc = FcInitLoadConfigAndFonts();
   }
-  if (g && !g->fc) {
-    free(g);
+
+  if (glyphs && !glyphs->fc) {
+    free(glyphs);
     return NULL;
   }
 #endif
-  return g;
+  return glyphs;
 }
 
-void daw_screen_glyphs_free(DAW_SCREEN_GLYPHS *g) {
-  if (!g) {
+void daw_screen_glyphs_free(DAW_SCREEN_GLYPHS *glyphs) {
+  if (!glyphs) {
     return;
   }
-  for (int i = 0; i < g->n_font; i++) {
-    free(g->font[i].data);
+
+  for (int i = 0; i < glyphs->n_font; i++) {
+    free(glyphs->font[i].data);
   }
 #ifndef _WIN32
-  FcConfigDestroy(g->fc);
+  FcConfigDestroy(glyphs->fc);
 #endif
-  free(g);
+  free(glyphs);
 }
 
 /* path's bytes read and parsed as a font: its slot, or -1 */
-static int load(DAW_SCREEN_GLYPHS *g, const char *path) {
-  for (int i = 0; i < g->n_font; i++) {
-    if (!strcmp(g->path[i], path)) {
+static int load(DAW_SCREEN_GLYPHS *glyphs, const char *path) {
+  for (int i = 0; i < glyphs->n_font; i++) {
+    if (!strcmp(glyphs->path[i], path)) {
       return i;
     }
   }
-  if (g->n_font == FONTS) {
+
+  if (glyphs->n_font == FONTS) {
     return -1;
   }
-  FILE *f = fopen(path, "rb");
-  if (!f) {
+
+  FILE *file = fopen(path, "rb");
+  if (!file) {
     return -1;
   }
+
   uint8_t *data = NULL;
-  long n = -1;
-  if (!fseek(f, 0, SEEK_END) && (n = ftell(f)) > 0 && n < (64L << 20) &&
-      !fseek(f, 0, SEEK_SET) && (data = malloc((size_t)n)) &&
-      fread(data, 1, (size_t)n, f) != (size_t)n) {
+  long count = -1;
+
+  if (!fseek(file, 0, SEEK_END) && (count = ftell(file)) > 0 &&
+      count < (64L << 20) && !fseek(file, 0, SEEK_SET) &&
+      (data = malloc((size_t)count)) &&
+      fread(data, 1, (size_t)count, file) != (size_t)count) {
     free(data);
     data = NULL;
   }
-  fclose(f);
-  FONT *ft = &g->font[g->n_font];
-  if (!data || ctui_ttf_load(&ft->ttf, data, (size_t)n) != 0) {
+
+  fclose(file);
+  FONT *font = &glyphs->font[glyphs->n_font];
+
+  if (!data || ctui_ttf_load(&font->ttf, data, (size_t)count) != 0) {
     free(data);
     return -1;
   }
-  ft->data = data;
-  snprintf(g->path[g->n_font], sizeof g->path[0], "%s", path);
-  return g->n_font++;
+
+  font->data = data;
+  snprintf(glyphs->path[glyphs->n_font], sizeof glyphs->path[0], "%s", path);
+  return glyphs->n_font++;
 }
 
-/* a loaded font with cp's glyph (*glyph), else one fontconfig names that
- * ttf.h can read: its slot, or -1 */
-static int font_for(DAW_SCREEN_GLYPHS *g, uint32_t cp, uint16_t *glyph) {
-  for (int i = 0; i < g->n_font; i++) {
-    if ((*glyph = ctui_ttf_glyph(&g->font[i].ttf, cp))) {
+/* a loaded font with `codepoint`'s glyph (*glyph), else one fontconfig names
+ * that ttf.h can read: its slot, or -1 */
+static int font_for(DAW_SCREEN_GLYPHS *glyphs, uint32_t codepoint,
+                    uint16_t *glyph) {
+  for (int i = 0; i < glyphs->n_font; i++) {
+    if ((*glyph = ctui_ttf_glyph(&glyphs->font[i].ttf, codepoint))) {
       return i;
     }
   }
-  for (int i = 0; i < g->n_miss; i++) {
-    if (g->miss[i] == cp) {
+
+  for (int i = 0; i < glyphs->n_miss; i++) {
+    if (glyphs->miss[i] == codepoint) {
       return -1;
     }
   }
+
   int found = -1;
 #ifdef _WIN32
   const char *win = getenv("WINDIR");
-  for (; g->tried < N_FALLBACK && found < 0; g->tried++) {
+
+  for (; glyphs->tried < N_FALLBACK && found < 0; glyphs->tried++) {
     char path[1024];
     snprintf(path, sizeof path, "%s/Fonts/%s", win ? win : "C:/Windows",
-             FALLBACK[g->tried]);
-    const int k = load(g, path);
-    if (k >= 0 && (*glyph = ctui_ttf_glyph(&g->font[k].ttf, cp))) {
+             FALLBACK[glyphs->tried]);
+    const int k = load(glyphs, path);
+
+    if (k >= 0 && (*glyph = ctui_ttf_glyph(&glyphs->font[k].ttf, codepoint))) {
       found = k;
     }
   }
 #else
-  FcPattern *p = FcPatternCreate();
+  FcPattern *pattern = FcPatternCreate();
   FcCharSet *cs = FcCharSetCreate();
   FcFontSet *set = NULL;
-  if (p && cs && FcCharSetAddChar(cs, cp) &&
-      FcPatternAddCharSet(p, FC_CHARSET, cs) &&
-      FcConfigSubstitute(g->fc, p, FcMatchPattern)) {
-    FcDefaultSubstitute(p);
-    FcResult r;
-    set = FcFontSort(g->fc, p, FcFalse, NULL, &r);
+
+  if (pattern && cs && FcCharSetAddChar(cs, codepoint) &&
+      FcPatternAddCharSet(pattern, FC_CHARSET, cs) &&
+      FcConfigSubstitute(glyphs->fc, pattern, FcMatchPattern)) {
+    FcDefaultSubstitute(pattern);
+    FcResult result;
+    set = FcFontSort(glyphs->fc, pattern, FcFalse, NULL, &result);
   }
+
   for (int i = 0; set && i < set->nfont && found < 0; i++) {
     FcCharSet *has = NULL;
     FcChar8 *file = NULL;
+
     if (FcPatternGetCharSet(set->fonts[i], FC_CHARSET, 0, &has) !=
             FcResultMatch ||
-        !FcCharSetHasChar(has, cp) ||
+        !FcCharSetHasChar(has, codepoint) ||
         FcPatternGetString(set->fonts[i], FC_FILE, 0, &file) != FcResultMatch) {
       continue;
     }
-    const int k = load(g, (const char *)file);
-    if (k >= 0 && (*glyph = ctui_ttf_glyph(&g->font[k].ttf, cp))) {
-      found = k;
+
+    const int idx = load(glyphs, (const char *)file);
+    if (idx >= 0 &&
+        (*glyph = ctui_ttf_glyph(&glyphs->font[idx].ttf, codepoint))) {
+      found = idx;
     }
   }
+
   if (set) {
     FcFontSetDestroy(set);
   }
+
   if (cs) {
     FcCharSetDestroy(cs);
   }
-  if (p) {
-    FcPatternDestroy(p);
+
+  if (pattern) {
+    FcPatternDestroy(pattern);
   }
 #endif
-  if (found < 0 && g->n_miss < MISSES) {
-    g->miss[g->n_miss++] = cp;
+  if (found < 0 && glyphs->n_miss < MISSES) {
+    glyphs->miss[glyphs->n_miss++] = codepoint;
   }
+
   return found;
 }
 
-int daw_screen_glyph_provide(void *ctx, const CTUI_VK_GLYPH_ASK *a) {
-  DAW_SCREEN_GLYPHS *g = ctx;
-  if (a->n != 1) {
+int daw_screen_glyph_provide(void *ctx, const CTUI_VK_GLYPH_ASK *vk_glyph_ask) {
+  DAW_SCREEN_GLYPHS *glyphs = ctx;
+  if (vk_glyph_ask->n != 1) {
     return -1; /* an emoji sequence: its first codepoint asked next */
   }
+
   uint16_t glyph = 0;
-  const int k = font_for(g, a->cps[0], &glyph);
-  if (k < 0) {
+  const int idx = font_for(glyphs, vk_glyph_ask->cps[0], &glyph);
+
+  if (idx < 0) {
     return -1;
   }
-  const CTUI_TTF *f = &g->font[k].ttf;
+
+  const CTUI_TTF *ttf = &glyphs->font[idx].ttf;
   /* fitted into the cell: its em shrunk until the font's line and the
    * glyph's advance fit, centred down it */
-  const int w = a->cells * a->gw;
-  float em = a->em;
-  int cw, ch, base;
-  ctui_ttf_cell(f, em, &cw, &ch, &base);
+  const int w = vk_glyph_ask->cells * vk_glyph_ask->gw;
+  float em = vk_glyph_ask->em;
+  int cell_w;
+  int ch;
+  int base;
+  ctui_ttf_cell(ttf, em, &cell_w, &ch, &base);
+
   float fit = 1.0f;
-  if (ch > a->gh) {
-    fit = (float)a->gh / (float)ch;
+  if (ch > vk_glyph_ask->gh) {
+    fit = (float)vk_glyph_ask->gh / (float)ch;
   }
-  if (cw > w && (float)w / (float)cw < fit) {
-    fit = (float)w / (float)cw;
+
+  if (cell_w > w && (float)w / (float)cell_w < fit) {
+    fit = (float)w / (float)cell_w;
   }
+
   if (fit < 1.0f) {
     em *= fit;
-    ctui_ttf_cell(f, em, &cw, &ch, &base);
-    base += (a->gh - ch) / 2;
-  } else {
-    base = a->base;
+    ctui_ttf_cell(ttf, em, &cell_w, &ch, &base);
+    base += (vk_glyph_ask->gh - ch) / 2;
   }
-  return ctui_ttf_draw(f, glyph, em, w, a->gh, base, 0, a->cov) == 0
+
+  else {
+    base = vk_glyph_ask->base;
+  }
+
+  return ctui_ttf_draw(ttf, glyph, em, w, vk_glyph_ask->gh, base, 0,
+                       vk_glyph_ask->cov) == 0
              ? CTUI_VK_GLYPH_COV
              : -1;
 }

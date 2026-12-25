@@ -14,185 +14,246 @@
 /* the eighths of a cell a bar fills from a cell's foot */
 static const char *const LOWER[] = {" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇"};
 
-/* d's readings as shown, dt on (the slot longest unseen reused) */
-static int shown(SCREEN *s, const DAW_DEVICE *d) {
-  const long long tick = ++s->fbanks_tick, now = daw_screen_now_ms();
-  int at = -1, old = 0;
+/* `device`'s readings as shown, dt on (the slot longest unseen reused) */
+static int shown(SCREEN *screen, const DAW_DEVICE *device) {
+  const long long tick = ++screen->fbanks_tick;
+  const long long now = daw_screen_now_ms();
+  int at = -1;
+  int old = 0;
+
   for (int i = 0; i < DAW_SCREEN_BANDS; i++) {
-    if (s->fbanks[i].id == d->id) {
+    if (screen->fbanks[i].id == device->id) {
       at = i;
       break;
     }
-    old = s->fbanks[i].seen < s->fbanks[old].seen ? i : old;
+
+    old = screen->fbanks[i].seen < screen->fbanks[old].seen ? i : old;
   }
+
   if (at < 0) {
     at = old;
     char name[32];
+
     snprintf(name, sizeof name, "fbank-%d", at);
-    daw_screen_img_drop(&s->fbanks[at].img, name);
-    memset(&s->fbanks[at], 0, sizeof s->fbanks[at]);
-    s->fbanks[at].id = d->id;
-    s->fbanks[at].last_ms = now;
+    daw_screen_img_drop(&screen->fbanks[at].img, name);
+    memset(&screen->fbanks[at], 0, sizeof screen->fbanks[at]);
+    screen->fbanks[at].id = device->id;
+    screen->fbanks[at].last_ms = now;
   }
-  s->fbanks[at].seen = tick;
-  double dt = (double)(now - s->fbanks[at].last_ms) / 1000.0;
+
+  screen->fbanks[at].seen = tick;
+  double dt = (double)(now - screen->fbanks[at].last_ms) / 1000.0;
+
   dt = dt < 0.0 ? 0.0 : (dt > 1.0 ? 1.0 : dt);
-  s->fbanks[at].last_ms = now;
-  daw_ui_fbank_update(&s->fbanks[at].v,
-                      d->bypass ? NULL : daw_screen_instance(s, d), dt);
+  screen->fbanks[at].last_ms = now;
+  daw_ui_fbank_update(
+      &screen->fbanks[at].v,
+      device->bypass ? NULL : daw_screen_instance(screen, device), dt);
+
   return at;
 }
 
-void daw_screen_fbank_free(SCREEN *s) {
+void daw_screen_fbank_free(SCREEN *screen) {
   for (int i = 0; i < DAW_SCREEN_BANDS; i++) {
     char name[32];
     snprintf(name, sizeof name, "fbank-%d", i);
-    daw_screen_img_drop(&s->fbanks[i].img, name);
+    daw_screen_img_drop(&screen->fbanks[i].img, name);
   }
 }
 
 /* the panel's slot for param, -1 none */
-static int slot_of(const SCREEN *s, int panel, uint32_t param) {
-  for (int i = 0; i < s->lo.n_slots; i++) {
-    const DAW_UI_SLOT *sl = &s->lo.slot[i];
-    if (sl->panel == panel && sl->kind == DAW_UI_SLOT_HANDLE &&
-        sl->param == param) {
+static int slot_of(const SCREEN *screen, int panel, uint32_t param) {
+  for (int i = 0; i < screen->lo.n_slots; i++) {
+    const DAW_UI_SLOT *slot = &screen->lo.slot[i];
+    if (slot->panel == panel && slot->kind == DAW_UI_SLOT_HANDLE &&
+        slot->param == param) {
       return i;
     }
   }
+
   return -1;
 }
 
 /* the plot in cells */
-static void cells(SCREEN *s, CTUI_COMPOSITOR *c, const DAW_DEVICE *d,
-                  const DAW_UI_FBANK *fb, const DAW_UI_FBANK_GEO *g,
-                  const DAW_UI_FBANK_SHOWN *v, int focus, int r0, int x0,
-                  int off) {
-  const int w = g->plot_w, h = g->plot_h;
+static void cells(SCREEN *screen, CTUI_COMPOSITOR *comp,
+                  const DAW_DEVICE *device, const DAW_UI_FBANK *fbank,
+                  const DAW_UI_FBANK_GEO *fbank_geo,
+                  const DAW_UI_FBANK_SHOWN *fbank_shown, int focus, int row0,
+                  int x0, int off) {
+  const int w = fbank_geo->plot_w;
+  const int h = fbank_geo->plot_h;
   float db[256];
   int band[256];
+
   if (w > 256) {
     return;
   }
-  daw_ui_fbank_columns(d, off ? NULL : v, w, db, band);
-  const float gate = d->params[fb->gate];
-  const int xl = (int)lround(daw_ui_fbank_x(d->params[fb->low], w)),
-            xh = (int)lround(daw_ui_fbank_x(d->params[fb->high], w));
+
+  daw_ui_fbank_columns(device, off ? NULL : fbank_shown, w, db, band);
+  const float gate = device->params[fbank->gate];
+  const int xl = (int)lround(daw_ui_fbank_x(device->params[fbank->low], w));
+  const int xh = (int)lround(daw_ui_fbank_x(device->params[fbank->high], w));
   const int gy = gate > DAW_UI_FBANK_LO_DB
                      ? h - 1 - (int)lround(daw_ui_fbank_y(gate, h))
                      : -1;
+
   for (int x = 0; x < w; x++) {
     /* a cell's eighths up from the plot's foot, as the handles' scale
      * puts a level at a row's middle */
-    const int e =
+    const int eighths =
         isfinite(db[x]) ? (int)lround((daw_ui_fbank_y(db[x], h) + 0.5) * 8) : 0;
-    const CTUI_CELL *st = off || db[x] < gate ? &s->dim : &s->zone[0];
+    const CTUI_CELL *style =
+        off || db[x] < gate ? &screen->dim : &screen->zone[0];
+
     for (int y = 0; y < h; y++) {
-      const int left = e - 8 * (h - 1 - y);
+      const int left = eighths - 8 * (h - 1 - y);
       const char *glyph = left >= 8               ? "█"
                           : left > 0              ? LOWER[left]
                           : y == gy               ? "┄"
                           : (x == xl || x == xh)  ? "┊"
                           : y == h - 1 && band[x] ? "▁"
                                                   : NULL;
+
       if (glyph) {
-        daw_screen_area_text(s, c, r0 + y, x0 + x, glyph, 1,
-                             left > 0  ? st
-                             : y == gy ? (focus == 2 ? &s->sel : &s->warn)
-                             : (x == xl || x == xh) ? &s->accent
-                                                    : &s->dim,
+        daw_screen_area_text(screen, comp, row0 + y, x0 + x, glyph, 1,
+                             left > 0 ? style
+                             : y == gy
+                                 ? (focus == 2 ? &screen->sel : &screen->warn)
+                             : (x == xl || x == xh) ? &screen->accent
+                                                    : &screen->dim,
                              0);
       }
     }
   }
-  daw_screen_area_text(s, c, r0, x0 + xl, "▼", 1,
-                       focus == 0 ? &s->sel
-                       : off      ? &s->dim
-                                  : &s->accent,
+
+  daw_screen_area_text(screen, comp, row0, x0 + xl, "▼", 1,
+                       focus == 0 ? &screen->sel
+                       : off      ? &screen->dim
+                                  : &screen->accent,
                        0);
-  daw_screen_area_text(s, c, r0, x0 + xh, "▼", 1,
-                       focus == 1 ? &s->sel
-                       : off      ? &s->dim
-                                  : &s->accent,
+  daw_screen_area_text(screen, comp, row0, x0 + xh, "▼", 1,
+                       focus == 1 ? &screen->sel
+                       : off      ? &screen->dim
+                                  : &screen->accent,
                        0);
-  daw_screen_area_text(s, c, r0 + (gy >= 0 ? gy : h - 1), x0 + w - 1, "◀", 1,
-                       focus == 2 ? &s->sel
-                       : gy < 0   ? &s->dim
-                                  : &s->warn,
+  daw_screen_area_text(screen, comp, row0 + (gy >= 0 ? gy : h - 1), x0 + w - 1,
+                       "◀", 1,
+                       focus == 2 ? &screen->sel
+                       : gy < 0   ? &screen->dim
+                                  : &screen->warn,
                        0);
 }
 
-void daw_screen_fbank_picture(SCREEN *s, CTUI_COMPOSITOR *c, int panel, int k) {
-  const DAW_UI_PANEL *p = &s->lo.panel[panel];
-  const DAW_DEVICE *d = p->dev;
-  DAW_UI_FBANK fb;
-  if (!daw_ui_fbank(d, &d->type->pictures[p->views[k].pic], &fb)) {
+void daw_screen_fbank_picture(SCREEN *screen, CTUI_COMPOSITOR *comp, int panel,
+                              int idx) {
+  const DAW_UI_PANEL *ui_panel = &screen->lo.panel[panel];
+  const DAW_DEVICE *device = ui_panel->dev;
+  DAW_UI_FBANK fbank;
+
+  if (!daw_ui_fbank(device, &device->type->pictures[ui_panel->views[idx].pic],
+                    &fbank)) {
     return;
   }
-  const int row = p->views[k].row, col = p->views[k].col;
-  DAW_UI_FBANK_GEO g;
-  daw_ui_fbank_geo(p->views[k].w, p->views[k].h, &g);
-  const DAW_TRACK *t = daw_screen_track(s);
-  const int off = d->bypass || (t && t->frozen);
-  const int slot = shown(s, d);
-  const DAW_UI_FBANK_SHOWN *v = &s->fbanks[slot].v;
-  const uint32_t params[3] = {fb.low, fb.high, fb.gate};
+
+  const int row = ui_panel->views[idx].row;
+  const int col = ui_panel->views[idx].col;
+  DAW_UI_FBANK_GEO fbank_geo;
+  daw_ui_fbank_geo(ui_panel->views[idx].w, ui_panel->views[idx].h, &fbank_geo);
+
+  const DAW_TRACK *track = daw_screen_track(screen);
+  const int off = device->bypass || (track && track->frozen);
+  const int slot = shown(screen, device);
+  const DAW_UI_FBANK_SHOWN *fbank_shown = &screen->fbanks[slot].v;
+  const uint32_t params[3] = {fbank.low, fbank.high, fbank.gate};
   int focus = -1;
+
   for (int j = 0; j < 3; j++) {
-    const int i = slot_of(s, panel, params[j]);
-    focus = i >= 0 && i == s->focus ? j : focus;
+    const int i = slot_of(screen, panel, params[j]);
+    focus = i >= 0 && i == screen->focus ? j : focus;
   }
-  const int r0 = row + g.plot_row, x0 = col + g.plot_col;
-  DAW_SCREEN_BAND_IMG *im = &s->fbanks[slot].img;
-  int cw, ch, drawn = 0;
+
+  const int row0 = row + fbank_geo.plot_row;
+  const int x0 = col + fbank_geo.plot_col;
+  DAW_SCREEN_BAND_IMG *image = &screen->fbanks[slot].img;
+  int cell_w;
+  int ch;
+  int drawn = 0;
   unsigned char *px =
-      daw_screen_img_pixels(s, im, r0, x0, g.plot_w, g.plot_h, &cw, &ch);
+      daw_screen_img_pixels(screen, image, row0, x0, fbank_geo.plot_w,
+                            fbank_geo.plot_h, &cell_w, &ch);
+
   if (px) {
-    daw_ui_fbank_paint(d, &fb, v, focus, off, &daw_ui_fbank_colors, g.plot_w,
-                       g.plot_h, cw, ch, px);
+    daw_ui_fbank_paint(device, &fbank, fbank_shown, focus, off,
+                       &daw_ui_fbank_colors, fbank_geo.plot_w, fbank_geo.plot_h,
+                       cell_w, ch, px);
     char name[32];
+
     snprintf(name, sizeof name, "fbank-%d", slot);
-    drawn = daw_screen_img_put(s, c, im, name, r0, x0, g.plot_w, g.plot_h);
+    drawn = daw_screen_img_put(screen, comp, image, name, row0, x0,
+                               fbank_geo.plot_w, fbank_geo.plot_h);
   }
+
   if (!drawn) {
-    cells(s, c, d, &fb, &g, v, focus, r0, x0, off);
+    cells(screen, comp, device, &fbank, &fbank_geo, fbank_shown, focus, row0,
+          x0, off);
   }
+
   /* the range, the gate */
-  if (g.figures >= 0) {
-    char lo[24], hi[24], gt[24], fig[64];
-    daw_screen_param_text(s, d, fb.low, d->params[fb.low], lo, sizeof lo);
-    daw_screen_param_text(s, d, fb.high, d->params[fb.high], hi, sizeof hi);
-    snprintf(fig, sizeof fig, "%s - %s", lo, hi);
-    daw_screen_area_text(s, c, row + g.figures, x0, fig, g.plot_w,
-                         focus == 0 || focus == 1 ? &s->sel : &s->dim, 0);
-    if (d->params[fb.gate] > DAW_UI_FBANK_LO_DB) {
-      snprintf(gt, sizeof gt, "gate %.0f", (double)d->params[fb.gate]);
-    } else {
-      snprintf(gt, sizeof gt, "gate off");
+  if (fbank_geo.figures >= 0) {
+    char lo[24];
+    char hi[24];
+    char gate_text[24];
+    char figure[64];
+
+    daw_screen_param_text(screen, device, fbank.low, device->params[fbank.low],
+                          lo, sizeof lo);
+    daw_screen_param_text(screen, device, fbank.high,
+                          device->params[fbank.high], hi, sizeof hi);
+    snprintf(figure, sizeof figure, "%s - %s", lo, hi);
+    daw_screen_area_text(
+        screen, comp, row + fbank_geo.figures, x0, figure, fbank_geo.plot_w,
+        focus == 0 || focus == 1 ? &screen->sel : &screen->dim, 0);
+
+    if (device->params[fbank.gate] > DAW_UI_FBANK_LO_DB) {
+      snprintf(gate_text, sizeof gate_text, "gate %.0f",
+               (double)device->params[fbank.gate]);
     }
-    const int n = (int)strlen(gt);
-    if ((int)strlen(fig) + 1 + n <= g.plot_w) {
-      daw_screen_area_text(s, c, row + g.figures, x0 + g.plot_w - n, gt, n,
-                           focus == 2 ? &s->sel : &s->dim, 0);
+
+    else {
+      snprintf(gate_text, sizeof gate_text, "gate off");
+    }
+
+    const int len = (int)strlen(gate_text);
+    if ((int)strlen(figure) + 1 + len <= fbank_geo.plot_w) {
+      daw_screen_area_text(screen, comp, row + fbank_geo.figures,
+                           x0 + fbank_geo.plot_w - len, gate_text, len,
+                           focus == 2 ? &screen->sel : &screen->dim, 0);
     }
   }
-  if (g.axis < 0) {
+
+  if (fbank_geo.axis < 0) {
     return;
   }
+
   static const struct {
     float hz;
     const char *s;
   } TICKS[] = {{100.0f, "100"}, {1000.0f, "1k"}, {10000.0f, "10k"}};
-  daw_screen_area_text(s, c, row + g.axis, x0, "Hz", 2, &s->dim, 0);
+  daw_screen_area_text(screen, comp, row + fbank_geo.axis, x0, "Hz", 2,
+                       &screen->dim, 0);
   int free = 3;
+
   for (size_t i = 0; i < sizeof TICKS / sizeof *TICKS; i++) {
-    const int n = (int)strlen(TICKS[i].s);
-    int x = (int)lround(daw_ui_fbank_x(TICKS[i].hz, g.plot_w)) - n / 2;
+    const int len = (int)strlen(TICKS[i].s);
+    int x =
+        (int)lround(daw_ui_fbank_x(TICKS[i].hz, fbank_geo.plot_w)) - len / 2;
+
     x = x < free ? free : x;
-    if (x + n <= g.plot_w) {
-      daw_screen_area_text(s, c, row + g.axis, x0 + x, TICKS[i].s, n, &s->dim,
-                           0);
+    if (x + len <= fbank_geo.plot_w) {
+      daw_screen_area_text(screen, comp, row + fbank_geo.axis, x0 + x,
+                           TICKS[i].s, len, &screen->dim, 0);
     }
-    free = x + n + 1;
+
+    free = x + len + 1;
   }
 }

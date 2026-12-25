@@ -25,8 +25,8 @@ typedef struct {
   uint32_t drive, bias;
 } DAW_UI_SHAPER;
 
-/* the shaper pic of d's type: its handles; 0 when it isn't one */
-int daw_ui_shaper(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+/* the shaper `picture` of d's type: its handles; 0 when it isn't one */
+int daw_ui_shaper(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                   DAW_UI_SHAPER *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
@@ -36,25 +36,25 @@ typedef struct {
   int plot_row, plot_h, plot_col, plot_w;
   int axis;
 } DAW_UI_SHAPER_GEO;
-void daw_ui_shaper_geo(int w, int h, DAW_UI_SHAPER_GEO *g);
+void daw_ui_shaper_geo(int w, int h, DAW_UI_SHAPER_GEO *shaper_geo);
 
 /* d's sample out for a steady sample in on channel c (0 left, 1 right) */
-float daw_ui_shaper_out(const DAW_DEVICE *d, float in, int c);
+float daw_ui_shaper_out(const DAW_DEVICE *device, float in, int c);
 
 /* the plot's place (fractional, a cell's middle its whole number) of a
- * sample (-1 .. 1, clamped) across, or up, n cells */
-double daw_ui_shaper_at(float v, int n);
+ * sample (-1 .. 1, clamped) across, or up, `count` cells */
+double daw_ui_shaper_at(float value, int count);
 
 /* the name of d's curve ("soft", "fold", ...) */
-const char *daw_ui_shaper_curve_name(const DAW_DEVICE *d);
+const char *daw_ui_shaper_curve_name(const DAW_DEVICE *device);
 
 /* whether d's two channels have curves of their own (a spread) */
-int daw_ui_shaper_spread(const DAW_DEVICE *d);
+int daw_ui_shaper_spread(const DAW_DEVICE *device);
 
 /* channel c's curve (c -1: the dry line) in braille across w x h cells
  * (two dots across, four up a cell), a code point a cell into cells,
  * rows from the top: 0 a cell with no dot */
-void daw_ui_shaper_braille(const DAW_DEVICE *d, int c, int w, int h,
+void daw_ui_shaper_braille(const DAW_DEVICE *device, int c, int w, int h,
                            uint32_t *cells);
 
 /* the readings as shown, the screen's for each one on it: the input's
@@ -68,10 +68,11 @@ typedef struct {
 
 /* dt seconds on: state the instance's (NULL not playing: what's shown
  * falls away) */
-void daw_ui_shaper_update(DAW_UI_SHAPER_SHOWN *v, const void *state, double dt);
+void daw_ui_shaper_update(DAW_UI_SHAPER_SHOWN *shaper_shown, const void *state,
+                          double dt);
 
 /* the input's peak as a sample's value (0 none) */
-float daw_ui_shaper_peak(const DAW_UI_SHAPER_SHOWN *v);
+float daw_ui_shaper_peak(const DAW_UI_SHAPER_SHOWN *shaper_shown);
 
 /* what it's painted in: the well, the grid, the dry line, the curve, the
  * right's (a spread), the stretch the signal sweeps, a handle, a focused
@@ -83,15 +84,15 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_SHAPER_COLORS daw_ui_shaper_colors;
 
-/* the plot w x h cells of cw x ch px into rgba (every pixel written,
+/* the plot w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque): the grid (0 and +-0.5 both ways), the dry line, the stretch the
  * input sweeps tinted and its curve in its meter zone, the right's curve
  * dim (a spread), the curve, the bias a line down with a triangle at its
  * head, the drive a triangle at the plot's end -- focus 0 the drive, 1
  * the bias (-1 none); off: grey */
-void daw_ui_shaper_paint(const DAW_DEVICE *d, const DAW_UI_SHAPER *sh,
-                         const DAW_UI_SHAPER_SHOWN *v, int focus, int off,
-                         const DAW_UI_SHAPER_COLORS *k, int w, int h, int cw,
-                         int ch, unsigned char *rgba);
+void daw_ui_shaper_paint(const DAW_DEVICE *device, const DAW_UI_SHAPER *shaper,
+                         const DAW_UI_SHAPER_SHOWN *shaper_shown, int focus,
+                         int off, const DAW_UI_SHAPER_COLORS *shaper_colors,
+                         int w, int h, int cell_w, int ch, unsigned char *rgba);
 
 #endif

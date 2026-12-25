@@ -24,63 +24,81 @@ typedef struct {
   const float *io, *dry_in; /* the block's start, its dry input's */
 } RACKMIX;
 
-static size_t rackmix_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t rackmix_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(RACKMIX);
 }
 
-static void rackmix_set(void *st, uint32_t i, float v) {
-  RACKMIX *m = st;
+static void rackmix_set(void *state, uint32_t i, float value) {
+  RACKMIX *rackmix = state;
   if (i == RACKMIX_MIX) {
-    m->mix = v * 0.01f;
-  } else if (i == RACKMIX_GAIN) {
-    m->gain = daw_fx_db(v);
+    rackmix->mix = value * 0.01f;
   }
-  daw_fx_glide(&m->wet, m->gain * m->mix, m->live);
-  daw_fx_glide(&m->dry, m->gain * (1.0f - m->mix), m->live);
+
+  else if (i == RACKMIX_GAIN) {
+    rackmix->gain = daw_fx_db(value);
+  }
+
+  daw_fx_glide(&rackmix->wet, rackmix->gain * rackmix->mix, rackmix->live);
+  daw_fx_glide(&rackmix->dry, rackmix->gain * (1.0f - rackmix->mix),
+               rackmix->live);
 }
 
-static void rackmix_init(void *st, const DAW_SETUP *s, const void *data) {
+static void rackmix_init(void *state, const DAW_SETUP *setup,
+                         const void *data) {
   (void)data;
-  RACKMIX *m = st;
-  const uint32_t f = daw_fx_smooth_frames(s->rate);
-  m->mix = m->gain = 1.0f;
-  udsp_smooth_init(&m->wet, 1.0f, f);
-  udsp_smooth_init(&m->dry, 0.0f, f);
+  RACKMIX *rackmix = state;
+  const uint32_t frames = daw_fx_smooth_frames(setup->rate);
+
+  rackmix->mix = rackmix->gain = 1.0f;
+  udsp_smooth_init(&rackmix->wet, 1.0f, frames);
+  udsp_smooth_init(&rackmix->dry, 0.0f, frames);
 }
 
-static void rackmix_render(void *st, float *io, uint32_t frames) {
-  RACKMIX *m = st;
-  const float *dry = m->dry_in ? m->dry_in + (io - m->io) : NULL;
-  if (udsp_smooth_settled(&m->wet) && udsp_smooth_settled(&m->dry)) {
-    const float w = m->wet.value, d = m->dry.value;
-    if (dry && d != 0.0f) {
+static void rackmix_render(void *state, float *io, uint32_t frames) {
+  RACKMIX *rackmix = state;
+  const float *dry =
+      rackmix->dry_in ? rackmix->dry_in + (io - rackmix->io) : NULL;
+
+  if (udsp_smooth_settled(&rackmix->wet) &&
+      udsp_smooth_settled(&rackmix->dry)) {
+    const float w = rackmix->wet.value;
+    const float depth = rackmix->dry.value;
+
+    if (dry && depth != 0.0f) {
       for (uint32_t i = 0; i < 2 * frames; i++) {
-        io[i] = io[i] * w + dry[i] * d;
+        io[i] = io[i] * w + dry[i] * depth;
       }
-    } else if (w != 1.0f) {
+    }
+
+    else if (w != 1.0f) {
       for (uint32_t i = 0; i < 2 * frames; i++) {
         io[i] *= w;
       }
     } /* else at unity: io as it is */
+
     return;
   }
+
   for (uint32_t i = 0; i < frames; i++) {
-    const float w = udsp_smooth_next(&m->wet), d = udsp_smooth_next(&m->dry);
-    io[2 * i] = io[2 * i] * w + (dry ? dry[2 * i] * d : 0.0f);
-    io[2 * i + 1] = io[2 * i + 1] * w + (dry ? dry[2 * i + 1] * d : 0.0f);
+    const float w = udsp_smooth_next(&rackmix->wet);
+    const float depth = udsp_smooth_next(&rackmix->dry);
+
+    io[2 * i] = io[2 * i] * w + (dry ? dry[2 * i] * depth : 0.0f);
+    io[2 * i + 1] = io[2 * i + 1] * w + (dry ? dry[2 * i + 1] * depth : 0.0f);
   }
 }
 
 static const DAW_SPLIT SPLIT_AT = {rackmix_set, NULL, rackmix_render, NULL};
 
-static void rackmix_process(void *st, const DAW_PROCESS *p) {
-  RACKMIX *m = st;
-  const DAW_BUS *dry = daw_process_input(p, 1);
-  m->live = 1;
-  m->io = p->io;
-  m->dry_in = dry ? dry->data : NULL;
-  daw_process_split(st, p, &SPLIT_AT);
+static void rackmix_process(void *state, const DAW_PROCESS *proc) {
+  RACKMIX *rackmix = state;
+  const DAW_BUS *dry = daw_process_input(proc, 1);
+
+  rackmix->live = 1;
+  rackmix->io = proc->io;
+  rackmix->dry_in = dry ? dry->data : NULL;
+  daw_process_split(state, proc, &SPLIT_AT);
 }
 
 const DAW_DEVICE_TYPE daw_rackmix_type = {

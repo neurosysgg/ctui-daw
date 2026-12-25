@@ -6,124 +6,148 @@
 
 #include "io/audio.h"
 
-DAW_SAMPLE *daw_sample_missing(DAW_PROJECT *p, const char *path, int *fresh) {
+DAW_SAMPLE *daw_sample_missing(DAW_PROJECT *project, const char *path,
+                               int *fresh) {
   *fresh = 0;
-  for (size_t i = 0; i < p->n_samples; i++) {
-    DAW_SAMPLE *s = p->samples[i];
-    if (s->missing && !strcmp(s->path, path)) {
-      return s;
+  for (size_t i = 0; i < project->n_samples; i++) {
+    DAW_SAMPLE *sample = project->samples[i];
+    if (sample->missing && !strcmp(sample->path, path)) {
+      return sample;
     }
   }
-  DAW_SAMPLE *s = daw_sample_add(p, path, NULL, 0, p->rate, 2);
-  if (s) {
-    s->loading = s->missing = 1;
+
+  DAW_SAMPLE *sample = daw_sample_add(project, path, NULL, 0, project->rate, 2);
+  if (sample) {
+    sample->loading = sample->missing = 1;
     *fresh = 1;
   }
-  return s;
+
+  return sample;
 }
 
-DAW_SAMPLE *daw_sample_load(DAW_PROJECT *p, const char *path, uint64_t head,
-                            char *err, size_t errlen) {
-  for (size_t i = 0; i < p->n_samples; i++) {
+DAW_SAMPLE *daw_sample_load(DAW_PROJECT *project, const char *path,
+                            uint64_t head, char *err, size_t errlen) {
+  for (size_t i = 0; i < project->n_samples; i++) {
     /* not a clip's placeholder (u1b): it's filled on the UI's side while
      * the plans that would play it don't */
-    if (p->samples[i]->path && !p->samples[i]->loading &&
-        !strcmp(p->samples[i]->path, path)) {
-      return p->samples[i];
+    if (project->samples[i]->path && !project->samples[i]->loading &&
+        !strcmp(project->samples[i]->path, path)) {
+      return project->samples[i];
     }
   }
+
   float *frames;
-  uint64_t n;
+  uint64_t count;
   int complete;
-  DAW_AUDIO_INFO in;
-  if (!daw_audio_load(path, head, &frames, &n, &complete, &in, err, errlen)) {
+  DAW_AUDIO_INFO info;
+
+  if (!daw_audio_load(path, head, &frames, &count, &complete, &info, err,
+                      errlen)) {
     return NULL;
   }
-  if (!complete && in.has_loop && in.loop_end > in.loop_start) {
+
+  if (!complete && info.has_loop && info.loop_end > info.loop_start) {
     /* a loop goes round in memory: the whole of it */
     free(frames);
-    if (!daw_audio_load(path, 0, &frames, &n, &complete, &in, err, errlen)) {
+    if (!daw_audio_load(path, 0, &frames, &count, &complete, &info, err,
+                        errlen)) {
       return NULL;
     }
   }
-  if (n > UINT32_MAX) {
-    n = UINT32_MAX;
+
+  if (count > UINT32_MAX) {
+    count = UINT32_MAX;
   }
-  DAW_SAMPLE *s =
-      daw_sample_add(p, path, frames, (uint32_t)n, in.rate, in.channels);
-  if (!s) {
+
+  DAW_SAMPLE *sample = daw_sample_add(project, path, frames, (uint32_t)count,
+                                      info.rate, info.channels);
+  if (!sample) {
     snprintf(err, errlen, "%s: out of memory", path);
     return NULL;
   }
-  s->streamed = !complete;
-  s->total = complete ? n : 0;
-  s->has_root = in.has_root;
-  s->root = in.root_note;
-  s->has_loop = in.has_loop && in.loop_end > in.loop_start;
-  s->loop_start = in.loop_start;
-  s->loop_end = in.loop_end;
-  return s;
+
+  sample->streamed = !complete;
+  sample->total = complete ? count : 0;
+  sample->has_root = info.has_root;
+  sample->root = info.root_note;
+  sample->has_loop = info.has_loop && info.loop_end > info.loop_start;
+  sample->loop_start = info.loop_start;
+  sample->loop_end = info.loop_end;
+
+  return sample;
 }
 
-DAW_SAMPLE *daw_sample_load_ir(DAW_PROJECT *p, const char *path, char *err,
-                               size_t errlen) {
-  for (size_t i = 0; i < p->n_samples; i++) {
-    if (p->samples[i]->all_channels && !p->samples[i]->loading &&
-        !strcmp(p->samples[i]->path, path)) {
-      return p->samples[i];
+DAW_SAMPLE *daw_sample_load_ir(DAW_PROJECT *project, const char *path,
+                               char *err, size_t errlen) {
+  for (size_t i = 0; i < project->n_samples; i++) {
+    if (project->samples[i]->all_channels && !project->samples[i]->loading &&
+        !strcmp(project->samples[i]->path, path)) {
+      return project->samples[i];
     }
   }
+
   float *frames;
-  uint64_t n;
-  DAW_AUDIO_INFO in;
-  if (!daw_audio_load_all(path, &frames, &n, &in, err, errlen)) {
+  uint64_t count;
+  DAW_AUDIO_INFO info;
+
+  if (!daw_audio_load_all(path, &frames, &count, &info, err, errlen)) {
     return NULL;
   }
-  DAW_SAMPLE *s =
-      daw_sample_add(p, path, frames, n > UINT32_MAX ? UINT32_MAX : (uint32_t)n,
-                     in.rate, in.channels);
-  if (!s) {
+
+  DAW_SAMPLE *sample = daw_sample_add(
+      project, path, frames, count > UINT32_MAX ? UINT32_MAX : (uint32_t)count,
+      info.rate, info.channels);
+  if (!sample) {
     snprintf(err, errlen, "%s: out of memory", path);
     return NULL;
   }
-  s->total = n;
-  s->all_channels = 1;
-  return s;
+
+  sample->total = count;
+  sample->all_channels = 1;
+  return sample;
 }
 
-DAW_SAMPLE *daw_sample_ir_placeholder(DAW_PROJECT *p, const char *path,
+DAW_SAMPLE *daw_sample_ir_placeholder(DAW_PROJECT *project, const char *path,
                                       int *fresh, char *err, size_t errlen) {
   *fresh = 0;
-  for (size_t i = 0; i < p->n_samples; i++) {
-    if (p->samples[i]->all_channels && !strcmp(p->samples[i]->path, path)) {
-      return p->samples[i]; /* read, or being read */
+  for (size_t i = 0; i < project->n_samples; i++) {
+    if (project->samples[i]->all_channels &&
+        !strcmp(project->samples[i]->path, path)) {
+      return project->samples[i]; /* read, or being read */
     }
   }
-  DAW_AUDIO_INFO in;
-  DAW_AUDIO_FILE *f = daw_audio_open(path, &in, err, errlen);
-  if (!f) {
+
+  DAW_AUDIO_INFO info;
+  DAW_AUDIO_FILE *audio = daw_audio_open(path, &info, err, errlen);
+
+  if (!audio) {
     return NULL;
   }
-  daw_audio_close(f);
-  DAW_SAMPLE *s = daw_sample_add(p, path, NULL, 0, in.rate, in.channels_in);
-  if (!s) {
+
+  daw_audio_close(audio);
+  DAW_SAMPLE *sample =
+      daw_sample_add(project, path, NULL, 0, info.rate, info.channels_in);
+
+  if (!sample) {
     snprintf(err, errlen, "%s: out of memory", path);
     return NULL;
   }
-  s->total = (uint64_t)(in.seconds * in.rate + 0.5);
-  s->all_channels = 1;
-  s->loading = 1;
+
+  sample->total = (uint64_t)(info.seconds * info.rate + 0.5);
+  sample->all_channels = 1;
+  sample->loading = 1;
   *fresh = 1;
-  return s;
+
+  return sample;
 }
 
-void daw_sample_ir_fill(DAW_SAMPLE *s, float *frames, uint64_t n, uint32_t rate,
-                        uint32_t channels) {
-  free(s->frames);
-  s->frames = frames;
-  s->frame_count = n > UINT32_MAX ? UINT32_MAX : (uint32_t)n;
-  s->rate = rate;
-  s->channels = channels;
-  s->total = n;
-  s->loading = 0;
+void daw_sample_ir_fill(DAW_SAMPLE *sample, float *frames, uint64_t count,
+                        uint32_t rate, uint32_t channels) {
+  free(sample->frames);
+  sample->frames = frames;
+  sample->frame_count = count > UINT32_MAX ? UINT32_MAX : (uint32_t)count;
+  sample->rate = rate;
+  sample->channels = channels;
+  sample->total = count;
+  sample->loading = 0;
 }

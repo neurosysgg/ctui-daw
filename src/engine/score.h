@@ -72,32 +72,33 @@ typedef struct {
 #define DAW_SCORE_EVERY 256
 
 /* NULL with the reason in err */
-DAW_SCORE *daw_score_build(const DAW_PROJECT *p, char *err, size_t errlen);
-void daw_score_free(DAW_SCORE *s);
+DAW_SCORE *daw_score_build(const DAW_PROJECT *project, char *err,
+                           size_t errlen);
+void daw_score_free(DAW_SCORE *score);
 
 /* the first event at or after frame (n_events: none) */
-size_t daw_score_find(const DAW_SCORE *s, int64_t frame);
+size_t daw_score_find(const DAW_SCORE *score, int64_t frame);
 
 /* the notes sounding across frame -- begun before it, ending after it --
  * as note ons into out (at most DAW_SCORE_CHASE, the latest kept), each
  * one's track in tracks: how many. Realtime: no allocation, a bounded
  * walk */
-size_t daw_score_held(const DAW_SCORE *s, int64_t frame, DAW_NOTE_EVENT *out,
-                      uint32_t *tracks);
+size_t daw_score_held(const DAW_SCORE *score, int64_t frame,
+                      DAW_NOTE_EVENT *out, uint32_t *tracks);
 
 /* the controllers' values across frame: each lane's last event before it
  * into out (at most max, the first lanes' kept), its track in tracks; how
  * many. Realtime: a binary search a lane */
-size_t daw_score_ctls(const DAW_SCORE *s, int64_t frame, DAW_CTL_EVENT *out,
+size_t daw_score_ctls(const DAW_SCORE *score, int64_t frame, DAW_CTL_EVENT *out,
                       uint32_t *tracks, size_t max);
 
-/* the expressions of the n held notes (daw_score_held's, their tracks in
+/* the expressions of the `count` held notes (daw_score_held's, their tracks in
  * tracks) across frame: each one's dimensions' last event before it into
  * out (at most max), its track in out_tracks; how many. Realtime: a
  * binary search a note */
-size_t daw_score_expr(const DAW_SCORE *s, int64_t frame,
+size_t daw_score_expr(const DAW_SCORE *score, int64_t frame,
                       const DAW_NOTE_EVENT *held, const uint32_t *tracks,
-                      size_t n, DAW_CTL_EVENT *out, uint32_t *out_tracks,
+                      size_t count, DAW_CTL_EVENT *out, uint32_t *out_tracks,
                       size_t max);
 
 /* what a process of up to *frames frames from frame `from` takes, from
@@ -105,7 +106,7 @@ size_t daw_score_expr(const DAW_SCORE *s, int64_t frame,
  * past them; *frames cut short where more than `most` would be taken --
  * never between two on the same frame. Any before `from` are at its
  * start. */
-size_t daw_score_take(const DAW_SCORE *s, size_t next, int64_t from,
+size_t daw_score_take(const DAW_SCORE *score, size_t next, int64_t from,
                       int64_t *frames, size_t most);
 
 #endif

@@ -113,6 +113,6 @@ typedef struct {
   float level[DAW_VOCODER_BANDS];
   uint32_t blocks;
 } DAW_VOC_READING;
-void daw_vocoder_read(const void *st, DAW_VOC_READING *out);
+void daw_vocoder_read(const void *state, DAW_VOC_READING *out);
 
 #endif

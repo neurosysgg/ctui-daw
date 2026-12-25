@@ -32,6 +32,7 @@ static uint64_t next(void) {
   rng ^= rng >> 12;
   rng ^= rng << 25;
   rng ^= rng >> 27;
+
   return rng * 0x2545f4914f6cdd1du;
 }
 
@@ -45,11 +46,12 @@ static double uni(double lo, double hi) {
 /* Log-uniform over [2^e0, 2^e1): a random exponent and mantissa put
  * together as bits. */
 static double logu(int e0, int e1) {
-  uint64_t r = next();
-  int64_t e = e0 + (int64_t)(r % (uint64_t)(e1 - e0));
-  uint64_t bits = ((uint64_t)(e + 1023) << 52) | (next() >> 12);
+  uint64_t random_bits = next();
+  int64_t exponent = e0 + (int64_t)(random_bits % (uint64_t)(e1 - e0));
+  uint64_t bits = ((uint64_t)(exponent + 1023) << 52) | (next() >> 12);
   double x;
   memcpy(&x, &bits, sizeof x);
+
   return x;
 }
 
@@ -65,57 +67,57 @@ typedef struct {
   void (*gen)(double *a, double *b);
 } Fn;
 
-static void g_trig(double *a, double *b) {
-  (void)b;
+static void g_trig(double *a, double *band) {
+  (void)band;
   *a = uni(-7.0, 7.0); /* phases, 2 pi f / fs, one turn either way */
 }
-static void g_tan(double *a, double *b) {
-  (void)b;
+static void g_tan(double *a, double *band) {
+  (void)band;
   *a = uni(0.0, 1.5707); /* the bilinear prewarp: tan(pi f / fs) */
 }
-static void g_atan(double *a, double *b) {
-  (void)b;
+static void g_atan(double *a, double *band) {
+  (void)band;
   *a = uni(-20.0, 20.0);
 }
-static void g_tanh(double *a, double *b) {
-  (void)b;
+static void g_tanh(double *a, double *band) {
+  (void)band;
   *a = uni(-20.0, 20.0);
 }
-static void g_exp(double *a, double *b) {
-  (void)b;
+static void g_exp(double *a, double *band) {
+  (void)band;
   *a = uni(-60.0, 12.0); /* decays, dB to gain */
 }
-static void g_exp2(double *a, double *b) {
-  (void)b;
+static void g_exp2(double *a, double *band) {
+  (void)band;
   *a = uni(-40.0, 16.0); /* semitones / 12, octaves */
 }
-static void g_expm1(double *a, double *b) {
-  (void)b;
+static void g_expm1(double *a, double *band) {
+  (void)band;
   *a = uni(-12.0, 12.0);
 }
-static void g_log(double *a, double *b) {
-  (void)b;
+static void g_log(double *a, double *band) {
+  (void)band;
   *a = logu(-40, 20); /* gains to dB, frequencies, times */
 }
-static void g_log1p(double *a, double *b) {
-  (void)b;
+static void g_log1p(double *a, double *band) {
+  (void)band;
   *a = uni(-0.999, 100.0);
 }
-static void g_pow(double *a, double *b) {
+static void g_pow(double *a, double *band) {
   *a = logu(-20, 16);
-  *b = uni(-4.0, 4.0);
+  *band = uni(-4.0, 4.0);
 }
-static void g_pow10(double *a, double *b) {
+static void g_pow10(double *a, double *band) {
   *a = 10.0; /* dB to gain: pow(10, dB / 20) */
-  *b = uni(-8.0, 3.0);
+  *band = uni(-8.0, 3.0);
 }
-static void g_hypot(double *a, double *b) {
+static void g_hypot(double *a, double *band) {
   *a = uni(-10.0, 10.0);
-  *b = uni(-10.0, 10.0);
+  *band = uni(-10.0, 10.0);
 }
-static void g_fmod(double *a, double *b) {
+static void g_fmod(double *a, double *band) {
   *a = uni(-1e4, 1e4);
-  *b = uni(0.5, 100.0);
+  *band = uni(0.5, 100.0);
 }
 
 static const Fn fns[] = {
@@ -151,28 +153,38 @@ static const Fn fns[] = {
 #include LIBM_BITS_REF /* static const uint64_t ref_hash[NFN]; ref_name */
 #endif
 
-static void cpu_name(char *out, size_t n) {
-  snprintf(out, n, "unknown");
+static void cpu_name(char *out, size_t len) {
+  snprintf(out, len, "unknown");
 #if defined(__x86_64__) || defined(__i386__)
   unsigned r[12];
-  for (unsigned i = 0; i < 3; i++)
+
+  for (unsigned i = 0; i < 3; i++) {
     __asm__("cpuid"
             : "=a"(r[i * 4]), "=b"(r[i * 4 + 1]), "=c"(r[i * 4 + 2]),
               "=d"(r[i * 4 + 3])
             : "a"(0x80000002u + i), "c"(0));
-  char s[49];
-  memcpy(s, r, 48);
-  s[48] = 0;
-  const char *p = s;
-  while (*p == ' ')
-    p++;
-  snprintf(out, n, "%s", p);
+  }
+
+  char text[49];
+  memcpy(text, r, 48);
+  text[48] = 0;
+  const char *cur = text;
+
+  while (*cur == ' ') {
+    cur++;
+  }
+
+  snprintf(out, len, "%s", cur);
 #endif
 }
 
 static int has_fma(void) {
 #if defined(__x86_64__) || defined(__i386__)
-  unsigned a, b, c, d;
+  unsigned a;
+  unsigned b;
+  unsigned c;
+  unsigned d;
+
   __asm__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1), "c"(0));
   return (c >> 12) & 1;
 #else
@@ -180,7 +192,7 @@ static int has_fma(void) {
 #endif
 }
 
-static void os_name(char *out, size_t n) {
+static void os_name(char *out, size_t len) {
 #ifdef _WIN32
   /* RtlGetVersion: GetVersionEx lies to unmanifested programs. */
   typedef LONG(WINAPI * Fv)(OSVERSIONINFOW *);
@@ -188,23 +200,29 @@ static void os_name(char *out, size_t n) {
   HMODULE nt = GetModuleHandleA("ntdll.dll");
   const char *wine = GetProcAddress(nt, "wine_get_version") ? " (wine)" : "";
   Fv f = (Fv)(void *)GetProcAddress(nt, "RtlGetVersion");
-  if (f && f(&v) == 0)
-    snprintf(out, n, "Windows %lu.%lu.%lu%s", v.dwMajorVersion,
+
+  if (f && f(&v) == 0) {
+    snprintf(out, len, "Windows %lu.%lu.%lu%s", v.dwMajorVersion,
              v.dwMinorVersion, v.dwBuildNumber, wine);
-  else
-    snprintf(out, n, "Windows%s", wine);
+  }
+
+  else {
+    snprintf(out, len, "Windows%s", wine);
+  }
 #else
-  snprintf(out, n, "posix");
+  snprintf(out, len, "posix");
 #endif
 }
 
-static uint16_t lo16(const Fn *f, double r) {
-  if (f->kind == F1 || f->kind == F2) {
+static uint16_t lo16(const Fn *fn, double r) {
+  if (fn->kind == F1 || fn->kind == F2) {
     float x = (float)r;
-    uint32_t u;
-    memcpy(&u, &x, sizeof u);
-    return (uint16_t)u;
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof bits);
+
+    return (uint16_t)bits;
   }
+
   uint64_t u;
   memcpy(&u, &r, sizeof u);
   return (uint16_t)u;
@@ -216,62 +234,80 @@ int main(int argc, char **argv) {
     perror(argv[1]);
     return 1;
   }
-  char cpu[64], os[64];
+
+  char cpu[64];
+  char os[64];
+
   cpu_name(cpu, sizeof cpu);
   os_name(os, sizeof os);
   printf("libm_bits: %u inputs per function\n", N);
   printf("os:  %s\ncpu: %s (fma %d)\n\n", os, cpu, has_fma());
-  if (out)
+
+  if (out) {
     fprintf(out, "libm_bits 1 %u %u\nos %s\ncpu %s (fma %d)\n", N,
             (unsigned)NFN, os, cpu, has_fma());
+  }
 
   static uint16_t low[N];
   int differ = 0;
+
   for (size_t i = 0; i < NFN; i++) {
-    const Fn *f = &fns[i];
-    uint64_t h = 0xcbf29ce484222325u;
+    const Fn *fn = &fns[i];
+    uint64_t hash = 0xcbf29ce484222325u;
+
     rng = 0x9e3779b97f4a7c15u + i; /* each function its own inputs */
     for (unsigned k = 0; k < N; k++) {
-      double a = 0, b = 0, r = 0;
-      f->gen(&a, &b);
-      switch (f->kind) {
+      double a = 0;
+      double b = 0;
+      double r = 0;
+
+      fn->gen(&a, &b);
+      switch (fn->kind) {
       case D1:
-        r = f->d1(a);
+        r = fn->d1(a);
         break;
       case D2:
-        r = f->d2(a, b);
+        r = fn->d2(a, b);
         break;
       case F1:
-        r = f->f1((float)a);
+        r = fn->f1((float)a);
         break;
       case F2:
-        r = f->f2((float)a, (float)b);
+        r = fn->f2((float)a, (float)b);
         break;
       }
+
       uint64_t bits;
-      if (f->kind == F1 || f->kind == F2) {
+      if (fn->kind == F1 || fn->kind == F2) {
         float x = (float)r;
         uint32_t u;
         memcpy(&u, &x, sizeof u);
         bits = u;
-      } else {
+      }
+
+      else {
         memcpy(&bits, &r, sizeof bits);
       }
+
       for (int j = 0; j < 8; j++) {
-        h ^= (bits >> (j * 8)) & 0xff;
-        h *= 0x100000001b3u;
+        hash ^= (bits >> (j * 8)) & 0xff;
+        hash *= 0x100000001b3u;
       }
-      low[k] = lo16(f, r);
+
+      low[k] = lo16(fn, r);
     }
-    printf("%-7s %016llx", f->name, (unsigned long long)h);
+
+    printf("%-7s %016llx", fn->name, (unsigned long long)hash);
 #ifdef LIBM_BITS_REF
-    int same = h == ref_hash[i];
+    int same = hash == ref_hash[i];
+
     differ += !same;
     printf("  %s", same ? "same as " REF_NAME : "DIFFERS from " REF_NAME);
 #endif
     printf("\n");
+
     if (out) {
-      fprintf(out, "fn %s %016llx\n", f->name, (unsigned long long)h);
+      fprintf(out, "fn %s %016llx\n", fn->name, (unsigned long long)hash);
       for (unsigned k = 0; k < N; k++) {
         unsigned char le[2] = {(unsigned char)low[k],
                                (unsigned char)(low[k] >> 8)};
@@ -287,6 +323,7 @@ int main(int argc, char **argv) {
     perror(argv[1]);
     return 1;
   }
+
   (void)differ;
   return 0;
 }

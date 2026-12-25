@@ -13,8 +13,9 @@ tagged `v0.2.1-beta` with `make dist`'s tarball (HISTORY.md "Session
 attached), the user's.
 
 Left by the polish pass, not done (HISTORY.md "Session 154"): files past
-the size rule (src/engine/model.c 1454 lines, screen.c 1452, arranger.c
-1288, browser_view.c 1247, chain_view.c 1235, clip_view.c 1163;
+the size rule (screen.c 1752 lines, src/engine/model.c 1716, chain_view.c
+1671, arranger.c 1609, browser_view.c 1607, clip_view.c 1509, and more
+between 1000 and 1500 since session 166's layout;
 src/ui/screen/ at 59 modules, src/ui/ at 44): splits, a refactor of
 their own.
 

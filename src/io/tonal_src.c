@@ -6,61 +6,79 @@
 
 #include "audio.h"
 
-float *daw_tonal_source(const DAW_SAMPLE *smp, int reversed,
-                        const DAW_TONAL_SPEC *sp, char *err, size_t errlen) {
-  const uint32_t ch = sp->channels, sch = smp->channels ? smp->channels : 1;
-  const uint64_t n = (uint64_t)sp->count;
+float *daw_tonal_source(const DAW_SAMPLE *sample, int reversed,
+                        const DAW_TONAL_SPEC *spec, char *err, size_t errlen) {
+  const uint32_t ch = spec->channels;
+  const uint32_t channels = sample->channels ? sample->channels : 1;
+  const uint64_t count = (uint64_t)spec->count;
   /* the file's frames: a reversed span is its mirror's */
-  const uint64_t first =
-      reversed ? smp->total - (uint64_t)sp->first - n : (uint64_t)sp->first;
-  float *out = malloc((n ? n : 1) * ch * sizeof(float));
+  const uint64_t first = reversed
+                             ? sample->total - (uint64_t)spec->first - count
+                             : (uint64_t)spec->first;
+  float *out = malloc((count ? count : 1) * ch * sizeof(float));
+
   if (!out) {
     snprintf(err, errlen, "out of memory");
     return NULL;
   }
-  const int held =
-      !smp->streamed && smp->frames && first + n <= (uint64_t)smp->frame_count;
+
+  const int held = !sample->streamed && sample->frames &&
+                   first + count <= (uint64_t)sample->frame_count;
   if (held) {
-    for (uint64_t i = 0; i < n; i++) {
+    for (uint64_t i = 0; i < count; i++) {
       for (uint32_t c = 0; c < ch; c++) {
-        out[i * ch + c] = smp->frames[(first + i) * sch + (c < sch ? c : 0)];
+        out[i * ch + c] =
+            sample->frames[(first + i) * channels + (c < channels ? c : 0)];
       }
     }
-  } else {
-    DAW_AUDIO_INFO in;
-    DAW_AUDIO_FILE *f =
-        smp->path ? daw_audio_open(smp->path, &in, err, errlen) : NULL;
-    if (!f) {
-      if (!smp->path) {
+  }
+
+  else {
+    DAW_AUDIO_INFO info;
+    DAW_AUDIO_FILE *audio =
+        sample->path ? daw_audio_open(sample->path, &info, err, errlen) : NULL;
+
+    if (!audio) {
+      if (!sample->path) {
         snprintf(err, errlen, "its frames aren't in a file");
       }
+
       free(out);
       return NULL;
     }
-    const uint32_t fch = in.channels ? in.channels : 1;
-    float *buf = fch == ch ? out : malloc((n ? n : 1) * fch * sizeof(float));
-    const size_t got =
-        buf && daw_audio_seek(f, first) ? daw_audio_read(f, buf, n) : 0;
-    daw_audio_close(f);
-    if (got != n) {
-      snprintf(err, errlen, "%s: can't read there", smp->path);
+
+    const uint32_t fch = info.channels ? info.channels : 1;
+    float *buf =
+        fch == ch ? out : malloc((count ? count : 1) * fch * sizeof(float));
+    const size_t got = buf && daw_audio_seek(audio, first)
+                           ? daw_audio_read(audio, buf, count)
+                           : 0;
+
+    daw_audio_close(audio);
+    if (got != count) {
+      snprintf(err, errlen, "%s: can't read there", sample->path);
       if (buf != out) {
         free(buf);
       }
+
       free(out);
       return NULL;
     }
+
     if (buf != out) {
-      for (uint64_t i = 0; i < n; i++) {
+      for (uint64_t i = 0; i < count; i++) {
         for (uint32_t c = 0; c < ch; c++) {
           out[i * ch + c] = buf[i * fch + (c < fch ? c : 0)];
         }
       }
+
       free(buf);
     }
   }
-  if (reversed) { /* the mirror's order */
-    for (uint64_t a = 0, b = n ? n - 1 : 0; a < b; a++, b--) {
+
+  if (reversed) {
+    /* the mirror's order */
+    for (uint64_t a = 0, b = count ? count - 1 : 0; a < b; a++, b--) {
       for (uint32_t c = 0; c < ch; c++) {
         const float t = out[a * ch + c];
         out[a * ch + c] = out[b * ch + c];
@@ -68,6 +86,7 @@ float *daw_tonal_source(const DAW_SAMPLE *smp, int reversed,
       }
     }
   }
+
   return out;
 }
 
@@ -78,29 +97,33 @@ typedef struct {
   int ok;
 } MAKE;
 
-static void make_one(void *ctx, const DAW_CLIP *c, uint64_t key,
-                     DAW_TONAL_SPEC *sp) {
-  MAKE *m = ctx;
+static void make_one(void *ctx, const DAW_CLIP *clip, uint64_t key,
+                     DAW_TONAL_SPEC *spec) {
+  MAKE *make = ctx;
   char err[512];
-  float *src = daw_tonal_source(c->sample, (c->fx & DAW_CLIP_REVERSE) != 0, sp,
-                                err, sizeof err);
-  float *frames = src ? daw_tonal_render(sp, src) : NULL;
+  float *src = daw_tonal_source(
+      clip->sample, (clip->fx & DAW_CLIP_REVERSE) != 0, spec, err, sizeof err);
+  float *frames = src ? daw_tonal_render(spec, src) : NULL;
+
   free(src);
   if (src && !frames) {
     snprintf(err, sizeof err, "out of memory");
   }
-  if (!frames || !daw_tonal_keep(m->p, key, sp, frames)) {
-    if (m->ok) {
-      snprintf(m->err, m->errlen, "A clip's render: %s",
+
+  if (!frames || !daw_tonal_keep(make->p, key, spec, frames)) {
+    if (make->ok) {
+      snprintf(make->err, make->errlen, "A clip's render: %s",
                frames ? "out of memory" : err);
     }
-    m->ok = 0;
+
+    make->ok = 0;
   }
 }
 
-int daw_tonal_make_all(DAW_PROJECT *p, char *err, size_t errlen) {
-  MAKE m = {p, err, errlen, 1};
-  daw_tonal_sync(p, 0, 0, 0, make_one, &m);
-  daw_tonal_sync(p, 0, 0, 0, NULL, NULL); /* each assigned */
-  return m.ok;
+int daw_tonal_make_all(DAW_PROJECT *project, char *err, size_t errlen) {
+  MAKE make = {project, err, errlen, 1};
+  daw_tonal_sync(project, 0, 0, 0, make_one, &make);
+  daw_tonal_sync(project, 0, 0, 0, NULL, NULL); /* each assigned */
+
+  return make.ok;
 }

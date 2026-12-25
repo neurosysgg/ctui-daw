@@ -16,8 +16,9 @@
  * woken (or *w wasn't old to begin with), -1 timed out */
 static inline int daw_futex_wait(_Atomic uint32_t *w, uint32_t old,
                                  const struct timespec *timeout) {
-  long r = syscall(SYS_futex, (uint32_t *)w, FUTEX_WAIT, old, timeout, NULL, 0);
-  return r == -1 && errno == ETIMEDOUT ? -1 : 0;
+  long rc =
+      syscall(SYS_futex, (uint32_t *)w, FUTEX_WAIT, old, timeout, NULL, 0);
+  return rc == -1 && errno == ETIMEDOUT ? -1 : 0;
 }
 
 static inline void daw_futex_wake(_Atomic uint32_t *w) {

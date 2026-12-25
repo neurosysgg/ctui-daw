@@ -13,306 +13,381 @@
 #define IMG_DETAIL 0xDA00F2u
 #define Z_DETAIL (CTUI_DRAWN_UNDER_Z - 8)
 
-int daw_screen_detail_on(const SCREEN *s) {
-  int cw = 0, ch = 0;
-  const DAW_CLIP *c = s->roll_clip;
-  return s->px.on && s->detail == DETAIL_CLIP && c && c->sample &&
-         s->area_h >= 3 && s->area_w >= 10 && daw_screen_look_drawn(s) &&
-         ctui_drawn_cell_px(&cw, &ch) == 0 && cw > 0 && ch > 0;
+int daw_screen_detail_on(const SCREEN *screen) {
+  int cell_w = 0;
+  int ch = 0;
+  const DAW_CLIP *clip = screen->roll_clip;
+
+  return screen->px.on && screen->detail == DETAIL_CLIP && clip &&
+         clip->sample && screen->area_h >= 3 && screen->area_w >= 10 &&
+         daw_screen_look_drawn(screen) &&
+         ctui_drawn_cell_px(&cell_w, &ch) == 0 && cell_w > 0 && ch > 0;
 }
 
 /* what a pixel of the picture is: its px width, the clip's frames */
-static int geometry(SCREEN *s, int *w, int *h, int64_t *n) {
-  int cw = 0, ch = 0;
-  const DAW_CLIP *c = s->roll_clip;
-  if (ctui_drawn_cell_px(&cw, &ch) != 0 || !c || !c->sample) {
+static int geometry(SCREEN *screen, int *w, int *h, int64_t *count) {
+  int cell_w = 0;
+  int ch = 0;
+  const DAW_CLIP *clip = screen->roll_clip;
+
+  if (ctui_drawn_cell_px(&cell_w, &ch) != 0 || !clip || !clip->sample) {
     return 0;
   }
-  *w = (s->area_w - 2) * cw;
-  *h = daw_screen_clip_wave_h(s) * ch;
-  *n = s->cv_whole ? (int64_t)c->sample->total : daw_screen_clip_frames(s, c);
-  DAW_SCREEN_DETAIL *d = &s->cz;
-  if (d->clip != c || d->whole != s->cv_whole) {
-    d->clip = c;
-    d->whole = s->cv_whole;
-    d->fpp = 0.0;
-    d->from = 0.0;
+
+  *w = (screen->area_w - 2) * cell_w;
+  *h = daw_screen_clip_wave_h(screen) * ch;
+  *count = screen->cv_whole ? (int64_t)clip->sample->total
+                            : daw_screen_clip_frames(screen, clip);
+  DAW_SCREEN_DETAIL *detail = &screen->cz;
+
+  if (detail->clip != clip || detail->whole != screen->cv_whole) {
+    detail->clip = clip;
+    detail->whole = screen->cv_whole;
+    detail->fpp = 0.0;
+    detail->from = 0.0;
   }
-  daw_detail_clamp(&d->from, &d->fpp, *n, *w);
-  return *n > 0;
+
+  daw_detail_clamp(&detail->from, &detail->fpp, *count, *w);
+  return *count > 0;
 }
 
-/* frames [base, base + count) of the file, mono, into d->raw: the head
+/* frames [base, base + count) of the file, mono, into detail->raw: the head
  * in memory, past it the file (a window a screen wide, read when it
  * moves); 0 if it can't be had */
-static int raw_load(SCREEN *s, const DAW_SAMPLE *smp, int64_t base,
+static int raw_load(SCREEN *screen, const DAW_SAMPLE *sample, int64_t base,
                     int64_t count) {
-  DAW_SCREEN_DETAIL *d = &s->cz;
-  if (count > d->raw_cap) {
-    float *r = realloc(d->raw, (size_t)count * sizeof(float));
+  DAW_SCREEN_DETAIL *detail = &screen->cz;
+  if (count > detail->raw_cap) {
+    float *r = realloc(detail->raw, (size_t)count * sizeof(float));
     if (!r) {
       return 0;
     }
-    d->raw = r;
-    d->raw_cap = count;
+
+    detail->raw = r;
+    detail->raw_cap = count;
   }
-  const uint32_t ch = smp->channels ? smp->channels : 1;
+
+  const uint32_t ch = sample->channels ? sample->channels : 1;
   int64_t got = 0;
-  if (smp->frames && base < (int64_t)smp->frame_count) {
-    const int64_t have = (int64_t)smp->frame_count - base;
+
+  if (sample->frames && base < (int64_t)sample->frame_count) {
+    const int64_t have = (int64_t)sample->frame_count - base;
     got = have < count ? have : count;
+
     for (int64_t i = 0; i < got; i++) {
       float sum = 0.0f;
       for (uint32_t k = 0; k < ch; k++) {
-        sum += smp->frames[(size_t)(base + i) * ch + k];
+        sum += sample->frames[(size_t)(base + i) * ch + k];
       }
-      d->raw[i] = sum / (float)ch;
+
+      detail->raw[i] = sum / (float)ch;
     }
   }
-  if (got < count && smp->path) {
-    DAW_AUDIO_INFO in;
+
+  if (got < count && sample->path) {
+    DAW_AUDIO_INFO info;
     char err[160];
-    DAW_AUDIO_FILE *f = daw_audio_open(smp->path, &in, err, sizeof err);
+    DAW_AUDIO_FILE *audio =
+        daw_audio_open(sample->path, &info, err, sizeof err);
     float *x =
-        f ? malloc((size_t)(count - got) * in.channels * sizeof(float)) : NULL;
-    if (x && daw_audio_seek(f, (uint64_t)(base + got))) {
-      const size_t n = daw_audio_read(f, x, (size_t)(count - got));
-      for (size_t i = 0; i < n; i++) {
+        audio ? malloc((size_t)(count - got) * info.channels * sizeof(float))
+              : NULL;
+
+    if (x && daw_audio_seek(audio, (uint64_t)(base + got))) {
+      const size_t got_len = daw_audio_read(audio, x, (size_t)(count - got));
+      for (size_t i = 0; i < got_len; i++) {
         float sum = 0.0f;
-        for (uint32_t k = 0; k < in.channels; k++) {
-          sum += x[i * in.channels + k];
+        for (uint32_t k = 0; k < info.channels; k++) {
+          sum += x[i * info.channels + k];
         }
-        d->raw[got + (int64_t)i] = sum / (float)in.channels;
+
+        detail->raw[got + (int64_t)i] = sum / (float)info.channels;
       }
-      got += (int64_t)n;
+
+      got += (int64_t)got_len;
     }
+
     free(x);
-    if (f) {
-      daw_audio_close(f);
+    if (audio) {
+      daw_audio_close(audio);
     }
   }
-  d->raw_smp = got ? smp : NULL;
-  d->raw_base = base;
-  d->raw_n = got;
+
+  detail->raw_smp = got ? sample : NULL;
+  detail->raw_base = base;
+  detail->raw_n = got;
+
   return got > 0;
 }
 
-/* the same as clip c plays frames [base, base + count) of src: the
+/* the same as `clip` plays frames [base, base + count) of src: the
  * sample's, its mirror's reversed, or its render's (forwards already);
- * the sign inverted (d->raw_base in those frames) */
-static int raw_clip(SCREEN *s, const DAW_CLIP *c, const DAW_SAMPLE *src,
+ * the sign inverted (detail->raw_base in those frames) */
+static int raw_clip(SCREEN *screen, const DAW_CLIP *clip, const DAW_SAMPLE *src,
                     int64_t base, int64_t count) {
-  DAW_SCREEN_DETAIL *d = &s->cz;
+  DAW_SCREEN_DETAIL *detail = &screen->cz;
   const uint32_t fx =
-      c->fx &
-      (src == c->sample ? DAW_CLIP_REVERSE | DAW_CLIP_INVERT : DAW_CLIP_INVERT);
-  if (d->raw_smp == src && d->raw_fx == fx && d->raw_ask == base &&
-      d->raw_ask_n == count) {
+      clip->fx & (src == clip->sample ? DAW_CLIP_REVERSE | DAW_CLIP_INVERT
+                                      : DAW_CLIP_INVERT);
+
+  if (detail->raw_smp == src && detail->raw_fx == fx &&
+      detail->raw_ask == base && detail->raw_ask_n == count) {
     return 1;
   }
+
   const int64_t total = (int64_t)src->total;
   const int back = (fx & DAW_CLIP_REVERSE) != 0;
   const int64_t last = back ? total - base : 0;
   const int64_t first = back ? (last > count ? last - count : 0) : base;
-  const int64_t n = back ? last - first : count;
-  d->raw_smp = NULL;
-  if (n <= 0 || !raw_load(s, src, first, n)) {
+  const int64_t span = back ? last - first : count;
+
+  detail->raw_smp = NULL;
+  if (span <= 0 || !raw_load(screen, src, first, span)) {
     return 0;
   }
+
   if (back) {
-    for (int64_t a = 0, b = d->raw_n - 1; a < b; a++, b--) {
-      const float t = d->raw[a];
-      d->raw[a] = d->raw[b];
-      d->raw[b] = t;
+    for (int64_t a = 0, b = detail->raw_n - 1; a < b; a++, b--) {
+      const float t = detail->raw[a];
+      detail->raw[a] = detail->raw[b];
+      detail->raw[b] = t;
     }
-    d->raw_base = total - first - d->raw_n;
+
+    detail->raw_base = total - first - detail->raw_n;
   }
-  for (int64_t i = 0; (fx & DAW_CLIP_INVERT) && i < d->raw_n; i++) {
-    d->raw[i] = -d->raw[i];
+
+  for (int64_t i = 0; (fx & DAW_CLIP_INVERT) && i < detail->raw_n; i++) {
+    detail->raw[i] = -detail->raw[i];
   }
-  d->raw_fx = fx;
-  d->raw_ask = base;
-  d->raw_ask_n = count;
+
+  detail->raw_fx = fx;
+  detail->raw_ask = base;
+  detail->raw_ask_n = count;
+
   return 1;
 }
 
-void daw_screen_detail_gfx(SCREEN *s) {
-  DAW_SCREEN_DETAIL *d = &s->cz;
-  int w, h;
-  int64_t n;
-  if (!daw_screen_detail_on(s) || !geometry(s, &w, &h, &n)) {
-    if (d->shown) {
+void daw_screen_detail_gfx(SCREEN *screen) {
+  DAW_SCREEN_DETAIL *detail = &screen->cz;
+  int w;
+  int h;
+  int64_t total;
+
+  if (!daw_screen_detail_on(screen) || !geometry(screen, &w, &h, &total)) {
+    if (detail->shown) {
       ctui_gfx_kitty_delete(IMG_DETAIL);
-      d->shown = 0;
+      detail->shown = 0;
     }
+
     return;
   }
-  const DAW_CLIP *c = s->roll_clip;
-  const unsigned char *accent = s->look.color[CTUI_LOOK_ACCENT];
-  const unsigned char *txt = s->look.color[CTUI_LOOK_TEXT];
-  DAW_DETAIL_PAINT lp = {.p = s->p,
-                         .c = c,
+
+  const DAW_CLIP *clip = screen->roll_clip;
+  const unsigned char *accent = screen->look.color[CTUI_LOOK_ACCENT];
+  const unsigned char *text = screen->look.color[CTUI_LOOK_TEXT];
+  DAW_DETAIL_PAINT lp = {.p = screen->p,
+                         .c = clip,
                          .w = w,
                          .h = h,
-                         .from = d->from,
-                         .fpp = d->fpp,
-                         .n = n,
-                         .picked = s->cv_marker,
-                         .held = s->cv_mdrag,
-                         .whole = s->cv_whole,
+                         .from = detail->from,
+                         .fpp = detail->fpp,
+                         .n = total,
+                         .picked = screen->cv_marker,
+                         .held = screen->cv_mdrag,
+                         .whole = screen->cv_whole,
                          .bg = {0},
-                         .line = {txt[0], txt[1], txt[2], 40},
+                         .line = {text[0], text[1], text[2], 40},
                          .marker = {accent[0], accent[1], accent[2]},
                          .marker_sel = {0}};
+
   memcpy(lp.bg, daw_ui_pal_get(DAW_PAL_PANEL), 3);
   memcpy(lp.marker_sel, daw_ui_pal_get(DAW_PAL_WHITE), 3);
-  if (s->cv_whole) {
-    daw_arr_clip_span(s->p, c, &lp.first, &lp.last);
+
+  if (screen->cv_whole) {
+    daw_arr_clip_span(screen->p, clip, &lp.first, &lp.last);
   }
-  int64_t base, count;
+
+  int64_t base;
+  int64_t count;
   const DAW_SAMPLE *rnd = daw_detail_render(&lp);
+
   if (daw_detail_raw_span(&lp, &base, &count) &&
-      raw_clip(s, c, rnd ? rnd : c->sample, base, count)) {
-    lp.raw = d->raw;
-    lp.raw_base = d->raw_base;
-    lp.raw_n = d->raw_n;
+      raw_clip(screen, clip, rnd ? rnd : clip->sample, base, count)) {
+    lp.raw = detail->raw;
+    lp.raw_base = detail->raw_base;
+    lp.raw_n = detail->raw_n;
   }
+
   const unsigned clears = ctui_screen_clears();
   uint64_t key = daw_detail_key(&lp);
+
   key = daw_lane_hash(key, &clears, sizeof clears);
-  key = daw_lane_hash(key, &s->look_serial, sizeof s->look_serial);
-  key = daw_lane_hash(key, &s->area_row, sizeof s->area_row);
-  key = daw_lane_hash(key, &s->area_col, sizeof s->area_col);
-  if (d->shown && d->key == key) {
+  key = daw_lane_hash(key, &screen->look_serial, sizeof screen->look_serial);
+  key = daw_lane_hash(key, &screen->area_row, sizeof screen->area_row);
+  key = daw_lane_hash(key, &screen->area_col, sizeof screen->area_col);
+
+  if (detail->shown && detail->key == key) {
     return;
   }
-  if (!d->img && !(d->img = ctui_gfx_kitty_image_new(IMG_DETAIL))) {
+
+  if (!detail->img && !(detail->img = ctui_gfx_kitty_image_new(IMG_DETAIL))) {
     return;
   }
-  unsigned char *px = ctui_gfx_kitty_image_begin(d->img, w, h, 0);
+
+  unsigned char *px = ctui_gfx_kitty_image_begin(detail->img, w, h, 0);
   if (!px) {
     return;
   }
+
   daw_detail_paint(&lp, px);
-  ctui_gfx_kitty_image_commit(d->img, s->area_row + DAW_SCREEN_BAR_H + 2,
-                              s->area_col + 2, s->area_w - 2,
-                              daw_screen_clip_wave_h(s), Z_DETAIL);
-  d->shown = 1;
-  d->key = key;
+  ctui_gfx_kitty_image_commit(detail->img,
+                              screen->area_row + DAW_SCREEN_BAR_H + 2,
+                              screen->area_col + 2, screen->area_w - 2,
+                              daw_screen_clip_wave_h(screen), Z_DETAIL);
+  detail->shown = 1;
+  detail->key = key;
 }
 
-void daw_screen_detail_free(SCREEN *s) {
-  ctui_gfx_kitty_image_free(s->cz.img);
-  free(s->cz.raw);
-  memset(&s->cz, 0, sizeof s->cz);
+void daw_screen_detail_free(SCREEN *screen) {
+  ctui_gfx_kitty_image_free(screen->cz.img);
+  free(screen->cz.raw);
+  memset(&screen->cz, 0, sizeof screen->cz);
 }
 
 /* a painter's view of what's on screen: for the pointer and the markers */
-static DAW_DETAIL_PAINT view_of(SCREEN *s, int w, int h, int64_t n) {
-  return (DAW_DETAIL_PAINT){.p = s->p,
-                            .c = s->roll_clip,
+static DAW_DETAIL_PAINT view_of(SCREEN *screen, int w, int h, int64_t count) {
+  return (DAW_DETAIL_PAINT){.p = screen->p,
+                            .c = screen->roll_clip,
                             .w = w,
                             .h = h,
-                            .from = s->cz.from,
-                            .fpp = s->cz.fpp,
-                            .n = n,
-                            .whole = s->cv_whole};
+                            .from = screen->cz.from,
+                            .fpp = screen->cz.fpp,
+                            .n = count,
+                            .whole = screen->cv_whole};
 }
 
-int daw_screen_detail_px(SCREEN *s, const CTUI_MOUSE_EVENT_DATA *m, int *x) {
-  int cw = 0, ch = 0;
-  if (!daw_screen_detail_on(s) || m->px < 0 ||
-      ctui_drawn_cell_px(&cw, &ch) != 0) {
+int daw_screen_detail_px(SCREEN *screen, const CTUI_MOUSE_EVENT_DATA *mouse,
+                         int *x) {
+  int cell_w = 0;
+  int ch = 0;
+
+  if (!daw_screen_detail_on(screen) || mouse->px < 0 ||
+      ctui_drawn_cell_px(&cell_w, &ch) != 0) {
     return 0;
   }
-  *x = m->px - (s->area_col + 1) * cw;
+
+  *x = mouse->px - (screen->area_col + 1) * cell_w;
   return 1;
 }
 
-int64_t daw_screen_detail_tick(SCREEN *s, int x) {
-  int w, h;
-  int64_t n;
-  const DAW_TEMPO_MAP *m = &s->p->tempo;
-  const DAW_CLIP *c = s->roll_clip;
-  if (!geometry(s, &w, &h, &n)) {
-    return c->start;
+int64_t daw_screen_detail_tick(SCREEN *screen, int x) {
+  int w;
+  int h;
+  int64_t count;
+  const DAW_TEMPO_MAP *tempo_map = &screen->p->tempo;
+  const DAW_CLIP *clip = screen->roll_clip;
+
+  if (!geometry(screen, &w, &h, &count)) {
+    return clip->start;
   }
-  const double t = s->cz.from + x * s->cz.fpp;
-  return daw_tempo_map_tick(m, daw_tempo_map_frame(m, c->start) +
-                                   (int64_t)(t < 0.0 ? 0.0 : t));
+
+  const double t = screen->cz.from + x * screen->cz.fpp;
+  return daw_tempo_map_tick(tempo_map,
+                            daw_tempo_map_frame(tempo_map, clip->start) +
+                                (int64_t)(t < 0.0 ? 0.0 : t));
 }
 
-double daw_screen_detail_frame(SCREEN *s, int x) {
-  int w, h;
-  int64_t n;
-  if (!geometry(s, &w, &h, &n)) {
+double daw_screen_detail_frame(SCREEN *screen, int x) {
+  int w;
+  int h;
+  int64_t count;
+
+  if (!geometry(screen, &w, &h, &count)) {
     return 0.0;
   }
-  return s->cz.from + x * s->cz.fpp;
+
+  return screen->cz.from + x * screen->cz.fpp;
 }
 
-int daw_screen_detail_frame_x(SCREEN *s, double f) {
-  int w, h;
-  int64_t n;
-  if (!geometry(s, &w, &h, &n)) {
+int daw_screen_detail_frame_x(SCREEN *screen, double f) {
+  int w;
+  int h;
+  int64_t count;
+
+  if (!geometry(screen, &w, &h, &count)) {
     return 0;
   }
+
   return daw_detail_frame_px(
-      &(DAW_DETAIL_PAINT){.from = s->cz.from, .fpp = s->cz.fpp}, f);
+      &(DAW_DETAIL_PAINT){.from = screen->cz.from, .fpp = screen->cz.fpp}, f);
 }
 
-int daw_screen_detail_marker(SCREEN *s, int x) {
-  int w, h;
-  int64_t n;
-  const DAW_CLIP *c = s->roll_clip;
-  if (!geometry(s, &w, &h, &n)) {
+int daw_screen_detail_marker(SCREEN *screen, int x) {
+  int w;
+  int h;
+  int64_t count;
+  const DAW_CLIP *clip = screen->roll_clip;
+
+  if (!geometry(screen, &w, &h, &count)) {
     return -1;
   }
-  const DAW_DETAIL_PAINT lp = view_of(s, w, h, n);
-  int best = -1, d = 7;
-  for (size_t i = 0; c->warp && i < c->n_markers; i++) {
+
+  const DAW_DETAIL_PAINT lp = view_of(screen, w, h, count);
+  int best = -1;
+  int d = 7;
+
+  for (size_t i = 0; clip->warp && i < clip->n_markers; i++) {
     const int e = abs(daw_detail_marker_px(&lp, i) - x);
     if (e < d) {
       d = e;
       best = (int)i;
     }
   }
+
   return best;
 }
 
 #define ZOOM_STEP 1.5
 
-void daw_screen_detail_zoom(SCREEN *s, int in, int x) {
-  int w, h;
-  int64_t n;
-  if (geometry(s, &w, &h, &n)) {
-    daw_detail_zoom(&s->cz.from, &s->cz.fpp, in ? 1.0 / ZOOM_STEP : ZOOM_STEP,
-                    x < 0 ? w / 2 : x, n, w);
+void daw_screen_detail_zoom(SCREEN *screen, int in, int x) {
+  int w;
+  int h;
+  int64_t count;
+
+  if (geometry(screen, &w, &h, &count)) {
+    daw_detail_zoom(&screen->cz.from, &screen->cz.fpp,
+                    in ? 1.0 / ZOOM_STEP : ZOOM_STEP, x < 0 ? w / 2 : x, count,
+                    w);
   }
 }
 
-void daw_screen_detail_scroll(SCREEN *s, double clicks) {
-  int w, h;
-  int64_t n;
-  if (geometry(s, &w, &h, &n)) {
-    s->cz.from += clicks * s->cz.fpp * w / 8.0;
-    daw_detail_clamp(&s->cz.from, &s->cz.fpp, n, w);
+void daw_screen_detail_scroll(SCREEN *screen, double clicks) {
+  int w;
+  int h;
+  int64_t count;
+
+  if (geometry(screen, &w, &h, &count)) {
+    screen->cz.from += clicks * screen->cz.fpp * w / 8.0;
+    daw_detail_clamp(&screen->cz.from, &screen->cz.fpp, count, w);
   }
 }
 
-void daw_screen_detail_fit(SCREEN *s) {
-  s->cz.fpp = 0.0;
-  s->cz.from = 0.0;
+void daw_screen_detail_fit(SCREEN *screen) {
+  screen->cz.fpp = 0.0;
+  screen->cz.from = 0.0;
 }
 
-void daw_screen_detail_status(SCREEN *s, char *out, size_t cap) {
-  int w, h;
-  int64_t n;
+void daw_screen_detail_status(SCREEN *screen, char *out, size_t cap) {
+  int w;
+  int h;
+  int64_t count;
+
   out[0] = '\0';
-  if (!daw_screen_detail_on(s) || !geometry(s, &w, &h, &n) ||
-      s->cz.fpp >= (double)n / w) {
+  if (!daw_screen_detail_on(screen) || !geometry(screen, &w, &h, &count) ||
+      screen->cz.fpp >= (double)count / w) {
     return;
   }
-  snprintf(out, cap, "  view %.3f s, %.3g frames/px", s->cz.from / s->p->rate,
-           s->cz.fpp);
+
+  snprintf(out, cap, "  view %.3f s, %.3g frames/px",
+           screen->cz.from / screen->p->rate, screen->cz.fpp);
 }

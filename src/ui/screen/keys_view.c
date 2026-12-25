@@ -13,41 +13,49 @@
 
 #define W_ACT 32 /* the commands' column */
 
-void daw_screen_keys_changed(SCREEN *s) {
+void daw_screen_keys_changed(SCREEN *screen) {
   for (int i = 0; i < DAW_ACTS; i++) {
-    s->act_menu[i][0] = '\0';
-    if (s->keymap.n[i]) {
-      daw_key_text(s->keymap.keys[i][0], 1, s->act_menu[i],
-                   sizeof s->act_menu[i]);
+    screen->act_menu[i][0] = '\0';
+    if (screen->keymap.n[i]) {
+      daw_key_text(screen->keymap.keys[i][0], 1, screen->act_menu[i],
+                   sizeof screen->act_menu[i]);
     }
   }
-  s->help_n = daw_help_lines(s->help_lines, DAW_HELP_MAX, &s->keymap);
+
+  screen->help_n =
+      daw_help_lines(screen->help_lines, DAW_HELP_MAX, &screen->keymap);
 }
 
-void daw_screen_keys_load(SCREEN *s) {
+void daw_screen_keys_load(SCREEN *screen) {
   char err[256];
-  daw_actmap_init(&s->keymap);
-  if (!daw_actmap_load(&s->keymap, daw_config_get(daw_config_user(), "keys"),
-                       err, sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "config.json's keys: %s", err);
+  daw_actmap_init(&screen->keymap);
+
+  if (!daw_actmap_load(&screen->keymap,
+                       daw_config_get(daw_config_user(), "keys"), err,
+                       sizeof err)) {
+    snprintf(screen->msg, sizeof screen->msg, "config.json's keys: %s", err);
   }
-  s->act = -1;
-  daw_screen_keys_changed(s);
+
+  screen->act = -1;
+  daw_screen_keys_changed(screen);
 }
 
-const char *daw_screen_act_keys(const SCREEN *s, int act) {
-  return s->act_menu[act][0] ? s->act_menu[act] : NULL;
+const char *daw_screen_act_keys(const SCREEN *screen, int act) {
+  return screen->act_menu[act][0] ? screen->act_menu[act] : NULL;
 }
 
-int daw_screen_key_of(const CTUI_KEYPRESS_EVENT_DATA *k, DAW_KEY *out) {
-  unsigned mods = k->mods & (CTUI_MOD_SHIFT | CTUI_MOD_ALT | CTUI_MOD_CTRL);
+int daw_screen_key_of(const CTUI_KEYPRESS_EVENT_DATA *keypress, DAW_KEY *out) {
+  unsigned mods =
+      keypress->mods & (CTUI_MOD_SHIFT | CTUI_MOD_ALT | CTUI_MOD_CTRL);
   uint32_t sp;
-  if (k->mods & CTUI_MOD_SUPER) {
+
+  if (keypress->mods & CTUI_MOD_SUPER) {
     return 0; /* the desktop's */
   }
-  switch (k->type) {
+
+  switch (keypress->type) {
   case CTUI_KEY_CHAR:
-    *out = daw_key_normal(k->ch, 0, mods);
+    *out = daw_key_normal(keypress->ch, 0, mods);
     return 1;
   case CTUI_KEY_TAB:
     sp = DAW_K_TAB;
@@ -90,211 +98,266 @@ int daw_screen_key_of(const CTUI_KEYPRESS_EVENT_DATA *k, DAW_KEY *out) {
     sp = DAW_K_RIGHT;
     break;
   default:
-    if (k->type < CTUI_KEY_F1 || k->type > CTUI_KEY_F12) {
+    if (keypress->type < CTUI_KEY_F1 || keypress->type > CTUI_KEY_F12) {
       return 0;
     }
-    sp = DAW_K_F1 + (uint32_t)(k->type - CTUI_KEY_F1);
+
+    sp = DAW_K_F1 + (uint32_t)(keypress->type - CTUI_KEY_F1);
     break;
   }
+
   *out = daw_key_normal(sp, 1, mods);
   return 1;
 }
 
-int daw_screen_key_act(const SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
+int daw_screen_key_act(const SCREEN *screen,
+                       const CTUI_KEYPRESS_EVENT_DATA *keypress) {
   DAW_KEY key;
-  return daw_screen_key_of(k, &key) ? daw_actmap_find(&s->keymap, key) : -1;
+  return daw_screen_key_of(keypress, &key)
+             ? daw_actmap_find(&screen->keymap, key)
+             : -1;
 }
 
 /* --- the Settings' Keys section ----------------------------------------- */
 
 /* act's keys into config.json: removed at its defaults, else the list */
-static void write_act(SCREEN *s, int act) {
-  char key[64], err[512];
+static void write_act(SCREEN *screen, int act) {
+  char key[64];
+  char err[512];
   snprintf(key, sizeof key, "keys.%s", daw_actions[act].name);
   char texts[DAW_ACT_KEYS][48];
   CTUI_JSON items[DAW_ACT_KEYS];
   CTUI_JSON list = {.type = CTUI_JSON_ARRAY, .items = items};
-  for (int j = 0; j < s->keymap.n[act]; j++) {
-    daw_key_text(s->keymap.keys[act][j], 0, texts[j], sizeof texts[j]);
+
+  for (int j = 0; j < screen->keymap.n[act]; j++) {
+    daw_key_text(screen->keymap.keys[act][j], 0, texts[j], sizeof texts[j]);
     items[j] = (CTUI_JSON){.type = CTUI_JSON_STRING, .string = texts[j]};
     list.count++;
   }
-  const int def = daw_actmap_is_default(&s->keymap, act);
+
+  const int def = daw_actmap_is_default(&screen->keymap, act);
   if (!daw_config_set(daw_config_user(), key, def ? NULL : &list, err,
                       sizeof err)) {
-    snprintf(s->msg, sizeof s->msg, "%.500s", err);
+    snprintf(screen->msg, sizeof screen->msg, "%.500s", err);
   }
 }
 
 /* the picked command's keys changed: the file, the menus, a word on it */
-static void changed(SCREEN *s, int act) {
+static void changed(SCREEN *screen, int act) {
   char keys[128];
-  s->msg[0] = '\0';
-  write_act(s, act);
-  daw_screen_keys_changed(s);
-  if (!s->msg[0]) {
-    daw_actmap_text(&s->keymap, act, 0, keys, sizeof keys);
-    snprintf(s->msg, sizeof s->msg, "%s: %s.", daw_actions[act].label,
+  screen->msg[0] = '\0';
+  write_act(screen, act);
+  daw_screen_keys_changed(screen);
+
+  if (!screen->msg[0]) {
+    daw_actmap_text(&screen->keymap, act, 0, keys, sizeof keys);
+    snprintf(screen->msg, sizeof screen->msg, "%s: %s.", daw_actions[act].label,
              keys[0] ? keys : "no key");
   }
 }
 
-void daw_screen_keys_rows(SCREEN *s, CTUI_COMPOSITOR *c, int x, int y, int w,
-                          int rows) {
-  DAW_SETTINGS *st = &s->set;
-  st->act_top = st->act < st->act_top ? st->act : st->act_top;
-  st->act_top =
-      st->act >= st->act_top + rows ? st->act - rows + 1 : st->act_top;
-  const int kx = x + W_ACT + 1, kw = w - W_ACT - 13;
-  int top = st->act_top;
-  const int drawn = daw_screen_list_glide(s, c, &s->keys_glide, st->act_top, y,
-                                          x - 1, rows, w + 1, DAW_ACTS, &top);
+void daw_screen_keys_rows(SCREEN *screen, CTUI_COMPOSITOR *comp, int x, int y,
+                          int w, int rows) {
+  DAW_SETTINGS *settings = &screen->set;
+  settings->act_top =
+      settings->act < settings->act_top ? settings->act : settings->act_top;
+  settings->act_top = settings->act >= settings->act_top + rows
+                          ? settings->act - rows + 1
+                          : settings->act_top;
+  const int kx = x + W_ACT + 1;
+  const int kw = w - W_ACT - 13;
+  int top = settings->act_top;
+  const int drawn = daw_screen_list_glide(screen, comp, &screen->keys_glide,
+                                          settings->act_top, y, x - 1, rows,
+                                          w + 1, DAW_ACTS, &top);
+
   for (int r = 0; r < drawn && top + r < DAW_ACTS; r++) {
-    const int i = top + r, sel = i == st->act;
-    const CTUI_CELL *style = sel ? &s->sel : &s->text;
+    const int i = top + r;
+    const int sel = i == settings->act;
+    const CTUI_CELL *style = sel ? &screen->sel : &screen->text;
     char keys[128];
-    daw_screen_fill(s, c, y + r, x - 1, w + 1, " ", style);
-    daw_screen_put_cut(s, c, y + r, x, daw_actions[i].label, W_ACT, style);
-    if (sel && st->capture) {
-      daw_screen_put_cut(s, c, y + r, kx,
-                         st->taker >= 0     ? "taken: Enter takes it"
-                         : st->capture == 2 ? "press another key…"
-                                            : "press a key…",
+
+    daw_screen_fill(screen, comp, y + r, x - 1, w + 1, " ", style);
+    daw_screen_put_cut(screen, comp, y + r, x, daw_actions[i].label, W_ACT,
+                       style);
+
+    if (sel && settings->capture) {
+      daw_screen_put_cut(screen, comp, y + r, kx,
+                         settings->taker >= 0     ? "taken: Enter takes it"
+                         : settings->capture == 2 ? "press another key…"
+                                                  : "press a key…",
                          kw, style);
-    } else {
-      daw_actmap_text(&s->keymap, i, 0, keys, sizeof keys);
-      daw_screen_put_cut(s, c, y + r, kx, keys[0] ? keys : "—", kw,
-                         keys[0] ? style : (sel ? style : &s->dim));
     }
-    if (daw_actmap_is_default(&s->keymap, i)) {
-      daw_screen_put_cut(s, c, y + r, x + w - 11, "default", 11,
-                         sel ? style : &s->dim);
+
+    else {
+      daw_actmap_text(&screen->keymap, i, 0, keys, sizeof keys);
+      daw_screen_put_cut(screen, comp, y + r, kx, keys[0] ? keys : "—", kw,
+                         keys[0] ? style : (sel ? style : &screen->dim));
+    }
+
+    if (daw_actmap_is_default(&screen->keymap, i)) {
+      daw_screen_put_cut(screen, comp, y + r, x + w - 11, "default", 11,
+                         sel ? style : &screen->dim);
     }
   }
-  daw_screen_list_layer(s, c, &s->keys_glide);
+
+  daw_screen_list_layer(screen, comp, &screen->keys_glide);
 }
 
-void daw_screen_keys_line(const SCREEN *s, char *out, size_t cap) {
-  const DAW_SETTINGS *st = &s->set;
-  const DAW_ACTION *a = &daw_actions[st->act];
-  if (st->taker >= 0) {
+void daw_screen_keys_line(const SCREEN *screen, char *out, size_t cap) {
+  const DAW_SETTINGS *settings = &screen->set;
+  const DAW_ACTION *action = &daw_actions[settings->act];
+
+  if (settings->taker >= 0) {
     char key[48];
-    daw_key_text(st->taken, 0, key, sizeof key);
+    daw_key_text(settings->taken, 0, key, sizeof key);
     snprintf(out, cap, "%s is %s's: Enter takes it from it, Esc leaves it", key,
-             daw_actions[st->taker].label);
-  } else if (st->capture) {
-    snprintf(out, cap, "The key for %s (Esc: leave it)", a->label);
-  } else {
-    snprintf(out, cap, "\"keys\": {\"%s\": [...]}%s", a->name,
-             a->arrange ? "  (in the Arrangement)" : "");
+             daw_actions[settings->taker].label);
+  }
+
+  else if (settings->capture) {
+    snprintf(out, cap, "The key for %s (Esc: leave it)", action->label);
+  }
+
+  else {
+    snprintf(out, cap, "\"keys\": {\"%s\": [...]}%s", action->name,
+             action->arrange ? "  (in the Arrangement)" : "");
   }
 }
 
-const char *daw_screen_keys_hint(const SCREEN *s) {
-  return s->set.capture ? "Press the key  Esc leave it"
-                        : "↑ ↓ pick  Enter a key  + another key  Del default"
-                          "  Backspace none  Tab section  Esc close";
+const char *daw_screen_keys_hint(const SCREEN *screen) {
+  return screen->set.capture
+             ? "Press the key  Esc leave it"
+             : "↑ ↓ pick  Enter a key  + another key  Del default"
+               "  Backspace none  Tab section  Esc close";
 }
 
 /* the key pressed while waiting for one */
-static void captured(SCREEN *s, DAW_KEY key) {
-  DAW_SETTINGS *st = &s->set;
-  const int add = st->capture == 2;
-  const int owner = daw_actmap_bind(&s->keymap, st->act, key, add, 0);
+static void captured(SCREEN *screen, DAW_KEY key) {
+  DAW_SETTINGS *settings = &screen->set;
+  const int add = settings->capture == 2;
+  const int owner =
+      daw_actmap_bind(&screen->keymap, settings->act, key, add, 0);
+
   if (owner >= 0) {
-    st->taker = owner; /* a second Enter takes it */
-    st->taken = key;
-    s->msg[0] = '\0';
+    settings->taker = owner; /* a second Enter takes it */
+    settings->taken = key;
+    screen->msg[0] = '\0';
+
     return;
   }
-  st->capture = 0;
-  changed(s, st->act);
+
+  settings->capture = 0;
+  changed(screen, settings->act);
 }
 
-void daw_screen_keys_key(SCREEN *s, const CTUI_KEYPRESS_EVENT_DATA *k) {
-  DAW_SETTINGS *st = &s->set;
-  if (st->capture) {
-    if (k->type == CTUI_KEY_ESC) {
-      st->capture = 0;
-      st->taker = -1;
-    } else if (st->taker >= 0 && k->type == CTUI_KEY_ENTER) {
-      const int from = st->taker;
-      daw_actmap_bind(&s->keymap, st->act, st->taken, st->capture == 2, 1);
-      st->capture = 0;
-      st->taker = -1;
-      write_act(s, from);
-      changed(s, st->act);
-    } else if (k->type == CTUI_KEY_ENTER && st->taker < 0) {
-      return; /* Enter twice: not a key to give a command */
-    } else if (s->key_ok) {
-      st->taker = -1;
-      captured(s, s->key); /* as it came, before chord() */
+void daw_screen_keys_key(SCREEN *screen,
+                         const CTUI_KEYPRESS_EVENT_DATA *keypress) {
+  DAW_SETTINGS *settings = &screen->set;
+  if (settings->capture) {
+    if (keypress->type == CTUI_KEY_ESC) {
+      settings->capture = 0;
+      settings->taker = -1;
     }
+
+    else if (settings->taker >= 0 && keypress->type == CTUI_KEY_ENTER) {
+      const int from = settings->taker;
+      daw_actmap_bind(&screen->keymap, settings->act, settings->taken,
+                      settings->capture == 2, 1);
+      settings->capture = 0;
+      settings->taker = -1;
+      write_act(screen, from);
+      changed(screen, settings->act);
+    }
+
+    else if (keypress->type == CTUI_KEY_ENTER && settings->taker < 0) {
+      return; /* Enter twice: not a key to give a command */
+    }
+
+    else if (screen->key_ok) {
+      settings->taker = -1;
+      captured(screen, screen->key); /* as it came, before chord() */
+    }
+
     return;
   }
-  switch (k->type) {
+
+  switch (keypress->type) {
   case CTUI_KEY_ESC:
-    s->set_on = 0;
+    screen->set_on = 0;
     return;
   case CTUI_KEY_UP:
   case CTUI_KEY_DOWN:
-    st->act += k->type == CTUI_KEY_UP ? -1 : 1;
+    settings->act += keypress->type == CTUI_KEY_UP ? -1 : 1;
     break;
   case CTUI_KEY_HOME:
-    st->act = 0;
+    settings->act = 0;
     break;
   case CTUI_KEY_END:
-    st->act = DAW_ACTS - 1;
+    settings->act = DAW_ACTS - 1;
     break;
   case CTUI_KEY_PGUP:
   case CTUI_KEY_PGDN:
-    daw_settings_section(st, k->type == CTUI_KEY_PGUP ? -1 : 1);
+    daw_settings_section(settings, keypress->type == CTUI_KEY_PGUP ? -1 : 1);
     return;
   case CTUI_KEY_TAB:
-    daw_settings_section(st, (k->mods & CTUI_MOD_SHIFT) ? -1 : 1);
+    daw_settings_section(settings, (keypress->mods & CTUI_MOD_SHIFT) ? -1 : 1);
     return;
   case CTUI_KEY_BACKTAB:
-    daw_settings_section(st, -1);
+    daw_settings_section(settings, -1);
     return;
   case CTUI_KEY_ENTER:
-    st->capture = 1;
+    settings->capture = 1;
     return;
   case CTUI_KEY_INSERT:
-    st->capture = 2;
+    settings->capture = 2;
     return;
   case CTUI_KEY_DELETE:
-    daw_actmap_reset(&s->keymap, st->act);
-    changed(s, st->act);
+    daw_actmap_reset(&screen->keymap, settings->act);
+    changed(screen, settings->act);
     return;
   case CTUI_KEY_CHAR:
-    if (k->ch == 0x7f || k->ch == 8) {
-      daw_actmap_set(&s->keymap, st->act, NULL, 0, NULL, 0);
-      changed(s, st->act);
-    } else if (k->ch == '+') {
-      st->capture = 2;
-    } else if (k->ch == ',' && (k->mods & CTUI_MOD_CTRL)) {
-      s->set_on = 0; /* ctrl+, again */
-    } else if (k->ch == 0x11) {
-      daw_screen_quit(s); /* ctrl+Q */
+    if (keypress->ch == 0x7f || keypress->ch == 8) {
+      daw_actmap_set(&screen->keymap, settings->act, NULL, 0, NULL, 0);
+      changed(screen, settings->act);
     }
+
+    else if (keypress->ch == '+') {
+      settings->capture = 2;
+    }
+
+    else if (keypress->ch == ',' && (keypress->mods & CTUI_MOD_CTRL)) {
+      screen->set_on = 0; /* ctrl+, again */
+    }
+
+    else if (keypress->ch == 0x11) {
+      daw_screen_quit(screen); /* ctrl+Q */
+    }
+
     return;
   default:
     return;
   }
-  st->act = st->act < 0 ? 0 : st->act >= DAW_ACTS ? DAW_ACTS - 1 : st->act;
+
+  settings->act = settings->act < 0           ? 0
+                  : settings->act >= DAW_ACTS ? DAW_ACTS - 1
+                                              : settings->act;
 }
 
-void daw_screen_keys_click(SCREEN *s, int r, int wheel) {
-  DAW_SETTINGS *st = &s->set;
-  if (st->capture) {
+void daw_screen_keys_click(SCREEN *screen, int row, int wheel) {
+  DAW_SETTINGS *settings = &screen->set;
+  if (settings->capture) {
     return;
   }
-  const int at = wheel ? st->act + wheel : st->act_top + r;
+
+  const int at = wheel ? settings->act + wheel : settings->act_top + row;
   if (at < 0 || at >= DAW_ACTS) {
     return;
   }
-  if (!wheel && at == st->act) {
-    st->capture = 1; /* a click on the picked one: its key */
+
+  if (!wheel && at == settings->act) {
+    settings->capture = 1; /* a click on the picked one: its key */
   }
-  st->act = at;
+
+  settings->act = at;
 }

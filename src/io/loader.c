@@ -17,208 +17,249 @@ struct DAW_LOADER {
   int stop;
 };
 
-static void job_free(DAW_JOB *j) {
-  if (j->free) {
-    j->free(j);
-  } else {
-    free(j);
+static void job_free(DAW_JOB *job) {
+  if (job->free) {
+    job->free(job);
+  }
+
+  else {
+    free(job);
   }
 }
 
-static void push(DAW_JOB **head, DAW_JOB **end, DAW_JOB *j) {
-  j->next = NULL;
+static void push(DAW_JOB **head, DAW_JOB **end, DAW_JOB *job) {
+  job->next = NULL;
   if (*end) {
-    (*end)->next = j;
-  } else {
-    *head = j;
+    (*end)->next = job;
   }
-  *end = j;
+
+  else {
+    *head = job;
+  }
+
+  *end = job;
 }
 
 static void *run(void *arg) {
-  DAW_LOADER *l = arg;
-  pthread_mutex_lock(&l->lock);
+  DAW_LOADER *loader = arg;
+  pthread_mutex_lock(&loader->lock);
+
   for (;;) {
-    while (!l->stop && !l->queue) {
-      pthread_cond_wait(&l->wake, &l->lock);
+    while (!loader->stop && !loader->queue) {
+      pthread_cond_wait(&loader->wake, &loader->lock);
     }
-    if (l->stop) {
+
+    if (loader->stop) {
       break;
     }
-    DAW_JOB *j = l->queue;
-    l->queue = j->next;
-    if (!l->queue) {
-      l->queue_end = NULL;
+
+    DAW_JOB *job = loader->queue;
+    loader->queue = job->next;
+
+    if (!loader->queue) {
+      loader->queue_end = NULL;
     }
-    l->running = j;
-    pthread_mutex_unlock(&l->lock);
-    if (!atomic_load(&j->cancelled)) {
-      j->run(j);
+
+    loader->running = job;
+    pthread_mutex_unlock(&loader->lock);
+
+    if (!atomic_load(&job->cancelled)) {
+      job->run(job);
     }
-    pthread_mutex_lock(&l->lock);
-    l->running = NULL;
-    push(&l->done, &l->done_end, j);
-    daw_os_wake_signal(l->ready);
+
+    pthread_mutex_lock(&loader->lock);
+    loader->running = NULL;
+    push(&loader->done, &loader->done_end, job);
+    daw_os_wake_signal(loader->ready);
   }
-  pthread_mutex_unlock(&l->lock);
+
+  pthread_mutex_unlock(&loader->lock);
   return NULL;
 }
 
 DAW_LOADER *daw_loader_new(void) {
-  DAW_LOADER *l = calloc(1, sizeof(*l));
-  if (!l) {
+  DAW_LOADER *loader = calloc(1, sizeof(*loader));
+  if (!loader) {
     return NULL;
   }
-  l->ready = daw_os_wake_new();
-  if (!l->ready) {
-    free(l);
+
+  loader->ready = daw_os_wake_new();
+  if (!loader->ready) {
+    free(loader);
     return NULL;
   }
-  pthread_mutex_init(&l->lock, NULL);
-  pthread_cond_init(&l->wake, NULL);
-  if (pthread_create(&l->thread, NULL, run, l) != 0) {
-    pthread_cond_destroy(&l->wake);
-    pthread_mutex_destroy(&l->lock);
-    daw_os_wake_free(l->ready);
-    free(l);
+
+  pthread_mutex_init(&loader->lock, NULL);
+  pthread_cond_init(&loader->wake, NULL);
+
+  if (pthread_create(&loader->thread, NULL, run, loader) != 0) {
+    pthread_cond_destroy(&loader->wake);
+    pthread_mutex_destroy(&loader->lock);
+    daw_os_wake_free(loader->ready);
+    free(loader);
+
     return NULL;
   }
-  return l;
+
+  return loader;
 }
 
-static void free_list(DAW_JOB *j) {
-  while (j) {
-    DAW_JOB *next = j->next;
-    job_free(j);
-    j = next;
+static void free_list(DAW_JOB *job) {
+  while (job) {
+    DAW_JOB *next = job->next;
+    job_free(job);
+    job = next;
   }
 }
 
-void daw_loader_free(DAW_LOADER *l) {
-  if (!l) {
+void daw_loader_free(DAW_LOADER *loader) {
+  if (!loader) {
     return;
   }
-  pthread_mutex_lock(&l->lock);
-  for (DAW_JOB *j = l->queue; j; j = j->next) {
+
+  pthread_mutex_lock(&loader->lock);
+  for (DAW_JOB *j = loader->queue; j; j = j->next) {
     atomic_store(&j->cancelled, 1);
   }
-  if (l->running) {
-    atomic_store(&l->running->cancelled, 1);
+
+  if (loader->running) {
+    atomic_store(&loader->running->cancelled, 1);
   }
-  l->stop = 1;
-  pthread_cond_broadcast(&l->wake);
-  pthread_mutex_unlock(&l->lock);
-  pthread_join(l->thread, NULL);
-  free_list(l->queue);
-  free_list(l->done);
-  pthread_cond_destroy(&l->wake);
-  pthread_mutex_destroy(&l->lock);
-  daw_os_wake_free(l->ready);
-  free(l);
+
+  loader->stop = 1;
+  pthread_cond_broadcast(&loader->wake);
+  pthread_mutex_unlock(&loader->lock);
+  pthread_join(loader->thread, NULL);
+  free_list(loader->queue);
+  free_list(loader->done);
+  pthread_cond_destroy(&loader->wake);
+  pthread_mutex_destroy(&loader->lock);
+  daw_os_wake_free(loader->ready);
+  free(loader);
 }
 
-intptr_t daw_loader_waitable(const DAW_LOADER *l) {
-  return l ? daw_os_wake_waitable(l->ready) : -1;
+intptr_t daw_loader_waitable(const DAW_LOADER *loader) {
+  return loader ? daw_os_wake_waitable(loader->ready) : -1;
 }
 
-int daw_loader_wait(DAW_LOADER *l, int ms) {
-  return l && daw_os_wake_wait(l->ready, ms);
+int daw_loader_wait(DAW_LOADER *loader, int ms) {
+  return loader && daw_os_wake_wait(loader->ready, ms);
 }
 
-int daw_loader_post(DAW_LOADER *l, DAW_JOB *j) {
-  if (!l) {
-    job_free(j);
+int daw_loader_post(DAW_LOADER *loader, DAW_JOB *job) {
+  if (!loader) {
+    job_free(job);
     return 0;
   }
-  atomic_store(&j->cancelled, 0);
-  atomic_store(&j->progress, 0);
-  pthread_mutex_lock(&l->lock);
-  push(&l->queue, &l->queue_end, j);
-  pthread_cond_signal(&l->wake);
-  pthread_mutex_unlock(&l->lock);
+
+  atomic_store(&job->cancelled, 0);
+  atomic_store(&job->progress, 0);
+  pthread_mutex_lock(&loader->lock);
+  push(&loader->queue, &loader->queue_end, job);
+  pthread_cond_signal(&loader->wake);
+  pthread_mutex_unlock(&loader->lock);
+
   return 1;
 }
 
-void daw_loader_cancel(DAW_LOADER *l, uint64_t key) {
-  if (!l || !key) {
+void daw_loader_cancel(DAW_LOADER *loader, uint64_t key) {
+  if (!loader || !key) {
     return;
   }
-  pthread_mutex_lock(&l->lock);
-  for (DAW_JOB *j = l->queue; j; j = j->next) {
+
+  pthread_mutex_lock(&loader->lock);
+  for (DAW_JOB *j = loader->queue; j; j = j->next) {
     if (j->key == key) {
       atomic_store(&j->cancelled, 1);
     }
   }
-  for (DAW_JOB *j = l->done; j; j = j->next) {
+
+  for (DAW_JOB *j = loader->done; j; j = j->next) {
     if (j->key == key) {
       atomic_store(&j->cancelled, 1);
     }
   }
-  if (l->running && l->running->key == key) {
-    atomic_store(&l->running->cancelled, 1);
+
+  if (loader->running && loader->running->key == key) {
+    atomic_store(&loader->running->cancelled, 1);
   }
-  pthread_mutex_unlock(&l->lock);
+
+  pthread_mutex_unlock(&loader->lock);
 }
 
-size_t daw_loader_collect(DAW_LOADER *l, void *ui) {
-  if (!l) {
+size_t daw_loader_collect(DAW_LOADER *loader, void *ui) {
+  if (!loader) {
     return 0;
   }
-  daw_os_wake_drain(l->ready);
-  pthread_mutex_lock(&l->lock);
-  DAW_JOB *j = l->done;
-  l->done = l->done_end = NULL;
-  pthread_mutex_unlock(&l->lock);
-  size_t k = 0;
-  while (j) {
-    DAW_JOB *next = j->next;
+
+  daw_os_wake_drain(loader->ready);
+  pthread_mutex_lock(&loader->lock);
+  DAW_JOB *job = loader->done;
+
+  loader->done = loader->done_end = NULL;
+  pthread_mutex_unlock(&loader->lock);
+  size_t count = 0;
+
+  while (job) {
+    DAW_JOB *next = job->next;
     /* an apply may cancel a later job (its own key's next one) */
-    if (j->apply && !atomic_load(&j->cancelled)) {
-      j->apply(j, ui);
-      k++;
+    if (job->apply && !atomic_load(&job->cancelled)) {
+      job->apply(job, ui);
+      count++;
     }
-    job_free(j);
-    j = next;
+
+    job_free(job);
+    job = next;
   }
-  return k;
+
+  return count;
 }
 
-size_t daw_loader_pending(DAW_LOADER *l, uint32_t *progress) {
-  size_t n = 0;
+size_t daw_loader_pending(DAW_LOADER *loader, uint32_t *progress) {
+  size_t count = 0;
   uint32_t pr = 0;
-  if (l) {
-    pthread_mutex_lock(&l->lock);
-    for (DAW_JOB *j = l->queue; j; j = j->next) {
-      n += !atomic_load(&j->cancelled);
+
+  if (loader) {
+    pthread_mutex_lock(&loader->lock);
+    for (DAW_JOB *j = loader->queue; j; j = j->next) {
+      count += !atomic_load(&j->cancelled);
     }
-    for (DAW_JOB *j = l->done; j; j = j->next) {
-      n += !atomic_load(&j->cancelled);
+
+    for (DAW_JOB *j = loader->done; j; j = j->next) {
+      count += !atomic_load(&j->cancelled);
     }
-    if (l->running && !atomic_load(&l->running->cancelled)) {
-      n++;
-      pr = atomic_load(&l->running->progress);
+
+    if (loader->running && !atomic_load(&loader->running->cancelled)) {
+      count++;
+      pr = atomic_load(&loader->running->progress);
     }
-    pthread_mutex_unlock(&l->lock);
+
+    pthread_mutex_unlock(&loader->lock);
   }
+
   if (progress) {
     *progress = pr;
   }
-  return n;
+
+  return count;
 }
 
-int daw_loader_has(DAW_LOADER *l, uint64_t key) {
+int daw_loader_has(DAW_LOADER *loader, uint64_t key) {
   int has = 0;
-  if (l && key) {
-    pthread_mutex_lock(&l->lock);
-    for (DAW_JOB *j = l->queue; j && !has; j = j->next) {
+  if (loader && key) {
+    pthread_mutex_lock(&loader->lock);
+    for (DAW_JOB *j = loader->queue; j && !has; j = j->next) {
       has = j->key == key && !atomic_load(&j->cancelled);
     }
-    for (DAW_JOB *j = l->done; j && !has; j = j->next) {
+
+    for (DAW_JOB *j = loader->done; j && !has; j = j->next) {
       has = j->key == key && !atomic_load(&j->cancelled);
     }
-    has |= l->running && l->running->key == key &&
-           !atomic_load(&l->running->cancelled);
-    pthread_mutex_unlock(&l->lock);
+
+    has |= loader->running && loader->running->key == key &&
+           !atomic_load(&loader->running->cancelled);
+    pthread_mutex_unlock(&loader->lock);
   }
+
   return has;
 }

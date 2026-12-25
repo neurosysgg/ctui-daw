@@ -19,12 +19,13 @@
  * the sample knows its length to the frame and its waveform
  * (DAW_PEAKS), counted on the way through. */
 
-/* p's sample for the file at path at p's rate: one already in p (with
- * its waveform made if it had none), else read or converted into cache
- * (made if missing) and loaded with a head of head frames (0: whole).
- * NULL with the reason in err. */
-DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *p, const char *path, const char *cache,
-                            uint64_t head, char *err, size_t errlen);
+/* `project`'s sample for the file at path at `project`'s rate: one already in
+ * `project` (with its waveform made if it had none), else read or converted
+ * into cache (made if missing) and loaded with a head of head frames (0:
+ * whole). NULL with the reason in err. */
+DAW_SAMPLE *daw_clip_sample(DAW_PROJECT *project, const char *path,
+                            const char *cache, uint64_t head, char *err,
+                            size_t errlen);
 
 /* the waveform of frames frames of ch channels (interleaved) at rate, as
  * a file's is counted; NULL out of memory */
@@ -37,26 +38,26 @@ DAW_PEAKS *daw_peaks_of(const float *x, uint64_t frames, uint32_t ch,
  * placeholder back on the UI's. */
 typedef struct DAW_CLIP_LOAD DAW_CLIP_LOAD;
 
-/* the UI's: p's sample for path as daw_clip_sample gives it, not read
- * yet -- one already in p, whole or being read (*job NULL), or a
- * placeholder added to p (DAW_SAMPLE.loading: no frames, its total the
- * header's at p's rate -- exact for PCM, the decoder's guess else) and
+/* the UI's: `project`'s sample for path as daw_clip_sample gives it, not read
+ * yet -- one already in `project`, whole or being read (*job NULL), or a
+ * placeholder added to `project` (DAW_SAMPLE.loading: no frames, its total the
+ * header's at `project`'s rate -- exact for PCM, the decoder's guess else) and
  * in *job what reads it. NULL with the reason in err. */
-DAW_SAMPLE *daw_clip_placeholder(DAW_PROJECT *p, const char *path,
+DAW_SAMPLE *daw_clip_placeholder(DAW_PROJECT *project, const char *path,
                                  const char *cache, uint64_t head,
                                  DAW_CLIP_LOAD **job, char *err, size_t errlen);
 /* the loader's thread: the file converted (or scanned) for its waveform
  * and length, its head read -- into the job only; cancel looked at
  * between pieces, progress 0..1000 (either NULL). 0 with the reason in
  * daw_clip_load_error */
-int daw_clip_load_run(DAW_CLIP_LOAD *j, _Atomic int *cancel,
+int daw_clip_load_run(DAW_CLIP_LOAD *load, _Atomic int *cancel,
                       _Atomic uint32_t *progress);
 /* the UI's, after run: what it read moved into the placeholder (loading
  * 0, its total the file's own); 0 if run failed (still loading: silent) */
-int daw_clip_load_apply(DAW_CLIP_LOAD *j);
-DAW_SAMPLE *daw_clip_load_sample(const DAW_CLIP_LOAD *j);
-const char *daw_clip_load_error(const DAW_CLIP_LOAD *j);
-void daw_clip_load_free(DAW_CLIP_LOAD *j);
+int daw_clip_load_apply(DAW_CLIP_LOAD *load);
+DAW_SAMPLE *daw_clip_load_sample(const DAW_CLIP_LOAD *load);
+const char *daw_clip_load_error(const DAW_CLIP_LOAD *load);
+void daw_clip_load_free(DAW_CLIP_LOAD *load);
 
 /* $XDG_CACHE_HOME/ctui-daw/resampled (else ~/.cache/...) into buf; 0
  * when neither is set or it doesn't fit */

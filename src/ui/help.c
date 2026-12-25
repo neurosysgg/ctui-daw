@@ -482,58 +482,70 @@ static const SECTION SECTIONS[] = {
 };
 
 /* a row's command(s) not at their defaults */
-static int rebound(const DAW_ACTMAP *km, int act) {
+static int rebound(const DAW_ACTMAP *actmap, int act) {
   for (; act; act >>= 8) {
-    if (!daw_actmap_is_default(km, (act & 0xff) - 1)) {
+    if (!daw_actmap_is_default(actmap, (act & 0xff) - 1)) {
       return 1;
     }
   }
+
   return 0;
 }
 
 /* the row's command(s) keys as they are ("—" for none) */
-static void keys_of(const DAW_ACTMAP *km, int act, char *out, size_t cap) {
+static void keys_of(const DAW_ACTMAP *actmap, int act, char *out, size_t cap) {
   out[0] = '\0';
   for (; act; act >>= 8) {
     char one[64];
-    daw_actmap_text(km, (act & 0xff) - 1, 0, one, sizeof one);
+    daw_actmap_text(actmap, (act & 0xff) - 1, 0, one, sizeof one);
     const size_t at = strlen(out);
+
     snprintf(out + at, cap - at, "%s%s", at ? "  " : "", one[0] ? one : "—");
   }
 }
 
-int daw_help_lines(DAW_HELP_LINE *out, int cap, const DAW_ACTMAP *km) {
-  int n = 0;
+int daw_help_lines(DAW_HELP_LINE *out, int cap, const DAW_ACTMAP *actmap) {
+  int count = 0;
   for (size_t s = 0; s < sizeof SECTIONS / sizeof *SECTIONS; s++) {
-    if (n < cap) {
-      out[n++] = (DAW_HELP_LINE){.header = 1, .what = SECTIONS[s].name};
+    if (count < cap) {
+      out[count++] = (DAW_HELP_LINE){.header = 1, .what = SECTIONS[s].name};
     }
-    for (int i = 0; i < SECTIONS[s].count && n < cap; i++) {
-      const ITEM *it = &SECTIONS[s].items[i];
-      out[n] = (DAW_HELP_LINE){.what = it->what};
-      snprintf(out[n].keys, sizeof out[n].keys, "%s", it->keys);
-      if (km && rebound(km, it->act)) {
-        keys_of(km, it->act, out[n].keys, sizeof out[n].keys);
+
+    for (int i = 0; i < SECTIONS[s].count && count < cap; i++) {
+      const ITEM *item = &SECTIONS[s].items[i];
+      out[count] = (DAW_HELP_LINE){.what = item->what};
+      snprintf(out[count].keys, sizeof out[count].keys, "%s", item->keys);
+
+      if (actmap && rebound(actmap, item->act)) {
+        keys_of(actmap, item->act, out[count].keys, sizeof out[count].keys);
       }
-      n++;
+
+      count++;
     }
   }
-  return n;
+
+  return count;
 }
 
-int daw_help_split(const DAW_HELP_LINE *lines, int n) {
-  int best = n, best_h = daw_help_rows(lines, 0, n);
-  for (int i = 1; i < n; i++) {
+int daw_help_split(const DAW_HELP_LINE *lines, int count) {
+  int best = count;
+  int best_h = daw_help_rows(lines, 0, count);
+
+  for (int i = 1; i < count; i++) {
     if (!lines[i].header) {
       continue;
     }
-    int l = daw_help_rows(lines, 0, i), r = daw_help_rows(lines, i, n);
-    int h = l > r ? l : r;
+
+    int rows = daw_help_rows(lines, 0, i);
+    int rows_at = daw_help_rows(lines, i, count);
+    int h = rows > rows_at ? rows : rows_at;
+
     if (h < best_h) {
       best_h = h;
       best = i;
     }
   }
+
   return best;
 }
 
@@ -542,45 +554,52 @@ int daw_help_rows(const DAW_HELP_LINE *lines, int from, int to) {
   for (int i = from; i < to; i++) {
     rows += 1 + (lines[i].header && i > from);
   }
+
   return rows;
 }
 
-int daw_help_width(const char *s) {
+int daw_help_width(const char *text) {
   int w = 0;
-  for (; *s; s++) {
-    w += ((unsigned char)*s & 0xc0) != 0x80;
+  for (; *text; text++) {
+    w += ((unsigned char)*text & 0xc0) != 0x80;
   }
+
   return w;
 }
 
-void daw_help_place(const DAW_HELP_LINE *lines, int n, const char *hint,
+void daw_help_place(const DAW_HELP_LINE *lines, int count, const char *hint,
                     int max_w, int max_h, DAW_HELP_BOX *box) {
   box->keys_w = 0;
-  for (int i = 0; i < n; i++) {
-    int k = daw_help_width(lines[i].keys);
-    box->keys_w = !lines[i].header && k > box->keys_w ? k : box->keys_w;
+  for (int i = 0; i < count; i++) {
+    int width = daw_help_width(lines[i].keys);
+    box->keys_w = !lines[i].header && width > box->keys_w ? width : box->keys_w;
   }
+
   box->col_w = 0;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < count; i++) {
     int w =
         daw_help_width(lines[i].what) + (lines[i].header ? 0 : box->keys_w + 2);
     box->col_w = w > box->col_w ? w : box->col_w;
   }
+
   /* one column while it fits the height, two while they fit the width */
-  int one = daw_help_rows(lines, 0, n);
-  box->split = n;
+  int one = daw_help_rows(lines, 0, count);
+  box->split = count;
   box->total = one;
   int content = box->col_w;
+
   if (one + DAW_HELP_CHROME > max_h &&
       2 * box->col_w + DAW_HELP_GAP + 4 <= max_w) {
-    box->split = daw_help_split(lines, n);
-    int l = daw_help_rows(lines, 0, box->split);
-    int r = daw_help_rows(lines, box->split, n);
-    box->total = l > r ? l : r;
+    box->split = daw_help_split(lines, count);
+    int rows = daw_help_rows(lines, 0, box->split);
+    int rows_at = daw_help_rows(lines, box->split, count);
+
+    box->total = rows > rows_at ? rows : rows_at;
     content = 2 * box->col_w + DAW_HELP_GAP;
   }
-  int hw = daw_help_width(hint);
-  content = hw > content ? hw : content;
+
+  int width = daw_help_width(hint);
+  content = width > content ? width : content;
   /* a cell of padding inside each border */
   box->w = content + 4 < max_w ? content + 4 : max_w;
   box->h = box->total + DAW_HELP_CHROME < max_h ? box->total + DAW_HELP_CHROME

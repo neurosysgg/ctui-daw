@@ -11,9 +11,9 @@ static const char *const SHAPE_LABELS[DUCK_SHAPES_N] = {"drawn"};
 static const char *const GROUPS[] = {"Cycle", "Key", "Curve"};
 enum { G_DUCK, G_KEY, G_CURVE, G_TABLE /* the matrix's: no knobs */ };
 
-#define POINT(i)                                                               \
-  {100 + 3 * (i) - 2,                                                          \
-   "p" #i " x",                                                                \
+#define POINT(point)                                                           \
+  {100 + 3 * (point) - 2,                                                      \
+   "p" #point " x",                                                            \
    "",                                                                         \
    0.0f,                                                                       \
    1.0f,                                                                       \
@@ -23,8 +23,8 @@ enum { G_DUCK, G_KEY, G_CURVE, G_TABLE /* the matrix's: no knobs */ };
    DAW_PARAM_EDITOR,                                                           \
    G_CURVE,                                                                    \
    NULL},                                                                      \
-      {100 + 3 * (i) - 1,                                                      \
-       "p" #i " y",                                                            \
+      {100 + 3 * (point) - 1,                                                  \
+       "p" #point " y",                                                        \
        "",                                                                     \
        -1.0f,                                                                  \
        1.0f,                                                                   \
@@ -35,10 +35,11 @@ enum { G_DUCK, G_KEY, G_CURVE, G_TABLE /* the matrix's: no knobs */ };
        G_CURVE,                                                                \
        NULL},                                                                  \
   {                                                                            \
-    100 + 3 * (i), "p" #i " curve", "", -1.0f, 1.0f, 0.0f, DAW_SCALE_LINEAR,   \
-        NULL, DAW_PARAM_EDITOR, G_CURVE, NULL                                  \
+    100 + 3 * (point), "p" #point " curve", "", -1.0f, 1.0f, 0.0f,             \
+        DAW_SCALE_LINEAR, NULL, DAW_PARAM_EDITOR, G_CURVE, NULL                \
   }
-#define POINTS4(a) POINT(a), POINT(a + 1), POINT(a + 2), POINT(a + 3)
+#define POINTS4(first)                                                         \
+  POINT(first), POINT(first + 1), POINT(first + 2), POINT(first + 3)
 
 static const DAW_PARAM_INFO INFO[DUCK_PARAMS] = {
     {1, "depth", "%", 0.0f, 100.0f, 100.0f, DAW_SCALE_LINEAR, NULL,
@@ -102,104 +103,125 @@ typedef struct {
   const float *io, *key; /* the block's start, its key's */
 } DUCK;
 
-static size_t duck_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t duck_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(DUCK);
 }
 
-static void retune(DUCK *d) {
-  udsp_onset_set(&d->onset, (float)d->rate, d->p[DUCK_THRESHOLD], 6.0f,
-                 d->p[DUCK_GUARD]);
+static void retune(DUCK *duck) {
+  udsp_onset_set(&duck->onset, (float)duck->rate, duck->p[DUCK_THRESHOLD], 6.0f,
+                 duck->p[DUCK_GUARD]);
 }
 
-static void duck_set(void *st, uint32_t i, float v) {
-  DUCK *d = st;
+static void duck_set(void *state, uint32_t i, float value) {
+  DUCK *duck = state;
   if (i >= DUCK_PARAMS) {
     return;
   }
-  d->p[i] = v;
+
+  duck->p[i] = value;
   if (i == DUCK_THRESHOLD || i == DUCK_GUARD) {
-    retune(d);
-  } else if (i == DUCK_DEPTH) {
-    daw_fx_glide(&d->depth, v * 0.01f, d->live);
+    retune(duck);
+  }
+
+  else if (i == DUCK_DEPTH) {
+    daw_fx_glide(&duck->depth, value * 0.01f, duck->live);
   }
 }
 
-static void duck_init(void *st, const DAW_SETUP *s, const void *data) {
+static void duck_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  DUCK *d = st;
-  d->rate = s->rate;
-  d->t = 1.0;
+  DUCK *duck = state;
+
+  duck->rate = setup->rate;
+  duck->t = 1.0;
+
   for (uint32_t i = 0; i < DUCK_PARAMS; i++) {
-    d->p[i] = INFO[i].def;
+    duck->p[i] = INFO[i].def;
   }
-  udsp_onset_init(&d->onset, (float)s->rate);
-  udsp_smooth_init(&d->depth, 1.0f, daw_fx_smooth_frames(s->rate));
-  retune(d);
+
+  udsp_onset_init(&duck->onset, (float)setup->rate);
+  udsp_smooth_init(&duck->depth, 1.0f, daw_fx_smooth_frames(setup->rate));
+  retune(duck);
 }
 
 /* the curve's level (0..1) at t; past its last point (t >= 1 too) that
  * point's; no points: unity */
-static float level_at(const DUCK *d, double t) {
-  int n = (int)d->p[DUCK_POINTS];
-  n = n > DUCK_MAX_POINTS ? DUCK_MAX_POINTS : n;
-  if (n < 1) {
+static float level_at(const DUCK *duck, double t) {
+  int count = (int)duck->p[DUCK_POINTS];
+  count = count > DUCK_MAX_POINTS ? DUCK_MAX_POINTS : count;
+
+  if (count < 1) {
     return 1.0f;
   }
-  const float *last = &d->p[DUCK_POINTS + 1 + 3 * (n - 1)];
+
+  const float *last = &duck->p[DUCK_POINTS + 1 + 3 * (count - 1)];
   const float y = t >= last[0] || t >= 1.0
                       ? last[1]
-                      : daw_synth_points_at(d->p, DUCK_POINTS, t);
+                      : daw_synth_points_at(duck->p, DUCK_POINTS, t);
   const float l = (y + 1.0f) * 0.5f;
+
   return l < 0.0f ? 0.0f : l > 1.0f ? 1.0f : l;
 }
 
-static void duck_render(void *st, float *io, uint32_t frames) {
-  DUCK *d = st;
-  const float *key = d->key ? d->key + (io - d->io) : NULL;
+static void duck_render(void *state, float *io, uint32_t frames) {
+  DUCK *duck = state;
+  const float *key = duck->key ? duck->key + (io - duck->io) : NULL;
   uint32_t on[64];
-  const size_t n_on = key ? udsp_onset_run(&d->onset, key, frames, on, 64) : 0;
+  const size_t n_on =
+      key ? udsp_onset_run(&duck->onset, key, frames, on, 64) : 0;
   double len;
-  if (d->p[DUCK_SYNC] >= 0.5f) {
-    len = daw_mod_div_beats((int)d->p[DUCK_DIV]) * 60.0 / d->bpm * d->rate;
-  } else {
-    len = d->p[DUCK_LENGTH] * 0.001 * d->rate;
+
+  if (duck->p[DUCK_SYNC] >= 0.5f) {
+    len = daw_mod_div_beats((int)duck->p[DUCK_DIV]) * 60.0 / duck->bpm *
+          duck->rate;
   }
+
+  else {
+    len = duck->p[DUCK_LENGTH] * 0.001 * duck->rate;
+  }
+
   const double dt = len >= 1.0 ? 1.0 / len : 1.0;
   size_t next = 0;
+
   for (uint32_t i = 0; i < frames; i++) {
     if (next < n_on && on[next] == i) {
-      d->t = 0.0;
+      duck->t = 0.0;
       next++;
     }
-    const float l = level_at(d, d->t);
-    const float a = udsp_smooth_next(&d->depth);
-    const float g = 1.0f - a * (1.0f - l);
-    io[2 * i] *= g;
-    io[2 * i + 1] *= g;
-    if (d->t < 1.0) {
-      d->t += dt;
-      d->t = d->t > 1.0 ? 1.0 : d->t;
+
+    const float l = level_at(duck, duck->t);
+    const float a = udsp_smooth_next(&duck->depth);
+    const float gain = 1.0f - a * (1.0f - l);
+
+    io[2 * i] *= gain;
+    io[2 * i + 1] *= gain;
+
+    if (duck->t < 1.0) {
+      duck->t += dt;
+      duck->t = duck->t > 1.0 ? 1.0 : duck->t;
     }
   }
 }
 
 static const DAW_SPLIT SPLIT_AT = {duck_set, NULL, duck_render, NULL};
 
-static void duck_process(void *st, const DAW_PROCESS *p) {
-  DUCK *d = st;
-  const DAW_BUS *key = daw_process_input(p, 1);
-  d->live = 1;
-  d->io = p->io;
-  d->key = key ? key->data : NULL;
-  d->bpm = p->transport && p->transport->bpm > 0 ? p->transport->bpm : 120.0;
-  daw_process_split(st, p, &SPLIT_AT);
+static void duck_process(void *state, const DAW_PROCESS *proc) {
+  DUCK *duck = state;
+  const DAW_BUS *key = daw_process_input(proc, 1);
+
+  duck->live = 1;
+  duck->io = proc->io;
+  duck->key = key ? key->data : NULL;
+  duck->bpm = proc->transport && proc->transport->bpm > 0 ? proc->transport->bpm
+                                                          : 120.0;
+  daw_process_split(state, proc, &SPLIT_AT);
 }
 
 /* a matrix only for its curve's view (the LFO editor's): no rows, nothing
  * a source dropped on a knob would move */
-static uint32_t no_row(int r) {
-  (void)r;
+static uint32_t no_row(int row) {
+  (void)row;
   return 0;
 }
 static int no_dst(uint32_t param) {

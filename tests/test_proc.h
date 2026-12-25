@@ -21,9 +21,11 @@ static inline void daw_test_nt(int pid, const char *name) {
   HANDLE h = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, (DWORD)pid);
   LONG(NTAPI * f)(HANDLE) = (LONG(NTAPI *)(HANDLE))(
       void (*)(void))GetProcAddress(GetModuleHandleW(L"ntdll.dll"), name);
+
   if (h && f) {
     f(h);
   }
+
   if (h) {
     CloseHandle(h);
   }

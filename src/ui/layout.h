@@ -141,21 +141,21 @@ typedef struct {
   int axis, pair, node, draw;
 } DAW_UI_SLOT;
 
-static inline int daw_ui_slot_w(const DAW_UI_SLOT *s) {
-  return s->w ? s->w : DAW_UI_SLOT_W;
+static inline int daw_ui_slot_w(const DAW_UI_SLOT *slot) {
+  return slot->w ? slot->w : DAW_UI_SLOT_W;
 }
 
 /* a knob or a handle: a parameter of its own the menus, the matrix and the
  * macros take as a knob's */
-static inline int daw_ui_slot_knob(const DAW_UI_SLOT *s) {
-  return s->kind == DAW_UI_SLOT_KNOB || s->kind == DAW_UI_SLOT_HANDLE;
+static inline int daw_ui_slot_knob(const DAW_UI_SLOT *slot) {
+  return slot->kind == DAW_UI_SLOT_KNOB || slot->kind == DAW_UI_SLOT_HANDLE;
 }
 
-/* a handle's place along its track for the value v: 0 its first column,
+/* a handle's place along its track for the `value`: 0 its first column,
  * w - 1 its last (fractional, clamped; axis 1: its bottom row, h - 1 its
  * top); and the value at x */
-double daw_ui_handle_x(const DAW_UI_SLOT *s, float v);
-float daw_ui_handle_value(const DAW_UI_SLOT *s, double x);
+double daw_ui_handle_x(const DAW_UI_SLOT *slot, float value);
+float daw_ui_handle_value(const DAW_UI_SLOT *slot, double x);
 
 typedef struct {
   DAW_UI_PANEL panel[DAW_UI_PANELS];
@@ -179,7 +179,7 @@ typedef int (*DAW_UI_SHOWN)(void *user, const DAW_DEVICE *rack);
  * to the project's returns it reaches). A drum rack's pad or return shown gets
  * one too, inside the rack after its devices (a pad's sends to the rack's
  * returns), and the rack lists its returns under its pads. */
-void daw_ui_layout(DAW_UI_LAYOUT *lo, DAW_CHAIN *c, int knob_rows,
+void daw_ui_layout(DAW_UI_LAYOUT *layout, DAW_CHAIN *the_chain, int knob_rows,
                    DAW_UI_SHOWN shown, void *user, int with_mixer,
                    uint32_t sends);
 
@@ -194,7 +194,7 @@ enum {
 #define daw_ui_send_param daw_mixer_params[DAW_MIXER_SEND]
 
 /* what a knob shows: the short name, else the name */
-const char *daw_ui_label(const DAW_PARAM_INFO *p);
+const char *daw_ui_label(const DAW_PARAM_INFO *info);
 
 /* a plugin's panel (decided, d6c2: Ableton's Configure): the
  * knobs are the parameters picked (DAW_DEVICE.shown), or -- not
@@ -202,17 +202,17 @@ const char *daw_ui_label(const DAW_PARAM_INFO *p);
  * fewer, none for a bigger one (its list picks them) */
 #define DAW_UI_CONFIGURE_ALL 32
 /* whether parameter i could be a knob (not hidden, not an editor's) */
-int daw_ui_knobbable(const DAW_DEVICE *d, uint32_t i);
+int daw_ui_knobbable(const DAW_DEVICE *device, uint32_t i);
 /* a plugin device's knobs, in order, into out (cap at most); their count */
-int daw_ui_plugin_knobs(const DAW_DEVICE *d, uint32_t *out, int cap);
+int daw_ui_plugin_knobs(const DAW_DEVICE *device, uint32_t *out, int cap);
 
 /* slot i's parameter and its value, a device's or a mixer's */
-const DAW_PARAM_INFO *daw_ui_slot_info(const DAW_UI_LAYOUT *lo, int i);
-float daw_ui_slot_value(const DAW_UI_LAYOUT *lo, int i);
+const DAW_PARAM_INFO *daw_ui_slot_info(const DAW_UI_LAYOUT *layout, int i);
+float daw_ui_slot_value(const DAW_UI_LAYOUT *layout, int i);
 /* sets it in the model (clamped): 0 unchanged, 1 a device's parameter
  * (daw_engine_param takes it live), 2 the song must be built again (a
  * mixer's, a rack's selector: applied when a plan is built) */
-int daw_ui_slot_set(const DAW_UI_LAYOUT *lo, int i, float v);
+int daw_ui_slot_set(const DAW_UI_LAYOUT *layout, int i, float value);
 /* a mixer's volume in dB <-> its gain */
 float daw_ui_gain_db(float gain);
 float daw_ui_db_gain(float db);
@@ -258,21 +258,21 @@ int daw_ui_rack_knobs(const DAW_DEVICE *rack);
 
 /* what's at the chain area's cell (row, col); the innermost panel; of the
  * handles sharing a track, the nearest */
-DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *lo, int row, int col);
+DAW_UI_HIT daw_ui_hit(const DAW_UI_LAYOUT *layout, int row, int col);
 
 /* d's panel, -1 when it isn't laid out */
-int daw_ui_panel_of(const DAW_UI_LAYOUT *lo, const DAW_DEVICE *d);
+int daw_ui_panel_of(const DAW_UI_LAYOUT *layout, const DAW_DEVICE *device);
 /* c's device at index from dragged to column col: the index it'd take --
  * the place of the device there, the nearest it can go to among its own
  * kind; from: it stays --, and in *mark the column a line shows it at */
-size_t daw_ui_drop(const DAW_UI_LAYOUT *lo, const DAW_CHAIN *c, size_t from,
-                   int col, int *mark);
+size_t daw_ui_drop(const DAW_UI_LAYOUT *layout, const DAW_CHAIN *chain,
+                   size_t from, int col, int *mark);
 
 /* a drum rack's pad on note: its chain's index, -1 none */
 int daw_ui_pad_chain(const DAW_DEVICE *rack, int note);
 /* the pad at a grid cell (gx 0..3 from the left, gy rows from the top)
- * of panel p: its note */
-int daw_ui_pad_note(const DAW_UI_PANEL *p, int gx, int gy);
+ * of `panel`: its note */
+int daw_ui_pad_note(const DAW_UI_PANEL *panel, int gx, int gy);
 
 /* --- editing ------------------------------------------------------------ */
 
@@ -288,37 +288,37 @@ int daw_ui_instruments(const DAW_DEVICE_TYPE **out, int cap);
 /* the MIDI effects (d11), in the registry's order, then the MIDI Effect
  * Rack: how many into out */
 int daw_ui_midi_effects(const DAW_DEVICE_TYPE **out, int cap);
-/* where a MIDI effect goes in c: past the ones at its head, before its
+/* where a MIDI effect goes in `chain`: past the ones at its head, before its
  * instrument */
-size_t daw_ui_midi_end(const DAW_CHAIN *c);
-/* whether chain c plays notes: a MIDI track's, an instrument or drum
+size_t daw_ui_midi_end(const DAW_CHAIN *chain);
+/* whether `chain` plays notes: a MIDI track's, an instrument or drum
  * rack's chain (not its returns) -- what MIDI effects can go into */
-int daw_ui_takes_notes(DAW_PROJECT *p, DAW_CHAIN *c);
-/* whether c is a MIDI Effect Rack's chain: MIDI effects only (d11b) */
-int daw_ui_midi_chain(DAW_PROJECT *p, DAW_CHAIN *c);
-/* whether chain c starts with an instrument (or an instrument rack),
+int daw_ui_takes_notes(DAW_PROJECT *project, DAW_CHAIN *chain);
+/* whether `chain` is a MIDI Effect Rack's chain: MIDI effects only (d11b) */
+int daw_ui_midi_chain(DAW_PROJECT *project, DAW_CHAIN *chain);
+/* whether `chain` starts with an instrument (or an instrument rack),
  * past its MIDI effects */
-int daw_ui_has_instrument(const DAW_CHAIN *c);
+int daw_ui_has_instrument(const DAW_CHAIN *chain);
 
 /* d's first aux input's route (its bus in *bus), NULL if it has none */
-DAW_ROUTE *daw_ui_route(DAW_DEVICE *d, uint32_t *bus);
-const DAW_TRACK *daw_ui_track_by_id(const DAW_PROJECT *p, uint32_t id);
+DAW_ROUTE *daw_ui_route(DAW_DEVICE *device, uint32_t *bus);
+const DAW_TRACK *daw_ui_track_by_id(const DAW_PROJECT *project, uint32_t id);
 /* the sidechain source after the one with id `from` (0 none): the
  * tracks in order but `own` (the device's track's index, -1 the
  * master's) and the returns (they play after every send: none keys),
  * then none again */
-uint32_t daw_ui_route_next(const DAW_PROJECT *p, uint32_t from, int own);
+uint32_t daw_ui_route_next(const DAW_PROJECT *project, uint32_t from, int own);
 
 /* --- knobs -------------------------------------------------------------- */
 
 /* a parameter's value after a drag of dy px (up is negative) from where
  * its knob's travel was norm0: range px for the whole travel, ten times
  * that with fine (shift) */
-float daw_ui_drag(const DAW_PARAM_INFO *p, double norm0, int dy, int range,
+float daw_ui_drag(const DAW_PARAM_INFO *info, double norm0, int dy, int range,
                   int fine);
 /* a step up (dir 1) or down (-1): a whole one for a discrete parameter,
  * else 1 % of the travel (0.1 % fine) */
-float daw_ui_step(const DAW_PARAM_INFO *p, float value, int dir, int fine);
+float daw_ui_step(const DAW_PARAM_INFO *info, float value, int dir, int fine);
 /* a level as cols cells of eighths blocks ("███▌  "), into buf (UTF-8) */
 void daw_ui_bar(char *buf, size_t cap, double norm, int cols);
 

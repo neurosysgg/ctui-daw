@@ -28,12 +28,12 @@ typedef struct {
 } DAW_LATENCY;
 
 /* clicks of them a beat (rate / 2) apart; 0 out of memory */
-int daw_latency_init(DAW_LATENCY *m, uint32_t rate, uint32_t clicks);
-void daw_latency_fini(DAW_LATENCY *m);
+int daw_latency_init(DAW_LATENCY *latency, uint32_t rate, uint32_t clicks);
+void daw_latency_fini(DAW_LATENCY *latency);
 
 /* realtime: a cycle -- out (interleaved stereo) overwritten, in (NULL
  * silent) kept */
-void daw_latency_cycle(DAW_LATENCY *m, float *out, uint32_t frames,
+void daw_latency_cycle(DAW_LATENCY *latency, float *out, uint32_t frames,
                        const float *in);
 
 typedef struct {
@@ -43,6 +43,6 @@ typedef struct {
 } DAW_LATENCY_RESULT;
 
 /* after done */
-DAW_LATENCY_RESULT daw_latency_result(const DAW_LATENCY *m);
+DAW_LATENCY_RESULT daw_latency_result(const DAW_LATENCY *latency);
 
 #endif

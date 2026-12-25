@@ -27,12 +27,12 @@ typedef enum {
   DAW_PICK_CATS
 } DAW_PICK_CAT;
 
-const char *daw_pick_cat_name(DAW_PICK_CAT c);
+const char *daw_pick_cat_name(DAW_PICK_CAT category);
 /* its label in a menu (an accelerator, && for &) */
-const char *daw_pick_cat_menu(DAW_PICK_CAT c);
+const char *daw_pick_cat_menu(DAW_PICK_CAT category);
 /* a built-in's category, by its id (a MIDI effect's by its role);
  * DAW_PICK_OTHER for one the table doesn't know */
-DAW_PICK_CAT daw_pick_cat_of(const DAW_DEVICE_TYPE *t);
+DAW_PICK_CAT daw_pick_cat_of(const DAW_DEVICE_TYPE *type);
 /* a plugin's, from its VST3 subcategories ("Fx|Dynamics|Stereo") */
 DAW_PICK_CAT daw_pick_cat_of_sub(const char *sub, int instrument);
 
@@ -65,32 +65,32 @@ typedef struct {
   int sel, top; /* the cursor's row, the first row shown */
 } DAW_PICKER;
 
-void daw_picker_free(DAW_PICKER *pk);
+void daw_picker_free(DAW_PICKER *picker);
 /* the entries gone (the folds kept), the search empty */
-void daw_picker_clear(DAW_PICKER *pk);
+void daw_picker_clear(DAW_PICKER *picker);
 /* an entry more; 0 out of memory */
-int daw_picker_add(DAW_PICKER *pk, const DAW_DEVICE_TYPE *t, const char *vendor,
-                   DAW_PICK_CAT cat, int instrument);
+int daw_picker_add(DAW_PICKER *picker, const DAW_DEVICE_TYPE *type,
+                   const char *vendor, DAW_PICK_CAT category, int instrument);
 /* the entries in order (category, ours first, name), the rows made, the
- * cursor on the row of the entry for t if it's shown, else the first
+ * cursor on the row of the entry for `type` if it's shown, else the first
  * row; 0 out of memory */
-int daw_picker_done(DAW_PICKER *pk, const DAW_DEVICE_TYPE *t);
+int daw_picker_done(DAW_PICKER *picker, const DAW_DEVICE_TYPE *type);
 /* the rows again (a fold, the search changed): the cursor on the same
  * entry, else its category's heading, else the first item (a search) */
-int daw_picker_layout(DAW_PICKER *pk);
+int daw_picker_layout(DAW_PICKER *picker);
 
 /* the entry under the cursor, NULL on a heading */
-const DAW_PICK_ENTRY *daw_picker_current(const DAW_PICKER *pk);
+const DAW_PICK_ENTRY *daw_picker_current(const DAW_PICKER *picker);
 /* the cursor up or down a row (separators skipped), wrapping */
-void daw_picker_move(DAW_PICKER *pk, int dir);
+void daw_picker_move(DAW_PICKER *picker, int dir);
 /* a category folded (0), unfolded (1) or switched (-1); the cursor on
  * its heading */
-void daw_picker_fold(DAW_PICKER *pk, DAW_PICK_CAT c, int open);
+void daw_picker_fold(DAW_PICKER *picker, DAW_PICK_CAT category, int open);
 /* the search's text: a character more (1), one less (-1 for the last;
  * 0 when empty) */
-void daw_picker_type(DAW_PICKER *pk, char ch);
-int daw_picker_erase(DAW_PICKER *pk);
-/* the rows shown in vis keeping the cursor among them (top moved) */
-void daw_picker_scroll(DAW_PICKER *pk, int vis);
+void daw_picker_type(DAW_PICKER *picker, char ch);
+int daw_picker_erase(DAW_PICKER *picker);
+/* the rows shown in `visible` keeping the cursor among them (top moved) */
+void daw_picker_scroll(DAW_PICKER *picker, int visible);
 
 #endif

@@ -35,17 +35,17 @@ int daw_fm_smoothed(uint32_t i);
 #define OCT_CUTOFF 9.965784284662087 /* 20 .. 20000 Hz */
 #define OCT_RATE 9.643856189774724   /* 0.05 .. 40 Hz */
 
-/* the matrix's row r's first parameter (its source; then destination,
+/* the matrix's row `row`'s first parameter (its source; then destination,
  * amount) */
-static inline uint32_t daw_fm_mod_row(int r) {
-  return (uint32_t)(FM_MOD1_SRC + 3 * r);
+static inline uint32_t daw_fm_mod_row(int row) {
+  return (uint32_t)(FM_MOD1_SRC + 3 * row);
 }
 
 /* the type's slots (fm.c's) */
-size_t daw_fm_size(const DAW_SETUP *s);
-void daw_fm_init(void *st, const DAW_SETUP *setup, const void *data);
-void daw_fm_set(void *st, uint32_t i, float x);
-void daw_fm_process(void *st, const DAW_PROCESS *p);
-uint32_t daw_fm_tail(const void *st);
+size_t daw_fm_size(const DAW_SETUP *setup);
+void daw_fm_init(void *state, const DAW_SETUP *setup, const void *data);
+void daw_fm_set(void *state, uint32_t i, float x);
+void daw_fm_process(void *state, const DAW_PROCESS *proc);
+uint32_t daw_fm_tail(const void *state);
 
 #endif

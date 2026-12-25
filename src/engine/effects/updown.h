@@ -49,7 +49,7 @@ extern const DAW_DEVICE_TYPE daw_updown_type;
 
 /* its meter and its static curve (dynamics.h's daw_dynamics_read and
  * daw_dynamics_curve) */
-void daw_updown_read(const void *st, DAW_DYN_READING *out);
+void daw_updown_read(const void *state, DAW_DYN_READING *out);
 float daw_updown_curve(const float *params, float in_db);
 
 #endif

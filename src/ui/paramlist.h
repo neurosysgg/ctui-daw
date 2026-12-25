@@ -30,16 +30,16 @@ typedef struct {
 } DAW_UI_PLIST;
 
 /* d's list, unfiltered; 0 out of memory */
-int daw_ui_plist_open(DAW_UI_PLIST *l, const DAW_DEVICE *d);
-void daw_ui_plist_free(DAW_UI_PLIST *l);
+int daw_ui_plist_open(DAW_UI_PLIST *plist, const DAW_DEVICE *device);
+void daw_ui_plist_free(DAW_UI_PLIST *plist);
 /* listed again for filter, the cursor on the parameter it was on when
  * it's still there (else the first) */
-int daw_ui_plist_filter(DAW_UI_PLIST *l, const char *filter);
+int daw_ui_plist_filter(DAW_UI_PLIST *plist, const char *filter);
 /* the cursor moved by delta parameters, kept in rows rows of view */
-void daw_ui_plist_move(DAW_UI_PLIST *l, int delta, int rows);
+void daw_ui_plist_move(DAW_UI_PLIST *plist, int delta, int rows);
 /* the cursor's parameter, -1 when nothing's listed */
-int daw_ui_plist_param(const DAW_UI_PLIST *l);
-/* the cursor onto row r (a click), when it's a parameter's; 1 if so */
-int daw_ui_plist_at(DAW_UI_PLIST *l, int r);
+int daw_ui_plist_param(const DAW_UI_PLIST *plist);
+/* the cursor onto `row` (a click), when it's a parameter's; 1 if so */
+int daw_ui_plist_at(DAW_UI_PLIST *plist, int row);
 
 #endif

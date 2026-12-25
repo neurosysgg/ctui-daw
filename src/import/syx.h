@@ -22,15 +22,16 @@ typedef struct {
   size_t dropped; /* messages cut short or too long */
 } DAW_SYX;
 
-/* n bytes' messages into out (freed with daw_syx_free); 0 out of memory */
-int daw_syx_parse(const uint8_t *b, size_t n, DAW_SYX *out);
+/* `byte_len` bytes' messages into out (freed with daw_syx_free); 0 out of
+ * memory */
+int daw_syx_parse(const uint8_t *bytes, size_t byte_len, DAW_SYX *out);
 /* a file's; 0 with the reason in err (none in it is a reason too) */
 int daw_syx_read(const char *path, DAW_SYX *out, char *err, size_t errlen);
-void daw_syx_free(DAW_SYX *s);
+void daw_syx_free(DAW_SYX *syx);
 
-/* n bytes (messages one after another) written whole to path; 0 with the
+/* `len` bytes (messages one after another) written whole to path; 0 with the
  * reason in err */
-int daw_syx_write(const char *path, const uint8_t *b, size_t n, char *err,
+int daw_syx_write(const char *path, const uint8_t *bytes, size_t len, char *err,
                   size_t errlen);
 
 /* a message's maker as the MIDI spec numbers it: "41" (Roland), "00 20

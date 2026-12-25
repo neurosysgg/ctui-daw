@@ -49,23 +49,23 @@ typedef struct {
 void daw_projects_root(const char *configured, char *out, size_t cap);
 
 /* path listed (root, or a group below it), the cursor on the entry
- * named select (NULL: the first); 0 if it can't be read (l empty) */
-int daw_projects_open(DAW_PROJECTS *l, const char *root, const char *path,
-                      const char *select);
-void daw_projects_free(DAW_PROJECTS *l);
+ * named select (NULL: the first); 0 if it can't be read (`projects` empty) */
+int daw_projects_open(DAW_PROJECTS *projects, const char *root,
+                      const char *path, const char *select);
+void daw_projects_free(DAW_PROJECTS *projects);
 
 /* the list again, the cursor kept on the same name */
-void daw_projects_refresh(DAW_PROJECTS *l);
+void daw_projects_refresh(DAW_PROJECTS *projects);
 /* sorted by date or name, the cursor kept */
-void daw_projects_sort(DAW_PROJECTS *l, int sort);
+void daw_projects_sort(DAW_PROJECTS *projects, int sort);
 
 /* the cursor delta rows on, rows shown at a time (the scroll follows) */
-void daw_projects_move(DAW_PROJECTS *l, int delta, int rows);
+void daw_projects_move(DAW_PROJECTS *projects, int delta, int rows);
 /* the entry under the cursor, NULL when the list is empty */
-const DAW_PROJ_ENTRY *daw_projects_selected(const DAW_PROJECTS *l);
+const DAW_PROJ_ENTRY *daw_projects_selected(const DAW_PROJECTS *projects);
 /* into the group under the cursor: 1, or 0 when it isn't one */
-int daw_projects_enter(DAW_PROJECTS *l);
+int daw_projects_enter(DAW_PROJECTS *projects);
 /* to the group above (the cursor on the one left): 1, 0 at the root */
-int daw_projects_up(DAW_PROJECTS *l);
+int daw_projects_up(DAW_PROJECTS *projects);
 
 #endif

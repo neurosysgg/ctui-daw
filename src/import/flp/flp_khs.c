@@ -19,60 +19,72 @@ static void to_report(void *user, const char *line) {
 }
 
 /* the import's hooks behind the builder's (files: DAW_FLP_FILES) */
-static DAW_SAMPLE *impulse(void *files, DAW_PROJECT *p, const char *path,
+static DAW_SAMPLE *impulse(void *files, DAW_PROJECT *project, const char *path,
                            int factory, char *err, size_t errlen) {
-  const DAW_FLP_FILES *f = files;
-  return f->impulse(f->user, p, path, factory, err, errlen);
+  const DAW_FLP_FILES *other_files = files;
+  return other_files->impulse(other_files->user, project, path, factory, err,
+                              errlen);
 }
 
 static char *keep(void *files, const char *name, const void *data, size_t len) {
-  const DAW_FLP_FILES *f = files;
-  return f->state(f->user, name, data, len);
+  const DAW_FLP_FILES *other_files = files;
+  return other_files->state(other_files->user, name, data, len);
 }
 
-int daw_flp_khs(FLP_BUILD *b, DAW_CHAIN *ch, const char *name, const uint8_t *p,
-                size_t n) {
-  DAW_KHS k;
+int daw_flp_khs(FLP_BUILD *build, DAW_CHAIN *chain, const char *name,
+                const uint8_t *bytes, size_t len) {
+  DAW_KHS khs;
   char err[256];
-  if (!daw_khs_read(&k, p, n, err, sizeof err)) {
-    daw_flp_report(b->doc, "%s (Kilohearts): its state unreadable (%s)", name,
-                   err);
+
+  if (!daw_khs_read(&khs, bytes, len, err, sizeof err)) {
+    daw_flp_report(build->doc, "%s (Kilohearts): its state unreadable (%s)",
+                   name, err);
     return 0;
   }
-  const DAW_KHS_MODULE *mod = daw_khs_module(k.type);
-  const DAW_FLP_FILES *f = b->files;
-  const int files = f && f->impulse && f->state;
-  DAW_KHS_BUILD kb = {.name = name,
-                      .report = to_report,
-                      .user = b->doc,
-                      .p = b->p,
-                      .bpm = daw_flp_start_bpm(b),
-                      .state = &k,
-                      .impulse = files ? impulse : NULL,
-                      .keep = files ? keep : NULL,
-                      .files = (void *)f};
-  DAW_DEVICE *d = mod && mod->kind != DAW_KHS_INSTRUMENT
-                      ? daw_khs_build(&kb, ch, k.model)
-                      : NULL;
-  if (kb.failed) {
-    daw_flp_failed(b);
+
+  const DAW_KHS_MODULE *module = daw_khs_module(khs.type);
+  const DAW_FLP_FILES *other_files = build->files;
+  const int files = other_files && other_files->impulse && other_files->state;
+  DAW_KHS_BUILD builder = {.name = name,
+                           .report = to_report,
+                           .user = build->doc,
+                           .p = build->p,
+                           .bpm = daw_flp_start_bpm(build),
+                           .state = &khs,
+                           .impulse = files ? impulse : NULL,
+                           .keep = files ? keep : NULL,
+                           .files = (void *)other_files};
+  DAW_DEVICE *device = module && module->kind != DAW_KHS_INSTRUMENT
+                           ? daw_khs_build(&builder, chain, khs.model)
+                           : NULL;
+
+  if (builder.failed) {
+    daw_flp_failed(build);
   }
-  if (d) {
-    daw_flp_native(b, d, FLP_NATIVE_KHS);
-    daw_flp_report(b->doc, "%s (Kilohearts' %s): %s", name, mod->name,
-                   kb.made ? kb.made : d->type->name);
-  } else if (!mod) {
-    daw_flp_report(b->doc, "%s (Kilohearts): an unknown module (%s)", name,
-                   k.type[0] ? k.type : "no type");
-  } else if (daw_khs_buildable(k.type)) {
-    daw_flp_report(b->doc, "%s (Kilohearts' %s): a placeholder", name,
-                   mod->name);
-  } else {
-    daw_flp_report(b->doc,
+
+  if (device) {
+    daw_flp_native(build, device, FLP_NATIVE_KHS);
+    daw_flp_report(build->doc, "%s (Kilohearts' %s): %s", name, module->name,
+                   builder.made ? builder.made : device->type->name);
+  }
+
+  else if (!module) {
+    daw_flp_report(build->doc, "%s (Kilohearts): an unknown module (%s)", name,
+                   khs.type[0] ? khs.type : "no type");
+  }
+
+  else if (daw_khs_buildable(khs.type)) {
+    daw_flp_report(build->doc, "%s (Kilohearts' %s): a placeholder", name,
+                   module->name);
+  }
+
+  else {
+    daw_flp_report(build->doc,
                    "%s (Kilohearts' %s): none of our devices for it yet: a "
                    "placeholder",
-                   name, mod->name);
+                   name, module->name);
   }
-  daw_khs_free(&k);
-  return d != NULL;
+
+  daw_khs_free(&khs);
+  return device != NULL;
 }

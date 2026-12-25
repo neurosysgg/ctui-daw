@@ -42,15 +42,15 @@ typedef struct {
 } DAW_MIX_VIEW;
 
 /* the strips for w x h cells, the selected track (its index) in view */
-void daw_mix_layout(DAW_MIX_VIEW *v, const DAW_PROJECT *p, int w, int h,
-                    int selected);
+void daw_mix_layout(DAW_MIX_VIEW *view, const DAW_PROJECT *project, int w,
+                    int h, int selected);
 
 /* the tracks shown as strips (folded groups' children out), in order:
  * their indices into out, how many; of the first cap tracks */
-int daw_mix_tracks(const DAW_PROJECT *p, int *out, int cap);
+int daw_mix_tracks(const DAW_PROJECT *project, int *out, int cap);
 
 /* the strip of track (-1 the master), -1 not shown */
-int daw_mix_strip_of(const DAW_MIX_VIEW *v, int track);
+int daw_mix_strip_of(const DAW_MIX_VIEW *view, int track);
 
 /* columns inside a strip */
 #define DAW_MIX_KNOB_COL 2  /* the pan knob, 4 wide */
@@ -83,8 +83,8 @@ typedef struct {
   int send;
 } DAW_MIX_HIT;
 
-DAW_MIX_HIT daw_mix_hit(const DAW_MIX_VIEW *v, const DAW_PROJECT *p, int row,
-                        int col);
+DAW_MIX_HIT daw_mix_hit(const DAW_MIX_VIEW *view, const DAW_PROJECT *project,
+                        int row, int col);
 
 /* A strip's held peak: the meter's highest LED stays HOLD_MS, then
  * falls to what plays; the number is the loudest since it was reset
@@ -98,17 +98,17 @@ typedef struct {
 } DAW_MIX_HOLD;
 
 /* peak now (linear) at now_ms: held updated */
-void daw_mix_hold(DAW_MIX_HOLD *h, float peak, long long now_ms);
-static inline int daw_mix_clipped(const DAW_MIX_HOLD *h) {
-  return h->top >= 1.0f;
+void daw_mix_hold(DAW_MIX_HOLD *hold, float peak, long long now_ms);
+static inline int daw_mix_clipped(const DAW_MIX_HOLD *hold) {
+  return hold->top >= 1.0f;
 }
 
 /* track i's name as a strip shows it: a return's after its letter ("A
  * Reverb"), -1 "Master" */
-void daw_mix_label(const DAW_PROJECT *p, int i, char *buf, size_t cap);
+void daw_mix_label(const DAW_PROJECT *project, int i, char *buf, size_t cap);
 /* where return i goes ("→ Master", "→ Bus": the group its output is
  * summed into); 0 (buf empty) when i isn't a return */
-int daw_mix_out_label(const DAW_PROJECT *p, int i, char *buf, size_t cap);
+int daw_mix_out_label(const DAW_PROJECT *project, int i, char *buf, size_t cap);
 
 /* a pan's text: "C", "37L", "100R" */
 void daw_mix_pan_text(float pan, char *buf, size_t cap);

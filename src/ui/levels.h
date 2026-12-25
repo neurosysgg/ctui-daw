@@ -26,8 +26,8 @@ typedef struct {
   float gain_lo, gain_hi; /* the gain's range */
 } DAW_UI_LEVELS;
 
-/* the levels pic of d's type: its handles; 0 when it isn't one */
-int daw_ui_levels(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+/* the levels `picture` of d's type: its handles; 0 when it isn't one */
+int daw_ui_levels(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                   DAW_UI_LEVELS *out);
 
 /* where the parts sit in a picture w x h cells, rows from its top (-1
@@ -41,14 +41,14 @@ typedef struct {
   int gain, balance;
   int col, w;
 } DAW_UI_LEVELS_GEO;
-void daw_ui_levels_geo(int w, int h, DAW_UI_LEVELS_GEO *g);
+void daw_ui_levels_geo(int w, int h, DAW_UI_LEVELS_GEO *levels_geo);
 
 /* a level's place (fractional, a cell's middle its whole number) across
- * the bars' n cells */
-double daw_ui_levels_x(float db, int n);
+ * the bars' `count` cells */
+double daw_ui_levels_x(float db, int count);
 
-/* a bar's fill for a level: eighths of a cell from its left, n cells */
-int daw_ui_levels_fill(float db, int n);
+/* a bar's fill for a level: eighths of a cell from its left, `count` cells */
+int daw_ui_levels_fill(float db, int count);
 
 /* the readings as shown, the screen's for each one on it: each peak held
  * and falling (dB; -INFINITY none) */
@@ -61,7 +61,7 @@ typedef struct {
 
 /* dt seconds on: state the instance's (NULL not playing: what's shown
  * falls away); asks the instance for half a second more of them */
-void daw_ui_levels_update(DAW_UI_LEVELS_SHOWN *v, const void *state,
+void daw_ui_levels_update(DAW_UI_LEVELS_SHOWN *levels_shown, const void *state,
                           uint32_t rate, double dt);
 
 /* what it's painted in: the well, the grid, a bar's unlit track, a
@@ -73,13 +73,14 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_LEVELS_COLORS daw_ui_levels_colors;
 
-/* the bars' rows (from the first bar's to the last's) w x h cells of cw x
+/* the bars' rows (from the first bar's to the last's) w x h cells of `cell_w` x
  * ch px into rgba (every pixel written, opaque), the bars' columns only:
  * each bar's lit part in its meter zones over its track, a gap between
  * in and out, the grid (every 12 dB, 0 brighter); off: grey. rows: the
  * geometry's bar rows less the first's */
-void daw_ui_levels_paint(const DAW_UI_LEVELS_SHOWN *v, const int *rows, int off,
-                         const DAW_UI_LEVELS_COLORS *k, int w, int h, int cw,
-                         int ch, unsigned char *rgba);
+void daw_ui_levels_paint(const DAW_UI_LEVELS_SHOWN *levels_shown,
+                         const int *rows, int off,
+                         const DAW_UI_LEVELS_COLORS *levels_colors, int w,
+                         int h, int cell_w, int ch, unsigned char *rgba);
 
 #endif

@@ -190,10 +190,10 @@ typedef struct {
   DAW_CTL_EVENT ev;
 } DAW_CTL_AT;
 
-/* VST3's controller number (midi_param's) for ev, its value in *value; -1
+/* VST3's controller number (midi_param's) for `event`, its value in *value; -1
  * for an event no IMidiMapping has (RPN, NRPN, poly pressure, a program,
  * SysEx: VST3 sends those as events of their own) */
-int daw_ctl_controller(const DAW_CTL_EVENT *ev, float *value);
+int daw_ctl_controller(const DAW_CTL_EVENT *event, float *value);
 
 /* where the block is (VST3's ProcessContext) */
 typedef struct {
@@ -258,9 +258,9 @@ typedef struct {
   uint32_t n, cap;
 } DAW_NOTES;
 
-/* ev at offset into out, after any at the same offset; 0 when it's full
+/* `event` at offset into out, after any at the same offset; 0 when it's full
  * (the plan counts it dropped) */
-int daw_notes_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT ev);
+int daw_notes_put(DAW_NOTES *out, uint32_t offset, DAW_NOTE_EVENT event);
 
 /* a MIDI Out's messages for a block (m4): MIDI 1.0's bytes at their
  * offsets, each `late` frames more (its trim: what the host adds to its
@@ -308,9 +308,9 @@ typedef struct {
 
 /* input bus i if it's there and routed, else NULL: what a device with a
  * sidechain asks each block */
-static inline const DAW_BUS *daw_process_input(const DAW_PROCESS *p,
+static inline const DAW_BUS *daw_process_input(const DAW_PROCESS *proc,
                                                uint32_t i) {
-  return i < p->n_inputs && p->inputs[i].active ? &p->inputs[i] : NULL;
+  return i < proc->n_inputs && proc->inputs[i].active ? &proc->inputs[i] : NULL;
 }
 
 struct DAW_HOST; /* stream.h: the host's services (streaming) */
@@ -342,7 +342,7 @@ typedef struct {
 typedef struct {
   uint32_t group; /* the rows' */
   uint32_t rows;
-  uint32_t (*row)(int r); /* row r's source parameter; dst, amount follow */
+  uint32_t (*row)(int row); /* a row's source parameter; dst, amount follow */
   int (*dst_of)(uint32_t param); /* the destination moving a knob, -1 */
   int (*dst_param)(int dst);     /* the knob a destination moves, -1 */
   double (*travel)(int dst);     /* of the knob's travel, at amount 1 */
@@ -360,9 +360,9 @@ typedef struct {
   } sources[4];
   uint32_t n_sources;
   uint32_t max_points;
-  /* a drawn LFO's value at t (0..1 of its cycle) from the parameters,
+  /* a drawn LFO's value at `phase` (0..1 of its cycle) from the parameters,
    * as the device plays it */
-  float (*points_at)(const float *params, uint32_t points, double t);
+  float (*points_at)(const float *params, uint32_t points, double phase);
 } DAW_MOD_MATRIX;
 
 /* a picture one of a type's groups draws on the panel, in its first knob
@@ -417,35 +417,35 @@ typedef struct DAW_DEVICE_TYPE {
   uint32_t n_params;
   const DAW_PARAM_INFO *params;
   /* bytes of state for an instance */
-  size_t (*size)(const DAW_SETUP *s);
-  /* st is zeroed; data is what the device was given (a sample) or NULL;
+  size_t (*size)(const DAW_SETUP *setup);
+  /* `state` is zeroed; data is what the device was given (a sample) or NULL;
    * every parameter is set with set_param() right after */
-  void (*init)(void *st, const DAW_SETUP *s, const void *data);
+  void (*init)(void *state, const DAW_SETUP *setup, const void *data);
   /* the UI side's, before the instance plays: a plain value */
-  void (*set_param)(void *st, uint32_t index, float value);
-  void (*process)(void *st, const DAW_PROCESS *p);
+  void (*set_param)(void *state, uint32_t index, float value);
+  void (*process)(void *state, const DAW_PROCESS *proc);
   /* frames of delay it adds, and frames it sounds on after its input
    * stops (DAW_TAIL_FOREVER: a looping sampler); NULL is 0 */
-  uint32_t (*latency)(const void *st);
-  uint32_t (*tail)(const void *st);
+  uint32_t (*latency)(const void *state);
+  uint32_t (*tail)(const void *state);
   /* realtime: frames gone by while it slept (plan.h's daw_plan_sleep),
    * not run -- its clocks moved on as if it had run on silence (an LFO's
    * phase, its control period's place), so it wakes in time with the
    * song; NULL: nothing keeps time */
-  void (*idle)(void *st, uint32_t frames);
+  void (*idle)(void *state, uint32_t frames);
   /* the panel's sections, named, by DAW_PARAM_INFO.group; NULL: one */
   const char *const *groups;
   uint32_t n_groups;
   /* the parameter (an index) a MIDI controller moves -- 0-127 a CC,
    * DAW_CTL_PRESSURE, DAW_CTL_BEND -- or -1; NULL: none. The engine
    * turns live controllers into those parameters' changes, as a VST3
-   * host does through IMidiMapping (t: this type -- a plugin's answers
+   * host does through IMidiMapping (`type`: this one -- a plugin's answers
    * from its own table) */
-  int (*midi_param)(const struct DAW_DEVICE_TYPE *t, uint32_t controller);
+  int (*midi_param)(const struct DAW_DEVICE_TYPE *type, uint32_t controller);
   /* the UI side's, once the realtime side is done with the instance and
    * just before its state is freed: what it holds outside its state let
    * go (a sampler's streaming slots; VST3's terminate). NULL: nothing */
-  void (*fini)(void *st);
+  void (*fini)(void *state);
   /* its audio buses, main ones first (VST3's getBusInfo); NULL: an
    * effect's one main stereo input, an instrument's none, and one main
    * stereo output either way */
@@ -472,17 +472,17 @@ typedef struct DAW_DEVICE_TYPE {
   /* the UI side's, after init() and every set_param(), before the
    * instance plays: the work its DAW_PARAM_REBUILD parameters shape (a
    * convolver's response transformed); NULL nothing */
-  void (*prepare)(void *st);
+  void (*prepare)(void *state);
   /* a device whose work runs elsewhere (a bridged plugin: its helper;
    * notes/daw-threads.md p4), process() in two halves so its
    * thread takes other work meanwhile: start() up to the block handed
    * off -- 1 handed off, 0 done whole as process() would be (nothing to
    * finish) --, ready() whether the answer is there (no waiting), finish()
    * the rest (waiting for it if it isn't, as process() would). The same
-   * p to both; realtime, like process(). NULL: process() alone */
-  int (*start)(void *st, const DAW_PROCESS *p);
-  int (*ready)(const void *st);
-  void (*finish)(void *st, const DAW_PROCESS *p);
+   * `proc` to both; realtime, like process(). NULL: process() alone */
+  int (*start)(void *state, const DAW_PROCESS *proc);
+  int (*ready)(const void *state);
+  void (*finish)(void *state, const DAW_PROCESS *proc);
   /* nonzero: it only reads what passes through it (engine/monitors/) and
    * never sleeps -- what it shows follows its input down to silence */
   int monitor;
@@ -502,8 +502,10 @@ typedef struct DAW_DEVICE_TYPE {
 } DAW_DEVICE_TYPE;
 
 /* a type's buses, its own or the default ones above */
-const DAW_BUS_INFO *daw_device_inputs(const DAW_DEVICE_TYPE *t, uint32_t *n);
-const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *t, uint32_t *n);
+const DAW_BUS_INFO *daw_device_inputs(const DAW_DEVICE_TYPE *type,
+                                      uint32_t *count);
+const DAW_BUS_INFO *daw_device_outputs(const DAW_DEVICE_TYPE *type,
+                                       uint32_t *count);
 
 #define DAW_TAIL_FOREVER UINT32_MAX
 
@@ -519,8 +521,8 @@ const DAW_DEVICE_TYPE *daw_device_type(const char *id);
 const DAW_DEVICE_TYPE *daw_device_type_at(size_t i);
 /* run-time types (a plugin's, src/io/plugins/vst3dev.c), the UI side's: found
  * by id beside the built-ins until removed. 0 out of memory, or the id taken */
-int daw_device_type_add(const DAW_DEVICE_TYPE *t);
-void daw_device_type_remove(const DAW_DEVICE_TYPE *t);
+int daw_device_type_add(const DAW_DEVICE_TYPE *type);
+void daw_device_type_remove(const DAW_DEVICE_TYPE *type);
 const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i);
 
 /* the rack kinds' ids. A drum rack is an instrument rack whose chains
@@ -534,12 +536,12 @@ const DAW_DEVICE_TYPE *daw_device_runtime_at(size_t i);
  * each gives merged into what follows it (an empty chain passes what it
  * takes) */
 #define DAW_MIDI_RACK "daw.midi_rack"
-/* whether t goes ahead of an instrument: a MIDI effect, a MIDI Effect
+/* whether `type` goes ahead of an instrument: a MIDI effect, a MIDI Effect
  * Rack (devices.c) */
-int daw_type_midi(const DAW_DEVICE_TYPE *t);
+int daw_type_midi(const DAW_DEVICE_TYPE *type);
 /* whether t's data is one sample read whole, every channel: a
  * convolver's response, a granular's source (devices.c) */
-int daw_type_takes_sample(const DAW_DEVICE_TYPE *t);
+int daw_type_takes_sample(const DAW_DEVICE_TYPE *type);
 /* a rack's parameter 0: the chain selector (0..127) its chains' zones
  * answer */
 #define DAW_RACK_SELECTOR 0
@@ -547,18 +549,19 @@ int daw_type_takes_sample(const DAW_DEVICE_TYPE *t);
 /* --- parameters (param.c) ---------------------------------------------- */
 
 /* clamped to the range (and whole for INT, TOGGLE, LIST) */
-float daw_param_clamp(const DAW_PARAM_INFO *p, float value);
+float daw_param_clamp(const DAW_PARAM_INFO *info, float value);
 /* plain <-> a knob's travel, 0..1 (VST3's normalized values) */
-double daw_param_to_norm(const DAW_PARAM_INFO *p, float value);
-float daw_param_from_norm(const DAW_PARAM_INFO *p, double norm);
+double daw_param_to_norm(const DAW_PARAM_INFO *info, float value);
+float daw_param_from_norm(const DAW_PARAM_INFO *info, double norm);
 /* "1.20 kHz", "250 ms", "-6.0 dB", "35 %", a list's label: the text a
  * panel shows; the bytes it wanted (snprintf's) */
-int daw_param_text(const DAW_PARAM_INFO *p, float value, char *buf, size_t len);
+int daw_param_text(const DAW_PARAM_INFO *info, float value, char *buf,
+                   size_t len);
 /* the text back ("1.2k", "1200 Hz", "-6", a label); 0 if it isn't one */
-int daw_param_parse(const DAW_PARAM_INFO *p, const char *text, float *value);
+int daw_param_parse(const DAW_PARAM_INFO *info, const char *text, float *value);
 /* a type's parameter by name or by id; -1 if it has none */
-int daw_param_index(const DAW_DEVICE_TYPE *t, const char *name);
-int daw_param_by_id(const DAW_DEVICE_TYPE *t, uint32_t id);
+int daw_param_index(const DAW_DEVICE_TYPE *type, const char *name);
+int daw_param_by_id(const DAW_DEVICE_TYPE *type, uint32_t id);
 
 /* --- the block split at its events (param.c) -----------------------------
  * For a device whose parameters and notes act at their frames: param()
@@ -569,12 +572,13 @@ int daw_param_by_id(const DAW_DEVICE_TYPE *t, uint32_t id);
  * device working per sample anyway can read p->notes and p->params
  * itself. */
 typedef struct {
-  void (*param)(void *st, uint32_t index, float value);
-  void (*note)(void *st, const DAW_NOTE_EVENT *ev);
-  void (*render)(void *st, float *io, uint32_t frames);
-  void (*ctl)(void *st, const DAW_CTL_EVENT *ev); /* NULL: none taken */
+  void (*param)(void *state, uint32_t index, float value);
+  void (*note)(void *state, const DAW_NOTE_EVENT *event);
+  void (*render)(void *state, float *io, uint32_t frames);
+  void (*ctl)(void *state, const DAW_CTL_EVENT *event); /* NULL: none taken */
 } DAW_SPLIT;
 
-void daw_process_split(void *st, const DAW_PROCESS *p, const DAW_SPLIT *s);
+void daw_process_split(void *state, const DAW_PROCESS *proc,
+                       const DAW_SPLIT *split);
 
 #endif

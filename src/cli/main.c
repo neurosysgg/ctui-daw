@@ -18,7 +18,7 @@
 /* ctui-daw's command line: the screen (d2b), or a song rendered, shown
  * as a tree, played from the terminal. */
 
-static void usage_to(FILE *f) {
+static void usage_to(FILE *file) {
   fputs(
       "usage: ctui-daw [SONG] [--driver " DAW_DRIVER_NAMES "] [--quantum N]\n"
       "                [-w | --window | --ctui-host | --terminal]\n"
@@ -80,7 +80,7 @@ static void usage_to(FILE *f) {
       "SONG: a project's folder (or its project.json), a packed one\n"
       "      (.tar.gz, .tgz), a .dawproject, an FL Studio project (.flp, or\n"
       "      FL's zipped package), a MIDI file (.mid) or a .utrk\n",
-      f);
+      file);
 }
 
 void daw_cli_usage(void) { usage_to(stderr); }
@@ -92,89 +92,116 @@ static int run(int argc, char **argv) {
     usage_to(stdout);
     return 0;
   }
+
   if (argc >= 3 && strcmp(argv[1], "render") == 0) {
     return daw_cli_cmd_render(argc - 2, argv + 2);
   }
+
   if (argc >= 4 && strcmp(argv[1], "export") == 0) {
     return daw_cli_cmd_export(argc - 2, argv + 2);
   }
+
   if (argc == 2 && strcmp(argv[1], "impulses") == 0) {
-    char dir[4096], err[512];
+    char dir[4096];
+    char err[512];
+
     if (!daw_impulses_dir(dir, sizeof dir)) {
       fprintf(stderr, "ctui-daw: no home to put them in\n");
       return 1;
     }
-    int n = daw_impulses_make(dir, err, sizeof err);
-    if (n < 0) {
+
+    int count = daw_impulses_make(dir, err, sizeof err);
+    if (count < 0) {
       fprintf(stderr, "ctui-daw: %s\n", err);
       return 1;
     }
-    printf("%s: %d written, %zu in the factory set\n", dir, n,
+
+    printf("%s: %d written, %zu in the factory set\n", dir, count,
            daw_irgen_count());
     return 0;
   }
+
   if (argc >= 3 && strcmp(argv[1], "sysex") == 0) {
     return daw_cli_cmd_sysex(argc - 2, argv + 2);
   }
+
   if (argc >= 2 && strcmp(argv[1], "latency") == 0) {
     return daw_cli_cmd_latency(argc - 2, argv + 2);
   }
+
   if (argc >= 3 && strcmp(argv[1], "play") == 0) {
     return daw_cli_cmd_play(argc - 2, argv + 2);
   }
+
   if (argc == 3 && strcmp(argv[1], "tree") == 0) {
     return daw_cli_cmd_tree(argv[2]);
   }
+
   if (argc >= 3 && strcmp(argv[1], "info") == 0) {
     return daw_cli_cmd_info(argc - 2, argv + 2);
   }
+
   if (argc == 3 && strcmp(argv[1], "map") == 0) {
     return daw_cli_cmd_map(argv[2]);
   }
+
   if ((argc == 3 || argc == 4) && strcmp(argv[1], "pack") == 0) {
     return daw_cli_cmd_pack(argv[2], argc == 4 ? argv[3] : NULL);
   }
+
   if (argc == 4 && strcmp(argv[1], "unpack") == 0) {
     return daw_cli_cmd_unpack(argv[2], argv[3]);
   }
+
   if (argc >= 5 && strcmp(argv[1], "take") == 0) {
     return daw_cli_cmd_take(argc - 2, argv + 2);
   }
+
   if (argc >= 3 && strcmp(argv[1], "library") == 0 &&
       (strcmp(argv[2], "scan") == 0 || strcmp(argv[2], "list") == 0 ||
        (strcmp(argv[2], "save") == 0 && argc >= 5))) {
     return daw_cli_cmd_library(argc - 2, argv + 2);
   }
+
   if (argc == 6 && strcmp(argv[1], "import") == 0 &&
       strcmp(argv[2], "--map") == 0 && daw_flp_is(argv[4])) {
     daw_cli_import_map = argv[3];
     return daw_cli_cmd_save(argv[4], argv[5]);
   }
+
   if (argc >= 5 && strcmp(argv[1], "import") == 0 &&
       (strcmp(argv[2], "--keep-plugins") == 0 ||
        strcmp(argv[2], "--live") == 0)) {
     unsigned flags = 0;
-    int k = 2;
-    for (; k < argc - 2; k++) {
-      if (strcmp(argv[k], "--keep-plugins") == 0) {
+    int idx = 2;
+
+    for (; idx < argc - 2; idx++) {
+      if (strcmp(argv[idx], "--keep-plugins") == 0) {
         flags |= DAW_FLP_KEEP_PLUGINS;
-      } else if (strcmp(argv[k], "--live") == 0) {
+      }
+
+      else if (strcmp(argv[idx], "--live") == 0) {
         flags |= DAW_FLP_LIVE;
-      } else {
+      }
+
+      else {
         break;
       }
     }
-    if (k == argc - 2 && daw_flp_is(argv[k])) {
+
+    if (idx == argc - 2 && daw_flp_is(argv[idx])) {
       daw_cli_import_flags = flags;
-      return daw_cli_cmd_save(argv[k], argv[k + 1]);
+      return daw_cli_cmd_save(argv[idx], argv[idx + 1]);
     }
   }
+
   if (argc == 4 && (strcmp(argv[1], "save") == 0 ||
                     (strcmp(argv[1], "import") == 0 &&
                      (daw_dawproject_is(argv[2]) || daw_flp_is(argv[2]) ||
                       daw_smf_is(argv[2]))))) {
     return daw_cli_cmd_save(argv[2], argv[3]);
   }
+
   if (argc >= 2 &&
       (strcmp(argv[1], "render") == 0 || strcmp(argv[1], "play") == 0 ||
        strcmp(argv[1], "tree") == 0 || strcmp(argv[1], "map") == 0 ||
@@ -186,6 +213,7 @@ static int run(int argc, char **argv) {
     daw_cli_usage();
     return 2;
   }
+
   return daw_cli_cmd_screen(argc - 1, argv + 1);
 }
 
@@ -194,26 +222,31 @@ static int command(int argc, char **argv) {
     printf("ctui-daw %s\n", DAW_VERSION);
     return 0;
   }
+
   if (argc == 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h") ||
                     !strcmp(argv[1], "help"))) {
     usage_to(stdout);
     return 0;
   }
+
   if (argc >= 2 && strcmp(argv[1], "plugins") == 0) {
     return daw_cli_cmd_plugins(argc - 2, argv + 2);
   }
+
   /* the cache's plugins known before a project naming them loads (the
    * screen scans the rest behind) */
   daw_plugins_init();
-  int r = run(argc, argv);
+  int rc = run(argc, argv);
+
   daw_plugins_fini();
-  return r;
+  return rc;
 }
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
   daw_cli_gui_begin();
   const int r = command(argc, argv);
+
   daw_cli_gui_end(r);
   return r;
 #else

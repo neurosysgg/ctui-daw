@@ -50,31 +50,32 @@ typedef struct {
 } DAW_RENDER;
 
 /* 0 and the reason in err on failure */
-int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                    char *err, size_t errlen);
+int daw_render_open(DAW_RENDER *render, const DAW_PROJECT *project,
+                    uint32_t tail_ms, char *err, size_t errlen);
 /* the same with the host's services (stream.h: streamed samples, its
  * pump run before every block); host outlives the render */
-int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                         const struct DAW_HOST *host, char *err, size_t errlen);
+int daw_render_open_host(DAW_RENDER *render, const DAW_PROJECT *project,
+                         uint32_t tail_ms, const struct DAW_HOST *host,
+                         char *err, size_t errlen);
 /* the same played as the engine plays ahead (notes/
  * daw-threads.md "a"): the project in two plans, the tracks that can be
  * ahead in one, each block that one first, then the rest taking its
  * slots -- the same bits as one plan (the suites', dawbench --split) */
-int daw_render_open_split(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                          const struct DAW_HOST *host, char *err,
-                          size_t errlen);
-void daw_render_close(DAW_RENDER *r);
+int daw_render_open_split(DAW_RENDER *render, const DAW_PROJECT *project,
+                          uint32_t tail_ms, const struct DAW_HOST *host,
+                          char *err, size_t errlen);
+void daw_render_close(DAW_RENDER *render);
 
 /* the next frames, up to max (any size), into out (interleaved stereo);
  * the number rendered, 0 at the end */
-size_t daw_render_next(DAW_RENDER *r, float *out, size_t max);
-/* the same with the stems (d5d; plan.h's daw_plan_stems): stems[i] (n
+size_t daw_render_next(DAW_RENDER *render, float *out, size_t max);
+/* the same with the stems (d5d; plan.h's daw_plan_stems): stems[i] (`count`
  * of them, NULL: none) gets track i's for the same frames */
-size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
-                             size_t n, size_t max);
+size_t daw_render_next_stems(DAW_RENDER *render, float *out,
+                             float *const *stems, size_t count, size_t max);
 /* the render placed at frame start (from the song's start: what plays
  * before it rendered and dropped, so a delay's or a reverb's tail is in)
  * and ending at frame end (no later than the song's end plus its tail) */
-void daw_render_range(DAW_RENDER *r, int64_t start, int64_t end);
+void daw_render_range(DAW_RENDER *render, int64_t start, int64_t end);
 
 #endif

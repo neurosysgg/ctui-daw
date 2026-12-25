@@ -96,185 +96,224 @@ typedef struct {
 /* a prototype at rate r, as sections at fs: matched -- every pole and
  * zero at e^(s / fs), none moved in frequency (a bilinear transform's
  * warping put the notch 1 % low), each section unity at DC */
-static void design(FILT *f, const PROTO *pr, double r, double fs) {
+static void design(FILT *filt, const PROTO *proto, double r, double fs) {
   for (int i = 0; i < BC_SECTIONS; i++) {
-    const double wz = pr->zero[i] * r / fs;
-    const double rp = exp(pr->pole[i][0] * r / fs),
-                 wp = pr->pole[i][1] * r / fs;
-    const double b1 = -2 * cos(wz), a1 = -2 * rp * cos(wp), a2 = rp * rp;
-    const double g = (1 + a1 + a2) / (2 + b1);
-    f->q[i] = (BQ){g, g * b1, g, a1, a2};
+    const double wz = proto->zero[i] * r / fs;
+    const double rp = exp(proto->pole[i][0] * r / fs);
+    const double wp = proto->pole[i][1] * r / fs;
+    const double b1 = -2 * cos(wz);
+    const double a1 = -2 * rp * cos(wp);
+    const double a2 = rp * rp;
+    const double gain = (1 + a1 + a2) / (2 + b1);
+
+    filt->q[i] = (BQ){gain, gain * b1, gain, a1, a2};
   }
 }
 
-static V2 filt(FILT *f, V2 x) {
+static V2 filt(FILT *filt, V2 x) {
   for (int i = 0; i < BC_SECTIONS; i++) {
-    const BQ *q = &f->q[i];
-    V2 *s = f->s[i];
-    const V2 y = q->b0 * x + s[0];
-    s[0] = q->b1 * x - q->a1 * y + s[1];
-    s[1] = q->b2 * x - q->a2 * y;
+    const BQ *q = &filt->q[i];
+    V2 *v2 = filt->s[i];
+    const V2 y = q->b0 * x + v2[0];
+
+    v2[0] = q->b1 * x - q->a1 * y + v2[1];
+    v2[1] = q->b2 * x - q->a2 * y;
     x = y;
   }
+
   return x;
 }
 
-static void blep_table(double *t) {
-  const double pi = 3.141592653589793, dt = 1.0 / BC_PHASES;
-  double sum = 0, prev = 0;
-  t[0] = 0;
+static void blep_table(double *table) {
+  const double pi = 3.141592653589793;
+  const double dt = 1.0 / BC_PHASES;
+  double sum = 0;
+  double prev = 0;
+
+  table[0] = 0;
   for (int k = 1; k < BC_TABLE; k++) {
-    const double a = -BC_BLEP + k * dt, x = 2 * BC_BLEP_FC * a;
+    const double a = -BC_BLEP + k * dt;
+    const double x = 2 * BC_BLEP_FC * a;
     const double w =
         0.42 + 0.5 * cos(pi * a / BC_BLEP) + 0.08 * cos(2 * pi * a / BC_BLEP);
     const double h =
         2 * BC_BLEP_FC * w * (fabs(x) < 1e-12 ? 1 : sin(pi * x) / (pi * x));
+
     sum += 0.5 * (h + prev) * dt;
     prev = h;
-    t[k] = sum;
+    table[k] = sum;
   }
+
   for (int k = 0; k < BC_TABLE; k++) {
-    t[k] = t[k] / sum - (k >= BC_BLEP * BC_PHASES);
+    table[k] = table[k] / sum - (k >= BC_BLEP * BC_PHASES);
   }
 }
 
 /* the residual at a (-BC_BLEP .. BC_BLEP) */
-static double blep(const BC *b, double a) {
-  const double k = (a + BC_BLEP) * BC_PHASES;
-  const int i = (int)k;
+static double blep(const BC *crusher, double amount) {
+  const double pos = (amount + BC_BLEP) * BC_PHASES;
+  const int i = (int)pos;
   return i >= BC_TABLE - 1
-             ? b->blep[BC_TABLE - 1]
-             : b->blep[i] + (b->blep[i + 1] - b->blep[i]) * (k - i);
+             ? crusher->blep[BC_TABLE - 1]
+             : crusher->blep[i] +
+                   (crusher->blep[i + 1] - crusher->blep[i]) * (pos - i);
 }
 
-static size_t bc_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t bc_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(BC);
 }
 
-static void bc_init(void *st, const DAW_SETUP *s, const void *data) {
+static void bc_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  BC *b = st;
-  b->fs = 4.0 * s->rate;
-  udsp_smooth_init(&b->mix, 1.0f, daw_fx_smooth_frames(s->rate));
-  udsp_os_reset(&b->ov);
-  design(&b->in44, &OUT_PROTO, 44100.0, b->fs);
-  design(&b->out44, &OUT_PROTO, 44100.0, b->fs);
-  b->seed = 0x9e3779b9u;
-  blep_table(b->blep);
+  BC *crusher = state;
+
+  crusher->fs = 4.0 * setup->rate;
+  udsp_smooth_init(&crusher->mix, 1.0f, daw_fx_smooth_frames(setup->rate));
+  udsp_os_reset(&crusher->ov);
+  design(&crusher->in44, &OUT_PROTO, 44100.0, crusher->fs);
+  design(&crusher->out44, &OUT_PROTO, 44100.0, crusher->fs);
+  crusher->seed = 0x9e3779b9u;
+  blep_table(crusher->blep);
 }
 
-static void bc_set(void *st, uint32_t i, float x) {
-  BC *b = st;
-  b->p[i] = x;
+static void bc_set(void *state, uint32_t i, float x) {
+  BC *crusher = state;
+  crusher->p[i] = x;
+
   if (i == BC_RATE) {
     const double r = fmin(fmax(x, BC_RATE_MIN), BC_RATE_MAX);
-    design(&b->adc, &ADC_PROTO, r, b->fs);
-    design(&b->dac, &ADC_PROTO, r, b->fs);
-  } else if (i == BC_MIX) {
-    daw_fx_glide(&b->mix, x * 0.01f, b->live);
+    design(&crusher->adc, &ADC_PROTO, r, crusher->fs);
+    design(&crusher->dac, &ADC_PROTO, r, crusher->fs);
+  }
+
+  else if (i == BC_MIX) {
+    daw_fx_glide(&crusher->mix, x * 0.01f, crusher->live);
   }
 }
 
 /* uniform in [-0.5, 0.5) */
-static double noise(BC *b) {
-  uint32_t s = b->seed;
-  s ^= s << 13;
-  s ^= s >> 17;
-  s ^= s << 5;
-  b->seed = s;
-  return s * (1.0 / 4294967296.0) - 0.5;
+static double noise(BC *crusher) {
+  uint32_t seed = crusher->seed;
+  seed ^= seed << 13;
+  seed ^= seed >> 17;
+  seed ^= seed << 5;
+  crusher->seed = seed;
+
+  return seed * (1.0 / 4294967296.0) - 0.5;
 }
 
 /* a channel's held value at an edge: dithered, rounded to step, q of it */
-static double quantize(BC *b, double v, double q, double d, double step) {
-  const double dn = d > 0 ? noise(b) * d * step : 0;
-  return v + q * (floor((v + dn) / step + 0.5) * step - v);
+static double quantize(BC *crusher, double value, double q, double d,
+                       double step) {
+  const double dn = d > 0 ? noise(crusher) * d * step : 0;
+  return value + q * (floor((value + dn) / step + 0.5) * step - value);
 }
 
 /* a block's wet at 4x, frames at most DAW_MAX_BLOCK */
-static void wet(BC *b, const float *in, uint32_t frames) {
-  const double r = fmin(fmax(b->p[BC_RATE], BC_RATE_MIN), BC_RATE_MAX);
-  const double inc = r / b->fs;
-  const double step = udsp_exp2(-(fmin(fmax(b->p[BC_BITS], 1), 16) - 1));
-  const double q = b->p[BC_QUANTIZE] * 0.01, d = b->p[BC_DITHER] * 0.01;
-  const int adc = b->p[BC_ADC] >= 50, dac = b->p[BC_DAC] >= 50;
-  udsp_os_up(&b->ov, in, b->hi, frames, 4);
+static void wet(BC *crusher, const float *in, uint32_t frames) {
+  const double r = fmin(fmax(crusher->p[BC_RATE], BC_RATE_MIN), BC_RATE_MAX);
+  const double inc = r / crusher->fs;
+  const double step = udsp_exp2(-(fmin(fmax(crusher->p[BC_BITS], 1), 16) - 1));
+  const double q = crusher->p[BC_QUANTIZE] * 0.01;
+  const double d = crusher->p[BC_DITHER] * 0.01;
+  const int adc = crusher->p[BC_ADC] >= 50;
+  const int dac = crusher->p[BC_DAC] >= 50;
+
+  udsp_os_up(&crusher->ov, in, crusher->hi, frames, 4);
   for (uint32_t i = 0; i < 4 * frames; i++) {
-    b->ph += inc;
-    const int edge = b->ph >= 1.0;
-    double frac = 0, w[2 * BC_BLEP];
+    crusher->ph += inc;
+    const int edge = crusher->ph >= 1.0;
+    double frac = 0;
+    double w[2 * BC_BLEP];
+
     if (edge) {
-      b->ph -= 1.0;
-      frac = b->ph / inc; /* the edge, that much of a sample ago */
+      crusher->ph -= 1.0;
+      frac = crusher->ph / inc; /* the edge, that much of a sample ago */
+
       for (int j = 0; j < 2 * BC_BLEP; j++) {
-        w[j] = blep(b, j - BC_BLEP + frac);
+        w[j] = blep(crusher, j - BC_BLEP + frac);
       }
     }
-    const unsigned now = b->rpos, out = (now + BC_BLEP) % (2 * BC_BLEP);
-    V2 u = filt(&b->in44, (V2){b->hi[2 * i], b->hi[2 * i + 1]});
+
+    const unsigned now = crusher->rpos;
+    const unsigned out = (now + BC_BLEP) % (2 * BC_BLEP);
+    V2 v2 =
+        filt(&crusher->in44, (V2){crusher->hi[2 * i], crusher->hi[2 * i + 1]});
+
     if (adc) {
-      u = filt(&b->adc, u);
+      v2 = filt(&crusher->adc, v2);
     }
+
     if (edge) {
-      const V2 v = u + (b->last - u) * frac;
+      const V2 other_v2 = v2 + (crusher->last - v2) * frac;
       /* the left's noise drawn first, as a channel at a time had it */
-      const double h0 = quantize(b, v[0], q, d, step);
-      const double h1 = quantize(b, v[1], q, d, step);
+      const double h0 = quantize(crusher, other_v2[0], q, d, step);
+      const double h1 = quantize(crusher, other_v2[1], q, d, step);
       const V2 held = {h0, h1};
-      const V2 jump = held - b->held;
+      const V2 jump = held - crusher->held;
+
       for (int j = 0; j < 2 * BC_BLEP; j++) {
-        b->corr[(now + 2 * BC_BLEP - BC_BLEP + j) % (2 * BC_BLEP)] +=
+        crusher->corr[(now + 2 * BC_BLEP - BC_BLEP + j) % (2 * BC_BLEP)] +=
             jump * w[j];
       }
-      b->held = held;
+
+      crusher->held = held;
     }
-    b->naive[now] = b->held;
-    b->last = u;
+
+    crusher->naive[now] = crusher->held;
+    crusher->last = v2;
     /* the sample BC_BLEP back, its steps complete */
-    V2 y = b->naive[out] + b->corr[out];
-    b->corr[out] = (V2){0, 0};
+    V2 y = crusher->naive[out] + crusher->corr[out];
+
+    crusher->corr[out] = (V2){0, 0};
     if (dac) {
-      y = filt(&b->dac, y);
+      y = filt(&crusher->dac, y);
     }
-    y = filt(&b->out44, y);
-    b->hi[2 * i] = (float)y[0];
-    b->hi[2 * i + 1] = (float)y[1];
-    b->rpos = (now + 1) % (2 * BC_BLEP);
+
+    y = filt(&crusher->out44, y);
+    crusher->hi[2 * i] = (float)y[0];
+    crusher->hi[2 * i + 1] = (float)y[1];
+    crusher->rpos = (now + 1) % (2 * BC_BLEP);
   }
-  udsp_os_down(&b->ov, b->hi, b->wet, frames, 4);
+
+  udsp_os_down(&crusher->ov, crusher->hi, crusher->wet, frames, 4);
 }
 
-static void bc_render(void *st, float *io, uint32_t frames) {
-  BC *b = st;
+static void bc_render(void *state, float *io, uint32_t frames) {
+  BC *crusher = state;
   for (uint32_t k = 0; k < frames; k += DAW_MAX_BLOCK) {
-    const uint32_t n = frames - k < DAW_MAX_BLOCK ? frames - k : DAW_MAX_BLOCK;
+    const uint32_t part =
+        frames - k < DAW_MAX_BLOCK ? frames - k : DAW_MAX_BLOCK;
     float *x = io + 2 * (size_t)k;
-    wet(b, x, n);
-    for (uint32_t i = 0; i < n; i++) {
-      const float m = udsp_smooth_next(&b->mix);
-      const unsigned n_dry = DAW_BC_DRY - (b->p[BC_ADC] < 50);
-      const unsigned at = (b->dpos + DAW_BC_DRY - n_dry) % DAW_BC_DRY;
+
+    wet(crusher, x, part);
+    for (uint32_t i = 0; i < part; i++) {
+      const float mix = udsp_smooth_next(&crusher->mix);
+      const unsigned n_dry = DAW_BC_DRY - (crusher->p[BC_ADC] < 50);
+      const unsigned at = (crusher->dpos + DAW_BC_DRY - n_dry) % DAW_BC_DRY;
+
       for (int c = 0; c < 2; c++) {
-        const float dry = b->dry[at][c];
-        b->dry[b->dpos][c] = x[2 * i + c];
-        x[2 * i + c] = dry * (1.0f - m) + b->wet[2 * i + c] * m;
+        const float dry = crusher->dry[at][c];
+        crusher->dry[crusher->dpos][c] = x[2 * i + c];
+        x[2 * i + c] = dry * (1.0f - mix) + crusher->wet[2 * i + c] * mix;
       }
-      b->dpos = (b->dpos + 1) % DAW_BC_DRY;
+
+      crusher->dpos = (crusher->dpos + 1) % DAW_BC_DRY;
     }
   }
 }
 
 static const DAW_SPLIT BC_SPLIT = {bc_set, NULL, bc_render, NULL};
 
-static void bc_process(void *st, const DAW_PROCESS *p) {
-  ((BC *)st)->live = 1;
-  daw_process_split(st, p, &BC_SPLIT);
+static void bc_process(void *state, const DAW_PROCESS *proc) {
+  ((BC *)state)->live = 1;
+  daw_process_split(state, proc, &BC_SPLIT);
 }
 
 /* the plugin's 3 and the dry's delay */
-static uint32_t bc_latency(const void *st) {
-  return 3 + DAW_BC_DRY - (((const BC *)st)->p[BC_ADC] < 50);
+static uint32_t bc_latency(const void *state) {
+  return 3 + DAW_BC_DRY - (((const BC *)state)->p[BC_ADC] < 50);
 }
 
 const DAW_DEVICE_TYPE daw_bitcrush_type = {

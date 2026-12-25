@@ -13,24 +13,27 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-static void fx_u16(unsigned char *p, unsigned v) {
-  p[0] = (unsigned char)v;
-  p[1] = (unsigned char)(v >> 8);
+static void fx_u16(unsigned char *bytes, unsigned value) {
+  bytes[0] = (unsigned char)value;
+  bytes[1] = (unsigned char)(value >> 8);
 }
 
-static void fx_u32(unsigned char *p, unsigned long v) {
-  fx_u16(p, (unsigned)(v & 0xffff));
-  fx_u16(p + 2, (unsigned)(v >> 16));
+static void fx_u32(unsigned char *bytes, unsigned long value) {
+  fx_u16(bytes, (unsigned)(value & 0xffff));
+  fx_u16(bytes + 2, (unsigned)(value >> 16));
 }
 
 static int fx_wav(const char *path, unsigned rate, unsigned frames, double hz,
                   double level, int root) {
-  FILE *f = fopen(path, "wb");
-  if (!f) {
+  FILE *file = fopen(path, "wb");
+  if (!file) {
     return 0;
   }
-  unsigned long data = frames * 2ul, smpl = root >= 0 ? 8 + 36 : 0;
+
+  unsigned long data = frames * 2ul;
+  unsigned long smpl = root >= 0 ? 8 + 36 : 0;
   unsigned char h[44];
+
   memcpy(h, "RIFF", 4);
   fx_u32(h + 4, 36 + data + smpl);
   memcpy(h + 8, "WAVEfmt ", 8);
@@ -43,22 +46,26 @@ static int fx_wav(const char *path, unsigned rate, unsigned frames, double hz,
   fx_u16(h + 34, 16);
   memcpy(h + 36, "data", 4);
   fx_u32(h + 40, data);
-  fwrite(h, 1, 44, f);
+  fwrite(h, 1, 44, file);
+
   for (unsigned i = 0; i < frames; i++) {
     double x = hz > 0.0 ? level * sin(2.0 * M_PI * hz * i / rate) : level;
-    long v = lround(x * 32767.0);
-    unsigned char b[2];
-    fx_u16(b, (unsigned)(v & 0xffff));
-    fwrite(b, 1, 2, f);
+    long value = lround(x * 32767.0);
+    unsigned char bytes[2];
+
+    fx_u16(bytes, (unsigned)(value & 0xffff));
+    fwrite(bytes, 1, 2, file);
   }
+
   if (root >= 0) {
-    unsigned char s[44] = {0};
-    memcpy(s, "smpl", 4);
-    fx_u32(s + 4, 36);
-    fx_u32(s + 8 + 12, (unsigned long)root);
-    fwrite(s, 1, 44, f);
+    unsigned char bytes[44] = {0};
+    memcpy(bytes, "smpl", 4);
+    fx_u32(bytes + 4, 36);
+    fx_u32(bytes + 8 + 12, (unsigned long)root);
+    fwrite(bytes, 1, 44, file);
   }
-  fclose(f);
+
+  fclose(file);
   return 1;
 }
 

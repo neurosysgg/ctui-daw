@@ -35,7 +35,7 @@ typedef struct {
   const uint8_t *lines; /* per px: 0 none, 1 the grid's, 2 a bar's */
   DAW_LANE_INK ink, ink_sel, ink_muted;
   /* a clip with a colour of its own: its ink (selected: lit), NULL none */
-  void (*clip_ink)(void *user, const DAW_CLIP *c, int selected,
+  void (*clip_ink)(void *user, const DAW_CLIP *clip, int selected,
                    DAW_LANE_INK *out);
   void *ink_user;
   uint8_t line_bar[4], line_fine[4];
@@ -52,16 +52,21 @@ typedef struct {
 
 /* px columns of a timeline: the first tick of pixel x, the pixel of a tick
  * (rounded up and down, so a tick lands back on the pixel it came from) */
-static inline int64_t daw_lane_px_tick(const DAW_ARR_VIEW *v, int cw, int x) {
-  const int64_t d = (int64_t)x * v->zoom;
-  return v->left + (d >= 0 ? (d + cw - 1) / cw : d / cw);
+static inline int64_t daw_lane_px_tick(const DAW_ARR_VIEW *view, int cell_w,
+                                       int x) {
+  const int64_t delta = (int64_t)x * view->zoom;
+  return view->left +
+         (delta >= 0 ? (delta + cell_w - 1) / cell_w : delta / cell_w);
 }
-static inline int daw_lane_tick_px(const DAW_ARR_VIEW *v, int cw, int64_t t) {
-  const int64_t d = (t - v->left) * cw;
-  int64_t q = d / v->zoom;
-  if (d % v->zoom && d < 0) {
+static inline int daw_lane_tick_px(const DAW_ARR_VIEW *view, int cell_w,
+                                   int64_t tick) {
+  const int64_t delta = (tick - view->left) * cell_w;
+  int64_t q = delta / view->zoom;
+
+  if (delta % view->zoom && delta < 0) {
     q--;
   }
+
   return q < -(1 << 24) ? -(1 << 24) : (q > (1 << 24) ? 1 << 24 : (int)q);
 }
 
@@ -70,26 +75,27 @@ int daw_lane_value_y(double value, int h);
 double daw_lane_y_value(int y, int h);
 
 /* the point nearest pixel (x, y) of a lane within radius px, -1 none */
-int daw_lane_point_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
-                      int h, int x, int y, int radius);
+int daw_lane_point_at(const DAW_ENVELOPE *env, const DAW_ARR_VIEW *view,
+                      int cell_w, int h, int x, int y, int radius);
 
 /* segment at's tension handle's pixel (FL's pseudo-point: envelope.h's
  * daw_ui_env_handle): 0 none -- no segment, or one under DAW_LANE_HANDLE_PX
  * wide (its points' diamonds would cover it) */
 #define DAW_LANE_HANDLE_PX 30
-int daw_lane_handle_px(const DAW_ENVELOPE *e, size_t at, const DAW_ARR_VIEW *v,
-                       int cw, int h, int *x, int *y);
+int daw_lane_handle_px(const DAW_ENVELOPE *env, size_t at,
+                       const DAW_ARR_VIEW *view, int cell_w, int h, int *x,
+                       int *y);
 /* the handle nearest pixel (x, y) within radius px: its segment's first
  * point, -1 none */
-int daw_lane_handle_at(const DAW_ENVELOPE *e, const DAW_ARR_VIEW *v, int cw,
-                       int h, int x, int y, int radius);
+int daw_lane_handle_at(const DAW_ENVELOPE *env, const DAW_ARR_VIEW *view,
+                       int cell_w, int h, int x, int y, int radius);
 
-/* the clip of t at pixel x, its index, -1 none; *kind DAW_ARR_HIT_CLIP or,
- * within a few pixels of an edge, its _START or _END (a thin clip's edges
- * a third of it each, one under 4 px none: it can still be moved). The
- * later clip where two share the pixel, as daw_arr_hit's. */
-int daw_lane_clip_at(const DAW_TRACK *t, const DAW_ARR_VIEW *v, int cw, int x,
-                     int *kind);
+/* the clip of `track` at pixel x, its index, -1 none; *kind DAW_ARR_HIT_CLIP
+ * or, within a few pixels of an edge, its _START or _END (a thin clip's edges
+ * a third of it each, one under 4 px none: it can still be moved). The later
+ * clip where two share the pixel, as daw_arr_hit's. */
+int daw_lane_clip_at(const DAW_TRACK *track, const DAW_ARR_VIEW *view,
+                     int cell_w, int x, int *kind);
 
 /* An audio clip's fades by the mouse (the selected clip's, in pixels): a
  * square on its body's top row where each fade ends (its length; a fade of
@@ -109,29 +115,32 @@ typedef struct {
   int has_curve;
 } DAW_LANE_FADE;
 /* fade k's (0 in, 1 out) handles; 0 when the clip is too narrow for them */
-int daw_lane_fade(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cw,
-                  const DAW_CLIP *c, int k, int head, int h, DAW_LANE_FADE *f);
+int daw_lane_fade(const DAW_PROJECT *project, const DAW_ARR_VIEW *view,
+                  int cell_w, const DAW_CLIP *clip, int idx, int head, int h,
+                  DAW_LANE_FADE *lane_fade);
 /* the handle at pixel (x, y) of the lane: a DAW_LANE_FADE_* (the nearer
  * where two reach), -1 none */
-int daw_lane_fade_at(const DAW_PROJECT *p, const DAW_ARR_VIEW *v, int cw,
-                     const DAW_CLIP *c, int head, int h, int x, int y);
+int daw_lane_fade_at(const DAW_PROJECT *project, const DAW_ARR_VIEW *view,
+                     int cell_w, const DAW_CLIP *clip, int head, int h, int x,
+                     int y);
 /* the frame of the clip (0 .. its frames) under pixel x: where a fade's
  * length handle is dragged to */
-int64_t daw_lane_clip_frame_px(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
-                               int cw, const DAW_CLIP *c, int x);
+int64_t daw_lane_clip_frame_px(const DAW_PROJECT *project,
+                               const DAW_ARR_VIEW *view, int cell_w,
+                               const DAW_CLIP *clip, int x);
 /* a clip's header's px in a lane h px high, cells ch px (clip()'s) */
 static inline int daw_lane_head_px(int h, int ch) {
   return h >= 2 * ch ? ch : 0;
 }
 
-/* the lowest and highest sample of [f0, f1) by the peaks' level that fits;
- * 0 where there are none */
-int daw_lane_peak_range(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+/* the lowest and highest sample of [f0, `frame1`) by the peaks' level that
+ * fits; 0 where there are none */
+int daw_lane_peak_range(const DAW_SAMPLE *sample, int64_t f0, int64_t frame1,
                         float *lo, float *hi);
 
 /* the same over a clip's frames, as it sounds: reversed, inverted */
-int daw_lane_clip_range(const DAW_CLIP *c, int64_t f0, int64_t f1, float *lo,
-                        float *hi);
+int daw_lane_clip_range(const DAW_CLIP *clip, int64_t f0, int64_t frame1,
+                        float *lo, float *hi);
 
 /* a waveform's column: its extent, RMS and the bands' shares of it */
 typedef struct {
@@ -139,51 +148,52 @@ typedef struct {
   float band[DAW_PEAK_BANDS]; /* energy, 0..1 of the column's */
 } DAW_LANE_COLUMN;
 /* the same range as a column; 0 where there are no peaks */
-int daw_lane_column(const DAW_SAMPLE *smp, int64_t f0, int64_t f1,
+int daw_lane_column(const DAW_SAMPLE *sample, int64_t f0, int64_t frame1,
                     DAW_LANE_COLUMN *out);
-int daw_lane_clip_column(const DAW_CLIP *c, int64_t f0, int64_t f1,
+int daw_lane_clip_column(const DAW_CLIP *clip, int64_t f0, int64_t frame1,
                          DAW_LANE_COLUMN *out);
-/* the render c is drawn from: its offline render (engine/tonal.h) once
+/* the render `clip` is drawn from: its offline render (engine/tonal.h) once
  * made with its peaks, NULL none (its sample's drawn) */
-const DAW_SAMPLE *daw_lane_clip_render(const DAW_CLIP *c);
-/* the same over frames [f0, f1) of that render (the clip's own from its
+const DAW_SAMPLE *daw_lane_clip_render(const DAW_CLIP *clip);
+/* the same over frames [f0, `frame1`) of that render (the clip's own from its
  * start, forwards), its sign flipped when inverted; 0 without one */
-int daw_lane_render_range(const DAW_CLIP *c, int64_t f0, int64_t f1, float *lo,
-                          float *hi);
-int daw_lane_render_column(const DAW_CLIP *c, int64_t f0, int64_t f1,
+int daw_lane_render_range(const DAW_CLIP *clip, int64_t f0, int64_t frame1,
+                          float *lo, float *hi);
+int daw_lane_render_column(const DAW_CLIP *clip, int64_t f0, int64_t frame1,
                            DAW_LANE_COLUMN *out);
-/* the same under ticks [t0, t1) of the timeline on map m: a Tonal or
+/* the same under ticks [t0, t1) of the timeline on map `tempo_map`: a Tonal or
  * transposed clip's render (engine/tonal.h) once made with its peaks,
  * else its sample's frames along its map */
-int daw_lane_clip_range_at(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
+int daw_lane_clip_range_at(const DAW_CLIP *clip, const DAW_TEMPO_MAP *tempo_map,
                            int64_t t0, int64_t t1, float *lo, float *hi);
-int daw_lane_clip_column_at(const DAW_CLIP *c, const DAW_TEMPO_MAP *m,
-                            int64_t t0, int64_t t1, DAW_LANE_COLUMN *out);
+int daw_lane_clip_column_at(const DAW_CLIP *clip,
+                            const DAW_TEMPO_MAP *tempo_map, int64_t t0,
+                            int64_t t1, DAW_LANE_COLUMN *out);
 /* its colours: the extent's by the bands (red the highs, green the mids,
  * blue the lows), the RMS span's a brighter one */
-void daw_lane_column_rgb(const DAW_LANE_COLUMN *c, uint8_t outer[3],
+void daw_lane_column_rgb(const DAW_LANE_COLUMN *lane_column, uint8_t outer[3],
                          uint8_t inner[3]);
 
 /* a sample's height as drawn, -1..1: the project's vertical zoom, or its
  * log scale */
-float daw_lane_wave_scale(const DAW_PROJECT *p, float v);
+float daw_lane_wave_scale(const DAW_PROJECT *project, float value);
 
-/* a clip's gain and fades at frame t of its n */
-float daw_lane_clip_gain(const DAW_CLIP *c, int64_t t, int64_t n);
+/* a clip's gain and fades at `frame` of its `count` */
+float daw_lane_clip_gain(const DAW_CLIP *clip, int64_t frame, int64_t count);
 
 /* the lines of a timeline w px wide from its columns' (lines_col: cols of
  * daw_screen_grid_lines'), at their exact pixels; out w bytes */
-void daw_lane_grid_px(const DAW_PROJECT *p, const DAW_ARR_VIEW *v,
-                      DAW_ARR_GRID g, const uint8_t *lines_col, int cols,
-                      int cw, int w, uint8_t *out);
+void daw_lane_grid_px(const DAW_PROJECT *project, const DAW_ARR_VIEW *view,
+                      DAW_ARR_GRID grid, const uint8_t *lines_col, int cols,
+                      int cell_w, int w, uint8_t *out);
 
-/* what the lane's picture depends on, from `seed` (the view's, the grid's
+/* what the lane's picture depends on, from `hash` (the view's, the grid's
  * and the tempo's): the same key, the same pixels */
-uint64_t daw_lane_key(const DAW_LANE_PAINT *lp, uint64_t seed);
-/* FNV-1a over n bytes, on from h */
-uint64_t daw_lane_hash(uint64_t h, const void *v, size_t n);
+uint64_t daw_lane_key(const DAW_LANE_PAINT *paint, uint64_t hash);
+/* FNV-1a over `len` bytes, on from `hash` */
+uint64_t daw_lane_hash(uint64_t hash, const void *data, size_t len);
 
-/* lp->w x lp->vis_h px of RGBA, every pixel written */
-void daw_lane_paint(const DAW_LANE_PAINT *lp, unsigned char *rgba);
+/* paint->w x paint->vis_h px of RGBA, every pixel written */
+void daw_lane_paint(const DAW_LANE_PAINT *paint, unsigned char *rgba);
 
 #endif

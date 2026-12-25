@@ -41,11 +41,12 @@ struct DAW_VST3_CHANGES {
 };
 
 /* 0 out of memory */
-int daw_vst3_events_init(DAW_VST3_EVENTS *e, int32_t cap);
-void daw_vst3_events_free(DAW_VST3_EVENTS *e);
-int daw_vst3_changes_init(DAW_VST3_CHANGES *c, int32_t queues, int32_t points);
-void daw_vst3_changes_free(DAW_VST3_CHANGES *c);
-void daw_vst3_changes_clear(DAW_VST3_CHANGES *c);
+int daw_vst3_events_init(DAW_VST3_EVENTS *events, int32_t cap);
+void daw_vst3_events_free(DAW_VST3_EVENTS *events);
+int daw_vst3_changes_init(DAW_VST3_CHANGES *changes, int32_t queues,
+                          int32_t points);
+void daw_vst3_changes_free(DAW_VST3_CHANGES *changes);
+void daw_vst3_changes_clear(DAW_VST3_CHANGES *changes);
 
 /* m7 e5c: what the plugin takes of a note's expressions -- asked of its
  * controller once it's loaded (daw_vst3_nx_ask) -- and the notes it's
@@ -87,20 +88,22 @@ typedef struct {
   int32_t next; /* the next noteId given */
 } DAW_VST3_NX;
 
-/* what ctl (NULL: none) takes, into x (its notes none yet) */
-void daw_vst3_nx_ask(DAW_VST3_NX *x, struct Steinberg_Vst_IEditController *ctl);
-/* the note expression event value v of dimension d is as type t: tuning's
- * 0.5 + semitones / 240 (VST3's +-120), another type's pitch 0.5 + v / 96,
- * pressure's and timbre's v, clamped */
-double daw_vst3_nx_value(int64_t t, int d, float v);
+/* what `controller` (NULL: none) takes, into `next` (its notes none yet) */
+void daw_vst3_nx_ask(DAW_VST3_NX *next,
+                     struct Steinberg_Vst_IEditController *controller);
+/* the note expression event `value` of dimension `dim` is as type `type`:
+ * tuning's 0.5 + semitones / 240 (VST3's +-120), another type's pitch 0.5 +
+ * value / 96, pressure's and timbre's `value`, clamped */
+double daw_vst3_nx_value(int64_t tick, int dim, float value);
 
 /* the block's notes as VST3's note events (pitch, velocity, channel 0),
- * with ids and the expressions after them at their offsets where x says
- * the plugin takes them (x NULL: none) -- the channels' way, on their
- * channels, the expressions as changes added into c (after
+ * with ids and the expressions after them at their offsets where `next` says
+ * the plugin takes them (`next` NULL: none) -- the channels' way, on their
+ * channels, the expressions as changes added into `changes` (after
  * daw_vst3_changes_from); changes into their queues, in order */
-void daw_vst3_events_from(DAW_VST3_EVENTS *e, const DAW_BRIDGE_SHM *s,
-                          DAW_VST3_NX *x, DAW_VST3_CHANGES *c);
-void daw_vst3_changes_from(DAW_VST3_CHANGES *c, const DAW_BRIDGE_SHM *s);
+void daw_vst3_events_from(DAW_VST3_EVENTS *events, const DAW_BRIDGE_SHM *shm,
+                          DAW_VST3_NX *next, DAW_VST3_CHANGES *changes);
+void daw_vst3_changes_from(DAW_VST3_CHANGES *changes,
+                           const DAW_BRIDGE_SHM *shm);
 
 #endif

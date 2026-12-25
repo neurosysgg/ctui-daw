@@ -34,22 +34,22 @@ int daw_audio_is_audio(const char *path);
 /* NULL with the reason in err */
 DAW_AUDIO_FILE *daw_audio_open(const char *path, DAW_AUDIO_INFO *info,
                                char *err, size_t errlen);
-void daw_audio_close(DAW_AUDIO_FILE *f);
+void daw_audio_close(DAW_AUDIO_FILE *audio);
 /* up to frames frames (info.channels floats each) into out; fewer only
  * at the end (or a read error): 0 there */
-size_t daw_audio_read(DAW_AUDIO_FILE *f, float *out, size_t frames);
+size_t daw_audio_read(DAW_AUDIO_FILE *audio, float *out, size_t frames);
 /* the next read starts at frame; 0 if it couldn't get there */
-int daw_audio_seek(DAW_AUDIO_FILE *f, uint64_t frame);
+int daw_audio_seek(DAW_AUDIO_FILE *audio, uint64_t frame);
 
 /* the file's first max frames (0: all of it) into *frames (malloc'd,
- * interleaved, info.channels each), their count in *n; *complete 1 when
+ * interleaved, info.channels each), their count in *count; *complete 1 when
  * that's the whole file. 0 with the reason in err on failure. */
-int daw_audio_load(const char *path, uint64_t max, float **frames, uint64_t *n,
-                   int *complete, DAW_AUDIO_INFO *info, char *err,
-                   size_t errlen);
+int daw_audio_load(const char *path, uint64_t max, float **frames,
+                   uint64_t *count, int *complete, DAW_AUDIO_INFO *info,
+                   char *err, size_t errlen);
 /* the whole file with every channel it has (info.channels the file's):
  * a convolver's response, true stereo's four (d12) */
-int daw_audio_load_all(const char *path, float **frames, uint64_t *n,
+int daw_audio_load_all(const char *path, float **frames, uint64_t *count,
                        DAW_AUDIO_INFO *info, char *err, size_t errlen);
 
 #endif

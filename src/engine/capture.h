@@ -135,40 +135,42 @@ typedef struct {
   _Atomic uint32_t sx_lost;
 } DAW_CAPTURE;
 
-/* the UI side's: n lanes (<= DAW_CAPTURE_LANES), their rings, and room
+/* the UI side's: `count` lanes (<= DAW_CAPTURE_LANES), their rings, and room
  * for the notes if midi; the lanes' track, slots, channels and latency,
  * the MIDI track and latency, and the tail, are the caller's to fill
  * before it's handed over. NULL out of memory. */
-DAW_CAPTURE *daw_capture_new(uint32_t n, int midi);
-void daw_capture_free(DAW_CAPTURE *c);
+DAW_CAPTURE *daw_capture_new(uint32_t count, int midi);
+void daw_capture_free(DAW_CAPTURE *capture);
 
 /* realtime: frames of each lane from the input slots in (NULL silent) */
-void daw_capture_write(DAW_CAPTURE *c, const float *const *in, uint32_t frames);
+void daw_capture_write(DAW_CAPTURE *capture, const float *const *in,
+                       uint32_t frames);
 
 /* the MIDI lane recording track (its id), -1 none */
-int daw_capture_midi_lane(const DAW_CAPTURE *c, uint32_t track);
+int daw_capture_midi_lane(const DAW_CAPTURE *capture, uint32_t track);
 
 /* realtime: a note on or off of MIDI lane `lane` at a tick (dropped and
  * counted when the list is full; an off always fits after its on: the
  * list keeps room for 128 of them a lane); 0 dropped */
-int daw_capture_note(DAW_CAPTURE *c, uint32_t lane, int64_t tick, int on,
+int daw_capture_note(DAW_CAPTURE *capture, uint32_t lane, int64_t tick, int on,
                      uint8_t pitch, float velocity);
 
 /* realtime: a controller's value on MIDI lane `lane` at a tick (dropped
  * and counted when the list is full); 0 dropped */
-int daw_capture_ctl(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t kind,
-                    uint16_t number, float value);
+int daw_capture_ctl(DAW_CAPTURE *capture, uint32_t lane, int64_t tick,
+                    uint8_t kind, uint16_t number, float value);
 /* realtime: the expression dim of MIDI lane `lane`'s note of pitch at a
  * tick (as daw_capture_ctl); 0 dropped */
-int daw_capture_expr(DAW_CAPTURE *c, uint32_t lane, int64_t tick, uint8_t pitch,
-                     uint8_t dim, float value);
+int daw_capture_expr(DAW_CAPTURE *capture, uint32_t lane, int64_t tick,
+                     uint8_t pitch, uint8_t dim, float value);
 /* realtime: a SysEx (len bytes, copied) on MIDI lane `lane` at a tick
  * (dropped and counted when there's no room); 0 dropped */
-int daw_capture_sysex(DAW_CAPTURE *c, uint32_t lane, int64_t tick,
+int daw_capture_sysex(DAW_CAPTURE *capture, uint32_t lane, int64_t tick,
                       const uint8_t *data, uint32_t len);
-/* the writer's: up to max frames of lane k into out (interleaved, the
+/* the writer's: up to max frames of lane `idx` into out (interleaved, the
  * lane's channels), the ring's room given back; how many */
-size_t daw_capture_read(DAW_CAPTURE *c, uint32_t k, float *out, size_t max);
+size_t daw_capture_read(DAW_CAPTURE *capture, uint32_t idx, float *out,
+                        size_t max);
 
 /* a stretch of the take on the timeline: frames [offset, offset +
  * length) of the lane's file sounding from timeline frame pos */
@@ -180,13 +182,14 @@ typedef struct {
 /* lane k's take as segments (at most max), in the order played -- a
  * later one over an earlier where they overlap (a loop's passes) --,
  * `frames` the lane's file holds; after done. How many. */
-size_t daw_capture_segments(const DAW_CAPTURE *c, uint32_t k, int64_t frames,
-                            DAW_CAPTURE_SEGMENT *out, size_t max);
+size_t daw_capture_segments(const DAW_CAPTURE *capture, uint32_t idx,
+                            int64_t frames, DAW_CAPTURE_SEGMENT *out,
+                            size_t max);
 
 /* the timeline's frames the take played through, in the order played
  * (pos, then length; offset 0): a stretch from each mark, after done.
  * How many. */
-size_t daw_capture_spans(const DAW_CAPTURE *c, DAW_CAPTURE_SEGMENT *out,
+size_t daw_capture_spans(const DAW_CAPTURE *capture, DAW_CAPTURE_SEGMENT *out,
                          size_t max);
 
 #endif

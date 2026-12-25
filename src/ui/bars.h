@@ -31,14 +31,15 @@ typedef struct {
   float range; /* a band's dB either way */
 } DAW_UI_BARS;
 
-/* the bars pic of d's type, its curve d's band; 0 when it isn't one */
-int daw_ui_bars(const DAW_DEVICE *d, const DAW_PICTURE *pic, DAW_UI_BARS *out);
+/* the bars `picture` of d's type, its curve d's band; 0 when it isn't one */
+int daw_ui_bars(const DAW_DEVICE *device, const DAW_PICTURE *picture,
+                DAW_UI_BARS *out);
 
 /* curve c's name by d's mode: "Mid", "Side" or "Left", "Right" */
-const char *daw_ui_bars_name(const DAW_DEVICE *d, int c);
+const char *daw_ui_bars_name(const DAW_DEVICE *device, int c);
 
 /* band k's centre (Hz: a third of an octave apart, 1 kHz the 18th) */
-float daw_ui_bars_hz(int k);
+float daw_ui_bars_hz(int idx);
 
 /* where the parts sit in a picture w x h cells: the tabs' row (the
  * curves' names, the focused band's figures at its end; -1 none), the
@@ -51,14 +52,14 @@ typedef struct {
   int axis;
   int tab_col[2], tab_w[2];
 } DAW_UI_BARS_GEO;
-void daw_ui_bars_geo(int w, int h, int n, DAW_UI_BARS_GEO *g);
+void daw_ui_bars_geo(int w, int h, int count, DAW_UI_BARS_GEO *bars_geo);
 
-/* band k's column from the bars' first (n bands across plot_w: one each,
+/* band k's column from the bars' first (`count` bands across plot_w: one each,
  * or shared when they don't fit) */
-int daw_ui_bars_col(const DAW_UI_BARS_GEO *g, int n, int k);
+int daw_ui_bars_col(const DAW_UI_BARS_GEO *bars_geo, int count, int idx);
 
 /* the curve tab at (row, col) of the picture, -1 none */
-int daw_ui_bars_tab(const DAW_UI_BARS_GEO *g, int row, int col);
+int daw_ui_bars_tab(const DAW_UI_BARS_GEO *bars_geo, int row, int col);
 
 /* a bar to dB on range either way across h rows (even): eighths of a cell
  * from 0 dB, up (> 0) or down (< 0) */
@@ -73,14 +74,15 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_BARS_COLORS daw_ui_bars_colors;
 
-/* the bars w x h cells of cw x ch px into rgba (every pixel written,
+/* the bars w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque): the spectrum behind (bands, ui/monitor.h's; NULL none), the
  * grid (every 8 dB), each band's bar from 0 dB in its column, the other
  * curve a line through its bands, focus the focused band (-1 none); off:
  * grey */
-void daw_ui_bars_paint(const DAW_DEVICE *d, const DAW_UI_BARS *b,
-                       const DAW_UI_BARS_GEO *g, const float *bands, int focus,
-                       int off, const DAW_UI_BARS_COLORS *k, int cw, int ch,
-                       unsigned char *rgba);
+void daw_ui_bars_paint(const DAW_DEVICE *device, const DAW_UI_BARS *bars,
+                       const DAW_UI_BARS_GEO *bars_geo, const float *bands,
+                       int focus, int off,
+                       const DAW_UI_BARS_COLORS *bars_colors, int cell_w,
+                       int ch, unsigned char *rgba);
 
 #endif

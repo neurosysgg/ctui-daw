@@ -11,243 +11,292 @@ static float drop[DAW_MAX_BLOCK * 2];
 
 /* the next block's frames: to the song's next DAW_MAX_BLOCK, no further
  * than the end */
-static uint32_t block_len(const DAW_RENDER *r) {
-  const int64_t in = r->pos + r->lat;
-  int64_t k = DAW_MAX_BLOCK - in % DAW_MAX_BLOCK;
-  if (k > r->end - r->pos) {
-    k = r->end - r->pos;
+static uint32_t block_len(const DAW_RENDER *render) {
+  const int64_t in = render->pos + render->lat;
+  int64_t part = DAW_MAX_BLOCK - in % DAW_MAX_BLOCK;
+
+  if (part > render->end - render->pos) {
+    part = render->end - render->pos;
   }
-  return (uint32_t)k;
+
+  return (uint32_t)part;
 }
 
-/* one block at r->pos into out and the stems (at[i] NULL: none; at
+/* one block at render->pos into out and the stems (at[i] NULL: none; at
  * NULL: no stems), the frames it took -- the score may cut it short */
-static uint32_t block(DAW_RENDER *r, float *out, float *const *at, size_t n,
-                      uint32_t cap) {
-  const DAW_SCORE *s = r->score;
+static uint32_t block(DAW_RENDER *render, float *out, float *const *at,
+                      size_t count, uint32_t cap) {
+  const DAW_SCORE *score = render->score;
   /* the frame going in: the output's plus the latency */
-  const int64_t in = r->pos + r->lat;
-  int64_t seg = block_len(r);
+  const int64_t in = render->pos + render->lat;
+  int64_t seg = block_len(render);
   seg = seg < cap ? seg : cap;
   /* the notes and the controllers inside it at their frames (p5) */
-  const size_t to = daw_score_take(s, r->next, in, &seg, DAW_PLAN_NOTES_AT);
-  for (; r->next < to; r->next++) {
-    const DAW_EVENT *e = &s->events[r->next];
-    const uint32_t off = e->frame > in ? (uint32_t)(e->frame - in) : 0;
-    if (e->ctl) {
-      daw_plan_ctl_at(r->plan, e->track, off, &e->c);
-      if (r->ahead) {
-        daw_plan_ctl_at(r->ahead, e->track, off, &e->c);
+  const size_t to =
+      daw_score_take(score, render->next, in, &seg, DAW_PLAN_NOTES_AT);
+
+  for (; render->next < to; render->next++) {
+    const DAW_EVENT *event = &score->events[render->next];
+    const uint32_t off = event->frame > in ? (uint32_t)(event->frame - in) : 0;
+
+    if (event->ctl) {
+      daw_plan_ctl_at(render->plan, event->track, off, &event->c);
+      if (render->ahead) {
+        daw_plan_ctl_at(render->ahead, event->track, off, &event->c);
       }
+
       continue;
     }
-    daw_plan_note_at(r->plan, e->track, off, &e->ev);
-    if (r->ahead) {
-      daw_plan_note_at(r->ahead, e->track, off, &e->ev);
+
+    daw_plan_note_at(render->plan, event->track, off, &event->ev);
+    if (render->ahead) {
+      daw_plan_note_at(render->ahead, event->track, off, &event->ev);
     }
   }
-  DAW_TRANSPORT tr;
-  daw_transport_at(&tr, &s->tempo, r->rate, in, 1);
-  if (r->host && r->host->pump) {
+
+  DAW_TRANSPORT transport;
+  daw_transport_at(&transport, &score->tempo, render->rate, in, 1);
+
+  if (render->host && render->host->pump) {
     /* the clips' slots for this block claimed, then filled */
-    daw_plan_cue(r->plan, &tr);
-    if (r->ahead) {
-      daw_plan_cue(r->ahead, &tr);
+    daw_plan_cue(render->plan, &transport);
+    if (render->ahead) {
+      daw_plan_cue(render->ahead, &transport);
     }
-    r->host->pump(r->host->pump_user);
+
+    render->host->pump(render->host->pump_user);
   }
-  for (size_t i = 0; at && i < n; i++) {
+
+  for (size_t i = 0; at && i < count; i++) {
     if (at[i]) {
       memset(at[i], 0, (size_t)seg * 2 * sizeof(float));
     }
   }
-  if (r->ahead) {
-    daw_plan_process(r->ahead, drop, (uint32_t)seg, &tr);
-    for (size_t k = 0; k < daw_plan_slots(r->ahead); k++) {
-      r->slots[k] = daw_plan_slot(r->ahead, k);
+
+  if (render->ahead) {
+    daw_plan_process(render->ahead, drop, (uint32_t)seg, &transport);
+    for (size_t k = 0; k < daw_plan_slots(render->ahead); k++) {
+      render->slots[k] = daw_plan_slot(render->ahead, k);
     }
-    daw_plan_takes(r->plan, r->slots);
+
+    daw_plan_takes(render->plan, render->slots);
   }
-  daw_plan_stems(r->plan, at, at ? n : 0);
-  daw_plan_process(r->plan, out, (uint32_t)seg, &tr);
-  daw_plan_stems(r->plan, NULL, 0);
-  r->pos += seg;
+
+  daw_plan_stems(render->plan, at, at ? count : 0);
+  daw_plan_process(render->plan, out, (uint32_t)seg, &transport);
+  daw_plan_stems(render->plan, NULL, 0);
+  render->pos += seg;
+
   return (uint32_t)seg;
 }
 
-/* the blocks wholly before r->from rendered and dropped */
-static void skip(DAW_RENDER *r) {
-  while (r->pos < r->end && r->pos + block_len(r) <= r->from) {
-    block(r, drop, NULL, 0, DAW_MAX_BLOCK);
+/* the blocks wholly before render->from rendered and dropped */
+static void skip(DAW_RENDER *render) {
+  while (render->pos < render->end &&
+         render->pos + block_len(render) <= render->from) {
+    block(render, drop, NULL, 0, DAW_MAX_BLOCK);
   }
 }
 
 /* the carry's frames handed out, up to max: the number */
-static size_t serve(DAW_RENDER *r, float *out, float *const *stems, size_t n,
-                    size_t max) {
-  size_t k = r->carry_len - r->carry_off;
-  k = k < max ? k : max;
-  if (!k) {
+static size_t serve(DAW_RENDER *render, float *out, float *const *stems,
+                    size_t count, size_t max) {
+  size_t part = render->carry_len - render->carry_off;
+  part = part < max ? part : max;
+
+  if (!part) {
     return 0;
   }
-  memcpy(out, r->carry + r->carry_off * 2, k * 2 * sizeof(float));
-  for (size_t i = 0; stems && i < n; i++) {
+
+  memcpy(out, render->carry + render->carry_off * 2, part * 2 * sizeof(float));
+  for (size_t i = 0; stems && i < count; i++) {
     if (!stems[i]) {
       continue;
     }
-    if (i < r->carry_n) {
+
+    if (i < render->carry_n) {
       memcpy(stems[i],
-             r->carry_stems + i * DAW_MAX_BLOCK * 2 + r->carry_off * 2,
-             k * 2 * sizeof(float));
-    } else {
-      memset(stems[i], 0, k * 2 * sizeof(float));
+             render->carry_stems + i * DAW_MAX_BLOCK * 2 +
+                 render->carry_off * 2,
+             part * 2 * sizeof(float));
+    }
+
+    else {
+      memset(stems[i], 0, part * 2 * sizeof(float));
     }
   }
-  r->carry_off += (uint32_t)k;
-  return k;
+
+  render->carry_off += (uint32_t)part;
+  return part;
 }
 
-/* room in the carry for n stems: 0 out of memory */
-static int carry_room(DAW_RENDER *r, size_t n) {
-  if (n <= r->carry_cap) {
+/* room in the carry for `count` stems: 0 out of memory */
+static int carry_room(DAW_RENDER *render, size_t count) {
+  if (count <= render->carry_cap) {
     return 1;
   }
-  float *s = realloc(r->carry_stems, n * DAW_MAX_BLOCK * 2 * sizeof(float));
-  if (!s) {
+
+  float *samples =
+      realloc(render->carry_stems, count * DAW_MAX_BLOCK * 2 * sizeof(float));
+  if (!samples) {
     return 0;
   }
-  r->carry_stems = s;
-  r->carry_cap = n;
+
+  render->carry_stems = samples;
+  render->carry_cap = count;
   return 1;
 }
 
-int daw_render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                    char *err, size_t errlen) {
-  return daw_render_open_host(r, p, tail_ms, NULL, err, errlen);
+int daw_render_open(DAW_RENDER *render, const DAW_PROJECT *project,
+                    uint32_t tail_ms, char *err, size_t errlen) {
+  return daw_render_open_host(render, project, tail_ms, NULL, err, errlen);
 }
 
-static int render_open(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                       const struct DAW_HOST *host, int split, char *err,
-                       size_t errlen) {
-  memset(r, 0, sizeof(*r));
-  r->host = host;
-  r->score = daw_score_build(p, err, errlen);
-  if (!r->score) {
+static int render_open(DAW_RENDER *render, const DAW_PROJECT *project,
+                       uint32_t tail_ms, const struct DAW_HOST *host, int split,
+                       char *err, size_t errlen) {
+  memset(render, 0, sizeof(*render));
+  render->host = host;
+  render->score = daw_score_build(project, err, errlen);
+
+  if (!render->score) {
     return 0;
   }
+
   if (split) {
-    uint8_t *ahead = calloc(p->n_tracks ? p->n_tracks : 1, 1);
+    uint8_t *ahead = calloc(project->n_tracks ? project->n_tracks : 1, 1);
     if (ahead) {
-      daw_plan_ahead_tracks(p, 0, ahead);
-      r->ahead =
-          daw_plan_build_ahead(p, NULL, NULL, host, 0, ahead, err, errlen);
+      daw_plan_ahead_tracks(project, 0, ahead);
+      render->ahead = daw_plan_build_ahead(project, NULL, NULL, host, 0, ahead,
+                                           err, errlen);
     }
+
     free(ahead);
-    r->plan = r->ahead ? daw_plan_build_around(p, NULL, NULL, host, 0, r->ahead,
-                                               err, errlen)
+    render->plan = render->ahead
+                       ? daw_plan_build_around(project, NULL, NULL, host, 0,
+                                               render->ahead, err, errlen)
                        : NULL;
-    r->slots = r->ahead
-                   ? calloc(daw_plan_slots(r->ahead) + 1, sizeof(*r->slots))
-                   : NULL;
-    if (!r->ahead || !r->slots ||
-        (host && host->pool && !daw_plan_pool(r->ahead, host->pool))) {
-      if (!r->ahead && errlen && !err[0]) {
+    render->slots = render->ahead ? calloc(daw_plan_slots(render->ahead) + 1,
+                                           sizeof(*render->slots))
+                                  : NULL;
+
+    if (!render->ahead || !render->slots ||
+        (host && host->pool && !daw_plan_pool(render->ahead, host->pool))) {
+      if (!render->ahead && errlen && !err[0]) {
         snprintf(err, errlen, "out of memory");
       }
-      daw_render_close(r);
+
+      daw_render_close(render);
       return 0;
     }
-  } else {
-    r->plan = daw_plan_build_host(p, NULL, host, err, errlen);
   }
-  if (!r->plan) {
-    daw_render_close(r);
+
+  else {
+    render->plan = daw_plan_build_host(project, NULL, host, err, errlen);
+  }
+
+  if (!render->plan) {
+    daw_render_close(render);
     return 0;
   }
-  if (host && host->pool && !daw_plan_pool(r->plan, host->pool)) {
+
+  if (host && host->pool && !daw_plan_pool(render->plan, host->pool)) {
     snprintf(err, errlen, "out of memory");
-    daw_render_close(r);
+    daw_render_close(render);
     return 0;
   }
-  r->song_end = r->score->end;
-  r->rate = p->rate;
-  r->end = r->song_end + (int64_t)tail_ms * p->rate / 1000;
+
+  render->song_end = render->score->end;
+  render->rate = project->rate;
+  render->end = render->song_end + (int64_t)tail_ms * project->rate / 1000;
   /* the plan's latency (d9b): its first frames came from before the
    * song, rendered and dropped */
-  r->lat = daw_plan_latency(r->plan);
-  r->pos = -r->lat;
-  r->from = 0;
-  skip(r);
+  render->lat = daw_plan_latency(render->plan);
+  render->pos = -render->lat;
+  render->from = 0;
+  skip(render);
+
   return 1;
 }
 
-int daw_render_open_host(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                         const struct DAW_HOST *host, char *err,
-                         size_t errlen) {
-  return render_open(r, p, tail_ms, host, 0, err, errlen);
+int daw_render_open_host(DAW_RENDER *render, const DAW_PROJECT *project,
+                         uint32_t tail_ms, const struct DAW_HOST *host,
+                         char *err, size_t errlen) {
+  return render_open(render, project, tail_ms, host, 0, err, errlen);
 }
 
-int daw_render_open_split(DAW_RENDER *r, const DAW_PROJECT *p, uint32_t tail_ms,
-                          const struct DAW_HOST *host, char *err,
-                          size_t errlen) {
-  return render_open(r, p, tail_ms, host, 1, err, errlen);
+int daw_render_open_split(DAW_RENDER *render, const DAW_PROJECT *project,
+                          uint32_t tail_ms, const struct DAW_HOST *host,
+                          char *err, size_t errlen) {
+  return render_open(render, project, tail_ms, host, 1, err, errlen);
 }
 
-void daw_render_close(DAW_RENDER *r) {
-  free(r->carry_stems);
-  free(r->slots);
-  daw_plan_free(r->ahead);
-  daw_plan_free(r->plan);
-  daw_score_free(r->score);
-  memset(r, 0, sizeof(*r));
+void daw_render_close(DAW_RENDER *render) {
+  free(render->carry_stems);
+  free(render->slots);
+  daw_plan_free(render->ahead);
+  daw_plan_free(render->plan);
+  daw_score_free(render->score);
+  memset(render, 0, sizeof(*render));
 }
 
-size_t daw_render_next(DAW_RENDER *r, float *out, size_t max) {
-  return daw_render_next_stems(r, out, NULL, 0, max);
+size_t daw_render_next(DAW_RENDER *render, float *out, size_t max) {
+  return daw_render_next_stems(render, out, NULL, 0, max);
 }
 
-void daw_render_range(DAW_RENDER *r, int64_t start, int64_t end) {
-  const int64_t last = end < r->end ? end : r->end;
+void daw_render_range(DAW_RENDER *render, int64_t start, int64_t end) {
+  const int64_t last = end < render->end ? end : render->end;
   /* the pre-roll rendered and dropped, a block at a time */
-  r->carry_off = r->carry_len = 0;
-  r->from = start < last ? start : last;
-  r->end = last;
-  skip(r);
+  render->carry_off = render->carry_len = 0;
+  render->from = start < last ? start : last;
+  render->end = last;
+  skip(render);
 }
 
-size_t daw_render_next_stems(DAW_RENDER *r, float *out, float *const *stems,
-                             size_t n, size_t max) {
+size_t daw_render_next_stems(DAW_RENDER *render, float *out,
+                             float *const *stems, size_t count, size_t max) {
   size_t done = 0;
-  n = n < DAW_RENDER_STEMS ? n : DAW_RENDER_STEMS;
-  done += serve(r, out, stems, n, max);
-  while (done < max && r->pos < r->end) {
-    const int64_t pos = r->pos;
-    const uint32_t k = block_len(r);
-    if (pos >= r->from && (k <= max - done || r->cut)) {
+  count = count < DAW_RENDER_STEMS ? count : DAW_RENDER_STEMS;
+  done += serve(render, out, stems, count, max);
+
+  while (done < max && render->pos < render->end) {
+    const int64_t pos = render->pos;
+    const uint32_t len = block_len(render);
+
+    if (pos >= render->from && (len <= max - done || render->cut)) {
       float *at[DAW_RENDER_STEMS] = {0};
-      for (size_t i = 0; stems && i < n; i++) {
+      for (size_t i = 0; stems && i < count; i++) {
         at[i] = stems[i] ? stems[i] + done * 2 : NULL;
       }
-      done += block(r, out + done * 2, stems ? at : NULL, n,
+
+      done += block(render, out + done * 2, stems ? at : NULL, count,
                     (uint32_t)(max - done));
       continue;
     }
+
     /* a block across the frames dropped, or past what's asked: carried */
-    if (!carry_room(r, stems ? n : 0)) {
+    if (!carry_room(render, stems ? count : 0)) {
       return done;
     }
+
     float *at[DAW_RENDER_STEMS] = {0};
-    for (size_t i = 0; stems && i < n; i++) {
-      at[i] = stems[i] ? r->carry_stems + i * DAW_MAX_BLOCK * 2 : NULL;
+    for (size_t i = 0; stems && i < count; i++) {
+      at[i] = stems[i] ? render->carry_stems + i * DAW_MAX_BLOCK * 2 : NULL;
     }
-    r->carry_len = block(r, r->carry, stems ? at : NULL, n, DAW_MAX_BLOCK);
-    r->carry_off = pos < r->from ? (uint32_t)(r->from - pos) : 0;
-    r->carry_n = stems ? n : 0;
+
+    render->carry_len =
+        block(render, render->carry, stems ? at : NULL, count, DAW_MAX_BLOCK);
+    render->carry_off = pos < render->from ? (uint32_t)(render->from - pos) : 0;
+    render->carry_n = stems ? count : 0;
     float *shifted[DAW_RENDER_STEMS] = {0};
-    for (size_t i = 0; stems && i < n; i++) {
+
+    for (size_t i = 0; stems && i < count; i++) {
       shifted[i] = stems[i] ? stems[i] + done * 2 : NULL;
     }
-    done += serve(r, out + done * 2, stems ? shifted : NULL, n, max - done);
+
+    done += serve(render, out + done * 2, stems ? shifted : NULL, count,
+                  max - done);
   }
+
   return done;
 }

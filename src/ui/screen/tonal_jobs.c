@@ -33,166 +33,201 @@ typedef struct {
   char err[512];
 } TONAL_JOB;
 
-static void tonal_run(DAW_JOB *j) {
-  TONAL_JOB *r = (TONAL_JOB *)j;
-  if (!r->src) {
-    r->smp.path = r->path;
-    r->src =
-        daw_tonal_source(&r->smp, r->reversed, &r->sp, r->err, sizeof r->err);
+static void tonal_run(DAW_JOB *job) {
+  TONAL_JOB *this_job = (TONAL_JOB *)job;
+  if (!this_job->src) {
+    this_job->smp.path = this_job->path;
+    this_job->src =
+        daw_tonal_source(&this_job->smp, this_job->reversed, &this_job->sp,
+                         this_job->err, sizeof this_job->err);
   }
-  if (r->src && !atomic_load(&j->cancelled)) {
-    r->frames = daw_tonal_render(&r->sp, r->src);
-    if (!r->frames) {
-      snprintf(r->err, sizeof r->err, "out of memory");
-    } else { /* the Arrangement's waveform (none: drawn from the sample) */
-      r->peaks = daw_peaks_of(r->frames, (uint64_t)r->sp.frames, r->sp.channels,
-                              r->sp.rate);
+
+  if (this_job->src && !atomic_load(&job->cancelled)) {
+    this_job->frames = daw_tonal_render(&this_job->sp, this_job->src);
+    if (!this_job->frames) {
+      snprintf(this_job->err, sizeof this_job->err, "out of memory");
+    }
+
+    else {
+      /* the Arrangement's waveform (none: drawn from the sample) */
+      this_job->peaks =
+          daw_peaks_of(this_job->frames, (uint64_t)this_job->sp.frames,
+                       this_job->sp.channels, this_job->sp.rate);
     }
   }
 }
 
-/* key's entry in s->tonal (for s->p); n_tonal none */
-static size_t entry(const SCREEN *s, uint64_t key) {
-  for (size_t i = 0; i < s->n_tonal; i++) {
-    if (s->tonal[i].key == key && s->tonal[i].p == s->p) {
+/* key's entry in screen->tonal (for screen->p); n_tonal none */
+static size_t entry(const SCREEN *screen, uint64_t key) {
+  for (size_t i = 0; i < screen->n_tonal; i++) {
+    if (screen->tonal[i].key == key && screen->tonal[i].p == screen->p) {
       return i;
     }
   }
-  return s->n_tonal;
+
+  return screen->n_tonal;
 }
 
-static void tonal_apply(DAW_JOB *j, void *ui) {
-  TONAL_JOB *r = (TONAL_JOB *)j;
-  SCREEN *s = ui;
-  if (r->p != s->p) {
+static void tonal_apply(DAW_JOB *job, void *ui) {
+  TONAL_JOB *this_job = (TONAL_JOB *)job;
+  SCREEN *screen = ui;
+
+  if (this_job->p != screen->p) {
     return;
   }
-  const size_t at = entry(s, r->key);
-  if (!r->frames) {
-    if (at < s->n_tonal) { /* kept: not asked for again */
-      s->tonal[at].failed = 1;
+
+  const size_t at = entry(screen, this_job->key);
+  if (!this_job->frames) {
+    if (at < screen->n_tonal) {
+      /* kept: not asked for again */
+      screen->tonal[at].failed = 1;
     }
-    daw_screen_fail(s, "A clip's render: %s", r->err);
+
+    daw_screen_fail(screen, "A clip's render: %s", this_job->err);
     return;
   }
-  if (at < s->n_tonal) {
-    s->tonal[at] = s->tonal[--s->n_tonal];
+
+  if (at < screen->n_tonal) {
+    screen->tonal[at] = screen->tonal[--screen->n_tonal];
   }
-  float *f = r->frames;
-  r->frames = NULL;
-  DAW_TONAL_RENDER *kept = daw_tonal_keep(s->p, r->key, &r->sp, f);
+
+  float *frame = this_job->frames;
+  this_job->frames = NULL;
+  DAW_TONAL_RENDER *kept =
+      daw_tonal_keep(screen->p, this_job->key, &this_job->sp, frame);
+
   if (!kept) {
-    daw_screen_fail(s, "A clip's render: out of memory");
+    daw_screen_fail(screen, "A clip's render: out of memory");
     return;
   }
+
   if (!kept->sample->peaks) {
-    kept->sample->peaks = r->peaks;
-    r->peaks = NULL;
+    kept->sample->peaks = this_job->peaks;
+    this_job->peaks = NULL;
   }
-  daw_screen_reinstall(s);
+
+  daw_screen_reinstall(screen);
 }
 
-static void tonal_free(DAW_JOB *j) {
-  TONAL_JOB *r = (TONAL_JOB *)j;
-  daw_tonal_spec_fini(&r->sp);
-  free(r->src);
-  free(r->path);
-  free(r->frames);
-  daw_peaks_free(r->peaks);
-  free(r);
+static void tonal_free(DAW_JOB *job) {
+  TONAL_JOB *this_job = (TONAL_JOB *)job;
+  daw_tonal_spec_fini(&this_job->sp);
+  free(this_job->src);
+  free(this_job->path);
+  free(this_job->frames);
+  daw_peaks_free(this_job->peaks);
+  free(this_job);
 }
 
 /* a clip's render asked for: posted, unless one for its key is on its way */
-static void want(void *ctx, const DAW_CLIP *c, uint64_t key,
-                 DAW_TONAL_SPEC *sp) {
-  SCREEN *s = ctx;
-  const size_t at = entry(s, key);
-  if (at < s->n_tonal) { /* on its way, or failed */
-    s->tonal[at].wanted = 1;
+static void want(void *ctx, const DAW_CLIP *clip, uint64_t key,
+                 DAW_TONAL_SPEC *spec) {
+  SCREEN *screen = ctx;
+  const size_t at = entry(screen, key);
+
+  if (at < screen->n_tonal) {
+    /* on its way, or failed */
+    screen->tonal[at].wanted = 1;
     return;
   }
-  if (s->n_tonal == s->cap_tonal) {
-    const size_t cap = s->cap_tonal ? 2 * s->cap_tonal : 16;
-    void *t = realloc(s->tonal, cap * sizeof(*s->tonal));
+
+  if (screen->n_tonal == screen->cap_tonal) {
+    const size_t cap = screen->cap_tonal ? 2 * screen->cap_tonal : 16;
+    void *t = realloc(screen->tonal, cap * sizeof(*screen->tonal));
+
     if (!t) {
       return;
     }
-    s->tonal = t;
-    s->cap_tonal = cap;
+
+    screen->tonal = t;
+    screen->cap_tonal = cap;
   }
-  const DAW_SAMPLE *smp = c->sample;
-  const int reversed = (c->fx & DAW_CLIP_REVERSE) != 0;
+
+  const DAW_SAMPLE *sample = clip->sample;
+  const int reversed = (clip->fx & DAW_CLIP_REVERSE) != 0;
   /* in memory: copied now, on the UI's thread; else its file read there */
   char err[256];
-  const int held =
-      !smp->streamed && smp->frames && smp->total <= (uint64_t)smp->frame_count;
+  const int held = !sample->streamed && sample->frames &&
+                   sample->total <= (uint64_t)sample->frame_count;
   float *src =
-      held ? daw_tonal_source(smp, reversed, sp, err, sizeof err) : NULL;
-  char *path = !held && smp->path ? strdup(smp->path) : NULL;
-  TONAL_JOB *r = (src || path) ? calloc(1, sizeof(*r)) : NULL;
-  if (!r) {
+      held ? daw_tonal_source(sample, reversed, spec, err, sizeof err) : NULL;
+  char *path = !held && sample->path ? strdup(sample->path) : NULL;
+  TONAL_JOB *job = (src || path) ? calloc(1, sizeof(*job)) : NULL;
+
+  if (!job) {
     free(src);
     free(path);
     return;
   }
-  r->job.run = tonal_run;
-  r->job.apply = tonal_apply;
-  r->job.free = tonal_free;
-  r->job.key = key;
-  r->p = s->p;
-  r->key = key;
-  r->sp = *sp;
-  sp->map = NULL; /* the job's now */
-  r->reversed = reversed;
-  r->src = src;
-  r->path = path;
-  r->smp = *smp;
-  r->smp.frames = NULL; /* the model's: never read off its thread */
-  r->smp.path = NULL;
-  r->smp.peaks = NULL;
-  r->smp.streamed = 1; /* read from its file */
-  s->tonal[s->n_tonal].p = s->p;
-  s->tonal[s->n_tonal].key = key;
-  s->tonal[s->n_tonal].failed = 0;
-  s->tonal[s->n_tonal++].wanted = 1;
-  daw_loader_post(s->loader, &r->job);
+
+  job->job.run = tonal_run;
+  job->job.apply = tonal_apply;
+  job->job.free = tonal_free;
+  job->job.key = key;
+  job->p = screen->p;
+  job->key = key;
+  job->sp = *spec;
+  spec->map = NULL; /* the job's now */
+  job->reversed = reversed;
+  job->src = src;
+  job->path = path;
+  job->smp = *sample;
+  job->smp.frames = NULL; /* the model's: never read off its thread */
+  job->smp.path = NULL;
+  job->smp.peaks = NULL;
+  job->smp.streamed = 1; /* read from its file */
+  screen->tonal[screen->n_tonal].p = screen->p;
+  screen->tonal[screen->n_tonal].key = key;
+  screen->tonal[screen->n_tonal].failed = 0;
+  screen->tonal[screen->n_tonal++].wanted = 1;
+  daw_loader_post(screen->loader, &job->job);
 }
 
 /* whether a wanted entry has key (the same render for the project open
  * now: its job is that one's to keep) */
-static int wanted_again(const SCREEN *s, uint64_t key) {
-  for (size_t i = 0; i < s->n_tonal; i++) {
-    if (s->tonal[i].wanted && s->tonal[i].key == key) {
+static int wanted_again(const SCREEN *screen, uint64_t key) {
+  for (size_t i = 0; i < screen->n_tonal; i++) {
+    if (screen->tonal[i].wanted && screen->tonal[i].key == key) {
       return 1;
     }
   }
+
   return 0;
 }
 
-void daw_screen_renders(SCREEN *s) {
-  DAW_ENGINE *e = s->e;
-  const uint32_t gen = e ? daw_engine_generation(e) + 1 : 0;
-  const uint32_t retired = e ? daw_engine_retired(e) : 0;
-  const int freeing = e && !s->ex.x && !s->fz.f;
-  if (!s->loader) { /* none: made here and now */
+void daw_screen_renders(SCREEN *screen) {
+  DAW_ENGINE *engine = screen->e;
+  const uint32_t gen = engine ? daw_engine_generation(engine) + 1 : 0;
+  const uint32_t retired = engine ? daw_engine_retired(engine) : 0;
+  const int freeing = engine && !screen->ex.x && !screen->fz.f;
+
+  if (!screen->loader) {
+    /* none: made here and now */
     char err[512];
-    if (!daw_tonal_make_all(s->p, err, sizeof err)) {
-      daw_screen_fail(s, "%s", err);
+    if (!daw_tonal_make_all(screen->p, err, sizeof err)) {
+      daw_screen_fail(screen, "%s", err);
     }
   }
-  for (size_t i = 0; i < s->n_tonal; i++) {
-    s->tonal[i].wanted = 0;
+
+  for (size_t i = 0; i < screen->n_tonal; i++) {
+    screen->tonal[i].wanted = 0;
   }
-  daw_tonal_sync(s->p, gen, retired, freeing, s->loader ? want : NULL, s);
+
+  daw_tonal_sync(screen->p, gen, retired, freeing, screen->loader ? want : NULL,
+                 screen);
   /* posted for what no clip asks for now (or another project): dropped;
    * a failure no clip asks for forgotten (asked for again, it's tried) */
-  for (size_t i = 0; i < s->n_tonal;) {
-    if (!s->tonal[i].wanted) {
-      if (!s->tonal[i].failed && !wanted_again(s, s->tonal[i].key)) {
-        daw_loader_cancel(s->loader, s->tonal[i].key);
+  for (size_t i = 0; i < screen->n_tonal;) {
+    if (!screen->tonal[i].wanted) {
+      if (!screen->tonal[i].failed &&
+          !wanted_again(screen, screen->tonal[i].key)) {
+        daw_loader_cancel(screen->loader, screen->tonal[i].key);
       }
-      s->tonal[i] = s->tonal[--s->n_tonal];
-    } else {
+
+      screen->tonal[i] = screen->tonal[--screen->n_tonal];
+    }
+
+    else {
       i++;
     }
   }

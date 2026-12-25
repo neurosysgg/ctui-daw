@@ -59,19 +59,19 @@ typedef struct {
 /* an instance's trace */
 DAW_TS_TRACE_RING *daw_transient_trace(const void *state);
 /* the UI side's: watched for frames more */
-void daw_transient_watch(DAW_TS_TRACE_RING *r, uint32_t frames);
-/* from any thread: the last n entries (n <= DAW_TS_TRACE), oldest first,
- * as gains (the level) and dB (the gain); the entries ever written */
-uint32_t daw_transient_trace_read(const DAW_TS_TRACE_RING *r, float *level,
-                                  float *gain_db, uint32_t n);
+void daw_transient_watch(DAW_TS_TRACE_RING *trace, uint32_t frames);
+/* from any thread: the last `count` entries (count <= DAW_TS_TRACE), oldest
+ * first, as gains (the level) and dB (the gain); the entries ever written */
+uint32_t daw_transient_trace_read(const DAW_TS_TRACE_RING *trace, float *level,
+                                  float *gain_db, uint32_t count);
 
 /* what the parameters do to a hit (the panel's picture): a level jumping to
  * -6 dB after 10 ms of silence and falling 60 dB a second, through the
- * device's own followers at rate; n points over span_ms from the jump, the
- * hit's level (dB) and its level shaped (dB, the gain at its farthest from
- * 0 dB over a point's frames, the output gain and mix aside). 0: no room
+ * device's own followers at rate; `count` points over span_ms from the jump,
+ * the hit's level (dB) and its level shaped (dB, the gain at its farthest
+ * from 0 dB over a point's frames, the output gain and mix aside). 0: no room
  * for it */
-int daw_transient_response(const float *params, uint32_t rate, int n,
+int daw_transient_response(const float *params, uint32_t rate, int count,
                            float span_ms, float *hit_db, float *shaped_db);
 
 #endif

@@ -43,14 +43,14 @@ typedef enum {
 
 /* a float as bits and back: the screen's atomics (d13) */
 static inline uint32_t bits_of(float f) {
-  uint32_t u;
-  memcpy(&u, &f, sizeof u);
-  return u;
+  uint32_t bits;
+  memcpy(&bits, &f, sizeof bits);
+  return bits;
 }
 
-static inline float float_of(uint32_t u) {
+static inline float float_of(uint32_t bits) {
   float f;
-  memcpy(&f, &u, sizeof f);
+  memcpy(&f, &bits, sizeof f);
   return f;
 }
 
@@ -131,7 +131,7 @@ static inline uint64_t key(uint32_t kind, uint32_t id, uint32_t a, uint32_t b) {
          (uint64_t)(a & 0xffffu) << 8 | (b & 0xffu);
 }
 
-static inline uint32_t key_id(uint64_t k) { return (uint32_t)(k >> 24); }
+static inline uint32_t key_id(uint64_t idx) { return (uint32_t)(idx >> 24); }
 
 /* a buffer's latency while the passes are worked out: nothing in it yet
  * (silence goes with any) */
@@ -636,110 +636,114 @@ typedef struct {
 /* the functions shared between the plan's files */
 
 /* plan_build.c: building the ops: the tree walked */
-int daw_plan_grow(void *arr, size_t *cap, size_t n, size_t elem);
-void daw_plan_fail(BUILD *b, const char *why);
-void daw_plan_emit(BUILD *b, OP op);
-int daw_plan_track_by_id(const DAW_PROJECT *p, uint32_t id);
-INST *daw_plan_find(const DAW_PLAN *pl, uint32_t id);
-void daw_plan_build_track(BUILD *b, int i, uint32_t buf);
-void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
-int daw_plan_queues(DAW_PLAN *pl);
-void daw_plan_prebuild(BUILD *b, int s);
-void daw_plan_compensate(BUILD *b);
-void daw_plan_automation(BUILD *b);
-uint32_t daw_plan_chain_gain(BUILD *b, const DAW_DEVICE *rack, size_t k,
+int daw_plan_grow(void *arr, size_t *cap, size_t count, size_t elem);
+void daw_plan_fail(BUILD *build, const char *why);
+void daw_plan_emit(BUILD *build, OP op);
+int daw_plan_track_by_id(const DAW_PROJECT *project, uint32_t id);
+INST *daw_plan_find(const DAW_PLAN *plan, uint32_t id);
+void daw_plan_build_track(BUILD *build, int i, uint32_t buf);
+void daw_plan_track_sends(BUILD *build, int i, uint32_t tb);
+int daw_plan_queues(DAW_PLAN *plan);
+void daw_plan_prebuild(BUILD *build, int s);
+void daw_plan_compensate(BUILD *build);
+void daw_plan_automation(BUILD *build);
+uint32_t daw_plan_chain_gain(BUILD *build, const DAW_DEVICE *rack, size_t idx,
                              uint32_t which, int pre, int heard);
-void daw_plan_heard_work(DAW_PLAN *pl);
-void daw_plan_chains_work(DAW_PLAN *pl, uint32_t rack, float sel);
+void daw_plan_heard_work(DAW_PLAN *plan);
+void daw_plan_chains_work(DAW_PLAN *plan, uint32_t rack, float sel);
 
 /* plan_gains.c: the live gains (faders, sends, a rack's chains') and
  * what's heard */
-int daw_plan_grow(void *arr, size_t *cap, size_t n, size_t elem);
-void daw_plan_fail(BUILD *b, const char *why);
-int daw_plan_track_by_id(const DAW_PROJECT *p, uint32_t id);
-void daw_plan_gain_set(GAIN *g, int jump);
-GAIN *daw_plan_gain_find(const DAW_PLAN *pl, uint32_t track_id, uint32_t rack,
+int daw_plan_grow(void *arr, size_t *cap, size_t count, size_t elem);
+void daw_plan_fail(BUILD *build, const char *why);
+int daw_plan_track_by_id(const DAW_PROJECT *project, uint32_t id);
+void daw_plan_gain_set(GAIN *gain, int jump);
+GAIN *daw_plan_gain_find(const DAW_PLAN *plan, uint32_t track_id, uint32_t rack,
                          uint32_t chain, uint32_t which);
-uint32_t daw_plan_gain_of(BUILD *b, uint32_t track_id, uint32_t which,
-                          const DAW_MIXER *m, int pre);
-uint32_t daw_plan_chain_gain(BUILD *b, const DAW_DEVICE *rack, size_t k,
+uint32_t daw_plan_gain_of(BUILD *build, uint32_t track_id, uint32_t which,
+                          const DAW_MIXER *mixer, int pre);
+uint32_t daw_plan_chain_gain(BUILD *build, const DAW_DEVICE *rack, size_t idx,
                              uint32_t which, int pre, int heard);
-void daw_plan_heard_work(DAW_PLAN *pl);
-void daw_plan_chains_work(DAW_PLAN *pl, uint32_t rack, float sel);
-CHAIN_HEARD *daw_plan_chain_find(const DAW_PLAN *pl, uint32_t rack,
+void daw_plan_heard_work(DAW_PLAN *plan);
+void daw_plan_chains_work(DAW_PLAN *plan, uint32_t rack, float sel);
+CHAIN_HEARD *daw_plan_chain_find(const DAW_PLAN *plan, uint32_t rack,
                                  uint32_t index);
-void daw_plan_tracks_heard(DAW_PLAN *pl);
-void daw_plan_chains_heard(DAW_PLAN *pl, uint32_t rack, float sel);
+void daw_plan_tracks_heard(DAW_PLAN *plan);
+void daw_plan_chains_heard(DAW_PLAN *plan, uint32_t rack, float sel);
 
 /* plan_latency.c: sidechains and delay compensation */
-void daw_plan_fail(BUILD *b, const char *why);
-void daw_plan_prebuild(BUILD *b, int s);
-void daw_plan_build_track(BUILD *b, int i, uint32_t buf);
-void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
-void daw_plan_emit(BUILD *b, OP op);
-int daw_plan_sidechains(BUILD *b);
-void daw_plan_compensate(BUILD *b);
+void daw_plan_fail(BUILD *build, const char *why);
+void daw_plan_prebuild(BUILD *build, int s);
+void daw_plan_build_track(BUILD *build, int i, uint32_t buf);
+void daw_plan_track_sends(BUILD *build, int i, uint32_t tb);
+void daw_plan_emit(BUILD *build, OP op);
+int daw_plan_sidechains(BUILD *build);
+void daw_plan_compensate(BUILD *build);
 
 /* plan_ahead.c: playing ahead -- an ahead plan's slot for track's
  * output (its buffer copied into one of its own, 0 out of memory), and
  * in a live plan around it, track's output taken from its slot (an
  * ahead group's children's too, for their sends), its buffer */
-int daw_plan_slot_add(BUILD *b, int track, uint32_t buf);
-uint32_t daw_plan_take_track(BUILD *b, int track);
-void daw_plan_build_track(BUILD *b, int i, uint32_t buf);
-void daw_plan_track_sends(BUILD *b, int i, uint32_t tb);
+int daw_plan_slot_add(BUILD *build, int track, uint32_t buf);
+uint32_t daw_plan_take_track(BUILD *build, int track);
+void daw_plan_build_track(BUILD *build, int i, uint32_t buf);
+void daw_plan_track_sends(BUILD *build, int i, uint32_t tb);
 
 /* plan_control.c: macros, learned controllers, modulators, automation:
  * compiled, and moved live */
-RACK *daw_plan_find_rack(const DAW_PLAN *pl, uint32_t id);
-int daw_plan_controls(const DAW_PROJECT *p, DAW_PLAN *pl, DAW_PLAN *prev,
-                      DAW_PLAN *other);
-void daw_plan_automation(BUILD *b);
-void daw_plan_fail(BUILD *b, const char *why);
-void daw_plan_put_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
+RACK *daw_plan_find_rack(const DAW_PLAN *plan, uint32_t id);
+int daw_plan_controls(const DAW_PROJECT *project, DAW_PLAN *plan,
+                      DAW_PLAN *prev, DAW_PLAN *other);
+void daw_plan_automation(BUILD *build);
+void daw_plan_fail(BUILD *build, const char *why);
+void daw_plan_put_at(DAW_PLAN *plan, INST *in, uint32_t index, float value,
                      uint32_t offset);
-void daw_plan_set_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
+void daw_plan_set_at(DAW_PLAN *plan, INST *in, uint32_t index, float value,
                      uint32_t offset);
-void daw_plan_rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v,
-                        uint32_t offset, int modulated);
-void daw_plan_chains_heard(DAW_PLAN *pl, uint32_t rack, float sel);
-int daw_plan_param_at(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+void daw_plan_rack_move(DAW_PLAN *plan, uint32_t rack, uint32_t index,
+                        float value, uint32_t offset, int modulated);
+void daw_plan_chains_heard(DAW_PLAN *plan, uint32_t rack, float sel);
+int daw_plan_param_at(DAW_PLAN *plan, uint32_t device_id, uint32_t index,
                       float value, uint32_t offset);
-void daw_plan_queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v);
+void daw_plan_queue_param(DAW_PLAN *plan, INST *in, uint32_t index,
+                          float value);
 
 /* plan_deps.c: the ops' dependencies and tasks (notes/daw-threads.md p0-p2) */
-void daw_plan_scratch_free(DAW_PLAN *pl);
-void daw_plan_tasks_free(DAW_PLAN *pl);
-int daw_plan_deps(DAW_PLAN *pl);
+void daw_plan_scratch_free(DAW_PLAN *plan);
+void daw_plan_tasks_free(DAW_PLAN *plan);
+int daw_plan_deps(DAW_PLAN *plan);
 
 /* plan.c: the plan's life: freed, started; notes, meters, the mixer's calls */
-void daw_plan_tasks_free(DAW_PLAN *pl);
-void daw_plan_scratch_free(DAW_PLAN *pl);
-void daw_plan_queue_param(DAW_PLAN *pl, INST *in, uint32_t index, float v);
-void daw_plan_set_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
+void daw_plan_tasks_free(DAW_PLAN *plan);
+void daw_plan_scratch_free(DAW_PLAN *plan);
+void daw_plan_queue_param(DAW_PLAN *plan, INST *in, uint32_t index,
+                          float value);
+void daw_plan_set_at(DAW_PLAN *plan, INST *in, uint32_t index, float value,
                      uint32_t offset);
-void daw_plan_meter(float *m, const float *src, size_t n, float gl, float gr);
-int daw_plan_audio_input(DAW_PLAN *pl, const AUDIO *a, float *dst,
-                         uint32_t frames, const DAW_TRANSPORT *tr);
-void daw_plan_deliver(DAW_PLAN *pl, size_t track, uint32_t from,
-                      uint32_t offset, const DAW_NOTE_EVENT *ev);
-void daw_plan_gain_set(GAIN *g, int jump);
-void daw_plan_tracks_heard(DAW_PLAN *pl);
-void daw_plan_chains_heard(DAW_PLAN *pl, uint32_t rack, float sel);
+void daw_plan_meter(float *meter, const float *src, size_t count, float gain_l,
+                    float gain_r);
+int daw_plan_audio_input(DAW_PLAN *plan, const AUDIO *audio, float *dst,
+                         uint32_t frames, const DAW_TRANSPORT *transport);
+void daw_plan_deliver(DAW_PLAN *plan, size_t track, uint32_t from,
+                      uint32_t offset, const DAW_NOTE_EVENT *event);
+void daw_plan_gain_set(GAIN *gain, int jump);
+void daw_plan_tracks_heard(DAW_PLAN *plan);
+void daw_plan_chains_heard(DAW_PLAN *plan, uint32_t rack, float sel);
 
 /* plan_process.c: a block: automation and modulators ticked, gains glided, the
  * ops run (one thread or the pool) */
-void daw_plan_deliver(DAW_PLAN *pl, size_t track, uint32_t from,
-                      uint32_t offset, const DAW_NOTE_EVENT *ev);
-int daw_plan_param_at(DAW_PLAN *pl, uint32_t device_id, uint32_t index,
+void daw_plan_deliver(DAW_PLAN *plan, size_t track, uint32_t from,
+                      uint32_t offset, const DAW_NOTE_EVENT *event);
+int daw_plan_param_at(DAW_PLAN *plan, uint32_t device_id, uint32_t index,
                       float value, uint32_t offset);
-void daw_plan_rack_move(DAW_PLAN *pl, uint32_t rack, uint32_t index, float v,
-                        uint32_t offset, int modulated);
-void daw_plan_put_at(DAW_PLAN *pl, INST *in, uint32_t index, float v,
+void daw_plan_rack_move(DAW_PLAN *plan, uint32_t rack, uint32_t index,
+                        float value, uint32_t offset, int modulated);
+void daw_plan_put_at(DAW_PLAN *plan, INST *in, uint32_t index, float value,
                      uint32_t offset);
-void daw_plan_gain_set(GAIN *g, int jump);
-void daw_plan_meter(float *m, const float *src, size_t n, float gl, float gr);
-int daw_plan_audio_input(DAW_PLAN *pl, const AUDIO *a, float *dst,
-                         uint32_t frames, const DAW_TRANSPORT *tr);
+void daw_plan_gain_set(GAIN *gain, int jump);
+void daw_plan_meter(float *meter, const float *src, size_t count, float gain_l,
+                    float gain_r);
+int daw_plan_audio_input(DAW_PLAN *plan, const AUDIO *audio, float *dst,
+                         uint32_t frames, const DAW_TRANSPORT *transport);
 
 #endif

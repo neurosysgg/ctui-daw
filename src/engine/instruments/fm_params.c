@@ -530,9 +530,11 @@ int daw_fm_smoothed(uint32_t i) {
     const int p = (int)(i - FM_OP1) % FM_P_COUNT;
     return p == FM_P_LEVEL || p == FM_P_FEEDBACK;
   }
+
   if (i >= FM_MOD1_SRC) {
     return (i - FM_MOD1_SRC) % 3 == 2; /* the rows' amounts */
   }
+
   switch (i) {
   case FM_VOLUME:
   case FM_WHEEL:
@@ -555,15 +557,19 @@ static int dst_param(int dst) {
   if (dst < 0 || dst >= FM_DSTS) {
     return -1;
   }
+
   if (dst >= FM_DST_AMT1) {
     return (int)daw_fm_mod_row(dst - FM_DST_AMT1) + 2;
   }
+
   if (dst >= FM_DST_LEVEL_A && dst < FM_DST_LEVEL_A + FM_OPS) {
     return (int)daw_fm_param(dst - FM_DST_LEVEL_A, FM_P_LEVEL);
   }
+
   if (dst >= FM_DST_FEEDBACK_A && dst < FM_DST_FEEDBACK_A + FM_OPS) {
     return (int)daw_fm_param(dst - FM_DST_FEEDBACK_A, FM_P_FEEDBACK);
   }
+
   switch (dst) {
   case FM_DST_CUTOFF:
     return FM_CUTOFF;
@@ -588,6 +594,7 @@ static int dst_of(uint32_t param) {
       return d;
     }
   }
+
   return -1;
 }
 
@@ -608,8 +615,8 @@ static int src_bipolar(int src) {
 
 /* --- the type ---------------------------------------------------------- */
 
-static int fm_midi_param(const DAW_DEVICE_TYPE *t, uint32_t controller) {
-  (void)t;
+static int fm_midi_param(const DAW_DEVICE_TYPE *type, uint32_t controller) {
+  (void)type;
   switch (controller) {
   case 1:
     return FM_WHEEL;
@@ -652,12 +659,13 @@ static const DAW_PICTURE PICTURES[] = {
 };
 
 /* a matrix row takes its modulation from source src */
-static int src_used(const float *p, int src) {
+static int src_used(const float *params, int src) {
   for (int r = 0; r < FM_MOD_ROWS; r++) {
-    if ((int)p[daw_fm_mod_row(r)] == src) {
+    if ((int)params[daw_fm_mod_row(r)] == src) {
       return 1;
     }
   }
+
   return 0;
 }
 
@@ -665,25 +673,29 @@ static int src_used(const float *p, int src) {
  * sections its sound leaves unused -- a silent operator and its
  * envelope, the filter while off, the envelopes and the LFO nothing
  * takes */
-static uint32_t fm_folded(const float *p) {
-  uint32_t f = 0;
+static uint32_t fm_folded(const float *params) {
+  uint32_t groups = 0;
   for (int k = 0; k < FM_OPS; k++) {
-    if (p[daw_fm_param(k, FM_P_LEVEL)] <=
+    if (params[daw_fm_param(k, FM_P_LEVEL)] <=
         daw_fm_params[daw_fm_param(k, FM_P_LEVEL)].min) {
-      f |= 1u << (G_OSC + k) | 1u << (G_ENV + k);
+      groups |= 1u << (G_OSC + k) | 1u << (G_ENV + k);
     }
   }
-  if (p[FM_FILTER_ON] < 0.5f) {
-    f |= 1u << G_FILTER;
-    f |= src_used(p, FM_SRC_FENV) ? 0 : 1u << G_FENV;
+
+  if (params[FM_FILTER_ON] < 0.5f) {
+    groups |= 1u << G_FILTER;
+    groups |= src_used(params, FM_SRC_FENV) ? 0 : 1u << G_FENV;
   }
-  if (p[FM_PENV_AMOUNT] == 0.0f && !src_used(p, FM_SRC_PENV)) {
-    f |= 1u << G_PENV;
+
+  if (params[FM_PENV_AMOUNT] == 0.0f && !src_used(params, FM_SRC_PENV)) {
+    groups |= 1u << G_PENV;
   }
-  if (!src_used(p, FM_SRC_LFO)) {
-    f |= 1u << G_LFO;
+
+  if (!src_used(params, FM_SRC_LFO)) {
+    groups |= 1u << G_LFO;
   }
-  return f;
+
+  return groups;
 }
 
 const DAW_DEVICE_TYPE daw_fm_type = {

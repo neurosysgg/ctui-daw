@@ -3,34 +3,39 @@
 
 #include <string.h>
 
-static int lower(unsigned char c) {
-  return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+static int lower(unsigned char letter) {
+  return letter >= 'A' && letter <= 'Z' ? letter + ('a' - 'A') : letter;
 }
 
 char *daw_os_strcasestr(const char *hay, const char *needle) {
-  const size_t n = strlen(needle);
+  const size_t needle_len = strlen(needle);
   for (; *hay; hay++) {
     size_t i = 0;
-    while (i < n && hay[i] &&
+    while (i < needle_len && hay[i] &&
            lower((unsigned char)hay[i]) == lower((unsigned char)needle[i])) {
       i++;
     }
-    if (i == n) {
+
+    if (i == needle_len) {
       return (char *)hay;
     }
   }
-  return n ? NULL : (char *)hay;
+
+  return needle_len ? NULL : (char *)hay;
 }
 
-void *daw_os_memmem(const void *hay, size_t n, const void *needle, size_t m) {
+void *daw_os_memmem(const void *hay, size_t needle_len, const void *needle,
+                    size_t len) {
   const unsigned char *h = hay;
-  if (!m) {
+  if (!len) {
     return (void *)h;
   }
-  for (size_t i = 0; i + m <= n; i++) {
-    if (h[i] == *(const unsigned char *)needle && !memcmp(h + i, needle, m)) {
+
+  for (size_t i = 0; i + len <= needle_len; i++) {
+    if (h[i] == *(const unsigned char *)needle && !memcmp(h + i, needle, len)) {
       return (void *)(h + i);
     }
   }
+
   return NULL;
 }

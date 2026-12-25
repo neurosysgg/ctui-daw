@@ -111,62 +111,66 @@ typedef struct {
 } DAW_BROWSER;
 
 /* at the places: home (and ~/Music when there is one) */
-void daw_browser_init(DAW_BROWSER *b);
-void daw_browser_free(DAW_BROWSER *b);
+void daw_browser_init(DAW_BROWSER *browser);
+void daw_browser_free(DAW_BROWSER *browser);
 
 /* a place more (a config's); 0 when full or path isn't a folder (or
  * DAW_BROWSER_PLUGINS) */
-int daw_browser_add_place(DAW_BROWSER *b, const char *name, const char *path);
+int daw_browser_add_place(DAW_BROWSER *browser, const char *name,
+                          const char *path);
 
 /* the plugins the Plugins place shows (kept, not copied); a list under
  * it shown again from them */
-void daw_browser_set_plugins(DAW_BROWSER *b,
-                             const DAW_BROWSER_PLUGIN_INFO *plugins, size_t n);
+void daw_browser_set_plugins(DAW_BROWSER *browser,
+                             const DAW_BROWSER_PLUGIN_INFO *plugins,
+                             size_t count);
 
 /* the scan the Library place shows (kept, not copied; NULL none); its
  * list shown again from it */
-void daw_browser_set_library(DAW_BROWSER *b, const DAW_LIBRARY *l);
+void daw_browser_set_library(DAW_BROWSER *browser, const DAW_LIBRARY *library);
 
 /* the candidate the cursor is on or in; NULL elsewhere */
-const DAW_LIB_CANDIDATE *daw_browser_candidate(const DAW_BROWSER *b);
+const DAW_LIB_CANDIDATE *daw_browser_candidate(const DAW_BROWSER *browser);
 
 /* path listed ("" the places), the cursor on its first entry -- or on
  * select's name when it's there (coming back up); 0 if it won't open */
-int daw_browser_open(DAW_BROWSER *b, const char *path, const char *select);
+int daw_browser_open(DAW_BROWSER *browser, const char *path,
+                     const char *select);
 
 /* the files under roots' folders, hidden ones and project folders left
  * out, links to folders not followed; names from the folder with one
  * root, whole with several. cancelled (may be NULL) stops it */
-DAW_BROWSER_INDEX *daw_browser_index(const char *const *roots, size_t n,
+DAW_BROWSER_INDEX *daw_browser_index(const char *const *roots, size_t count,
                                      const _Atomic int *cancelled);
-void daw_browser_index_free(DAW_BROWSER_INDEX *x);
+void daw_browser_index_free(DAW_BROWSER_INDEX *index_of);
 /* a search begun over the folder listed; 0 where there's no walking it
  * (the Plugins and Library places, inside a project) */
-int daw_browser_search_begin(DAW_BROWSER *b);
+int daw_browser_search_begin(DAW_BROWSER *browser);
 /* the walk's result (taken; freed if the search has ended) */
-void daw_browser_search_index(DAW_BROWSER *b, DAW_BROWSER_INDEX *x);
+void daw_browser_search_index(DAW_BROWSER *browser,
+                              DAW_BROWSER_INDEX *index_of);
 /* the list: names holding every word of query, any case */
-void daw_browser_search(DAW_BROWSER *b, const char *query);
+void daw_browser_search(DAW_BROWSER *browser, const char *query);
 /* the folder's own list back */
-void daw_browser_search_end(DAW_BROWSER *b);
+void daw_browser_search_end(DAW_BROWSER *browser);
 
 /* the cursor moved by delta, kept in the list and in rows rows of view */
-void daw_browser_move(DAW_BROWSER *b, int delta, int rows);
+void daw_browser_move(DAW_BROWSER *browser, int delta, int rows);
 
 /* the entry under the cursor as a full path into buf ("" for the
  * places' list itself); its kind, or -1 when the list is empty */
-int daw_browser_selected(const DAW_BROWSER *b, char *buf, size_t cap);
+int daw_browser_selected(const DAW_BROWSER *browser, char *buf, size_t cap);
 
 /* Enter on the cursor: a place, a folder or ".." opened (1); a file left
  * to the caller (0, its path in buf); -1 nothing there */
-int daw_browser_enter(DAW_BROWSER *b, char *buf, size_t cap);
+int daw_browser_enter(DAW_BROWSER *browser, char *buf, size_t cap);
 
 /* the folder above (at a place's own folder: the places), the cursor
  * on where it came from */
-void daw_browser_up(DAW_BROWSER *b);
+void daw_browser_up(DAW_BROWSER *browser);
 
 /* right on the cursor: into a folder, a place, a project, a track's
  * devices, a rack's chains, a chain (1); 0 when it has no inside */
-int daw_browser_into(DAW_BROWSER *b);
+int daw_browser_into(DAW_BROWSER *browser);
 
 #endif

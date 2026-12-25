@@ -48,7 +48,7 @@ extern const DAW_DEVICE_TYPE daw_multifx_type;
  * magnitude (dB) at n points spaced by log frequency from lo_hz to hi_hz
  * (each the loudest bin in its stretch). 0: no room for it */
 #define DAW_MULTIFX_RESPONSE 16384
-int daw_multifx_response(const float *params, uint32_t rate, int n, float lo_hz,
-                         float hi_hz, float *db);
+int daw_multifx_response(const float *params, uint32_t rate, int count,
+                         float lo_hz, float hi_hz, float *db);
 
 #endif

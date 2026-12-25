@@ -19,18 +19,21 @@ static char *include(void *user, const char *path) {
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-  DAW_SFZ s;
+  DAW_SFZ sfz;
   char err[256];
-  if (daw_sfz_parse(&s, (const char *)data, size, include, NULL, err,
+
+  if (daw_sfz_parse(&sfz, (const char *)data, size, include, NULL, err,
                     sizeof err)) {
-    for (size_t i = 0; i < s.n_regions; i++) {
-      const DAW_REGION *r = &s.regions[i].r;
-      if (r->lokey > 127 || r->hikey > 127 || r->lovel < 1 || r->hivel > 127 ||
-          r->root > 127 || !s.regions[i].sample) {
+    for (size_t i = 0; i < sfz.n_regions; i++) {
+      const DAW_REGION *region = &sfz.regions[i].r;
+      if (region->lokey > 127 || region->hikey > 127 || region->lovel < 1 ||
+          region->hivel > 127 || region->root > 127 || !sfz.regions[i].sample) {
         abort();
       }
     }
-    daw_sfz_free(&s);
+
+    daw_sfz_free(&sfz);
   }
+
   return 0;
 }

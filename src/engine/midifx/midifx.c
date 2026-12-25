@@ -25,108 +25,127 @@ const int64_t daw_mfx_rate_ticks[DAW_MFX_RATES] = {
     2 * DAW_PPQN / 3, DAW_PPQN / 2, DAW_PPQN / 3,     DAW_PPQN / 4,
     DAW_PPQN / 6,     DAW_PPQN / 8, DAW_PPQN / 12,    DAW_PPQN / 16};
 
-double daw_mfx_tick_frames(const DAW_TRANSPORT *t, uint32_t rate) {
-  const double bpm = t && t->bpm > 0.0 ? t->bpm : 120.0;
+double daw_mfx_tick_frames(const DAW_TRANSPORT *transport, uint32_t rate) {
+  const double bpm = transport && transport->bpm > 0.0 ? transport->bpm : 120.0;
   return (double)rate * 60.0 / (bpm * DAW_PPQN);
 }
 
-uint32_t daw_mfx_rand(uint64_t *s) {
-  uint64_t x = *s ? *s : 0x9e3779b97f4a7c15ull;
+uint32_t daw_mfx_rand(uint64_t *state) {
+  uint64_t x = *state ? *state : 0x9e3779b97f4a7c15ull;
   x ^= x << 13;
   x ^= x >> 7;
   x ^= x << 17;
-  *s = x;
+  *state = x;
+
   return (uint32_t)(x >> 32);
 }
 
-float daw_mfx_unit(uint64_t *s) {
-  return (float)(daw_mfx_rand(s) >> 8) * (1.0f / 16777216.0f);
+float daw_mfx_unit(uint64_t *state) {
+  return (float)(daw_mfx_rand(state) >> 8) * (1.0f / 16777216.0f);
 }
 
-int daw_mfx_step(const DAW_TRANSPORT *t, int p, int steps, int in_scale) {
-  if (in_scale && t && t->key_scale > 0) {
-    return daw_scale_step(t->key_root, t->key_scale, p, steps);
+int daw_mfx_step(const DAW_TRANSPORT *transport, int p, int steps,
+                 int in_scale) {
+  if (in_scale && transport && transport->key_scale > 0) {
+    return daw_scale_step(transport->key_root, transport->key_scale, p, steps);
   }
+
   const int q = p + steps;
   return q < 0 || q > 127 ? -1 : q;
 }
 
-void daw_mfx_on(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at, uint8_t pitch,
-                float velocity, uint32_t id) {
-  if (s->n[pitch] < UINT8_MAX) {
-    s->n[pitch]++;
+void daw_mfx_on(DAW_MFX_SOUNDING *mfx_sounding, DAW_NOTES *out, uint32_t at,
+                uint8_t pitch, float velocity, uint32_t id) {
+  if (mfx_sounding->n[pitch] < UINT8_MAX) {
+    mfx_sounding->n[pitch]++;
   }
-  s->id[pitch] = id;
+
+  mfx_sounding->id[pitch] = id;
   daw_notes_put(out, at, (DAW_NOTE_EVENT){1, pitch, velocity, id});
 }
 
-void daw_mfx_off(DAW_MFX_SOUNDING *s, DAW_NOTES *out, uint32_t at,
+void daw_mfx_off(DAW_MFX_SOUNDING *mfx_sounding, DAW_NOTES *out, uint32_t at,
                  uint8_t pitch, float velocity) {
-  if (s->n[pitch] && --s->n[pitch] == 0) {
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, pitch, velocity, s->id[pitch]});
+  if (mfx_sounding->n[pitch] && --mfx_sounding->n[pitch] == 0) {
+    daw_notes_put(
+        out, at, (DAW_NOTE_EVENT){0, pitch, velocity, mfx_sounding->id[pitch]});
   }
 }
 
-int daw_mfx_later(DAW_MFX_LATER_Q *q, int64_t at, DAW_NOTE_EVENT ev,
+int daw_mfx_later(DAW_MFX_LATER_Q *queue, int64_t at, DAW_NOTE_EVENT event,
                   uint8_t src) {
-  if (q->n == DAW_MFX_LATER) {
+  if (queue->n == DAW_MFX_LATER) {
     return 0;
   }
-  q->ev[q->n++] = (DAW_MFX_EVENT){at, ev, src};
+
+  queue->ev[queue->n++] = (DAW_MFX_EVENT){at, event, src};
   return 1;
 }
 
-static void later_drop(DAW_MFX_LATER_Q *q, uint32_t i) {
-  memmove(&q->ev[i], &q->ev[i + 1], (q->n - i - 1) * sizeof(q->ev[0]));
-  q->n--;
+static void later_drop(DAW_MFX_LATER_Q *queue, uint32_t i) {
+  memmove(&queue->ev[i], &queue->ev[i + 1],
+          (queue->n - i - 1) * sizeof(queue->ev[0]));
+  queue->n--;
 }
 
-int daw_mfx_cancel(DAW_MFX_LATER_Q *q, uint8_t src, uint8_t pitch) {
-  for (uint32_t i = 0; i < q->n; i++) {
-    if (q->ev[i].ev.on && q->ev[i].src == src && q->ev[i].ev.pitch == pitch) {
-      later_drop(q, i);
+int daw_mfx_cancel(DAW_MFX_LATER_Q *queue, uint8_t src, uint8_t pitch) {
+  for (uint32_t i = 0; i < queue->n; i++) {
+    if (queue->ev[i].ev.on && queue->ev[i].src == src &&
+        queue->ev[i].ev.pitch == pitch) {
+      later_drop(queue, i);
       return 1;
     }
   }
+
   return 0;
 }
 
-int daw_mfx_next(DAW_MFX_LATER_Q *q, int64_t to, DAW_MFX_EVENT *e) {
-  uint32_t best = q->n;
-  for (uint32_t i = 0; i < q->n; i++) {
-    if (q->ev[i].at <= to && (best == q->n || q->ev[i].at < q->ev[best].at)) {
+int daw_mfx_next(DAW_MFX_LATER_Q *queue, int64_t to, DAW_MFX_EVENT *event) {
+  uint32_t best = queue->n;
+  for (uint32_t i = 0; i < queue->n; i++) {
+    if (queue->ev[i].at <= to &&
+        (best == queue->n || queue->ev[i].at < queue->ev[best].at)) {
       best = i;
     }
   }
-  if (best == q->n) {
+
+  if (best == queue->n) {
     return 0;
   }
-  *e = q->ev[best];
-  later_drop(q, best);
+
+  *event = queue->ev[best];
+  later_drop(queue, best);
   return 1;
 }
 
-void daw_mfx_walk(void *st, const DAW_PROCESS *p, const DAW_MFX_SPLIT *s) {
-  uint32_t np = 0;
-  for (uint32_t nn = 0; nn <= p->n_notes; nn++) {
-    const int last = nn == p->n_notes;
-    const uint32_t at = last ? p->frames : p->notes[nn].offset;
-    while (np < p->n_params && p->params[np].offset <= at) {
-      s->param(st, p->params[np].index, p->params[np].value);
-      np++;
+void daw_mfx_walk(void *state, const DAW_PROCESS *proc,
+                  const DAW_MFX_SPLIT *mfx_split) {
+  uint32_t param_count = 0;
+  for (uint32_t number = 0; number <= proc->n_notes; number++) {
+    const int last = number == proc->n_notes;
+    const uint32_t at = last ? proc->frames : proc->notes[number].offset;
+
+    while (param_count < proc->n_params &&
+           proc->params[param_count].offset <= at) {
+      mfx_split->param(state, proc->params[param_count].index,
+                       proc->params[param_count].value);
+      param_count++;
     }
-    if (s->due) {
-      s->due(st, last ? (p->frames ? p->frames - 1 : 0) : at, p->notes_out);
+
+    if (mfx_split->due) {
+      mfx_split->due(state, last ? (proc->frames ? proc->frames - 1 : 0) : at,
+                     proc->notes_out);
     }
+
     if (!last) {
-      s->note(st, at, &p->notes[nn].ev, p->notes_out);
+      mfx_split->note(state, at, &proc->notes[number].ev, proc->notes_out);
     }
   }
 }
 
 /* a velocity kept a note on's: never 0 (that's an off to some) */
-static float vel_clamp(float v) {
-  return v < 1.0f / 127.0f ? 1.0f / 127.0f : v > 1.0f ? 1.0f : v;
+static float vel_clamp(float value) {
+  return value < 1.0f / 127.0f ? 1.0f / 127.0f : value > 1.0f ? 1.0f : value;
 }
 
 /* --- daw.chord ------------------------------------------------------------ */
@@ -142,10 +161,12 @@ enum {
 
 #define CH_NOTES 7 /* the note and its six shifts */
 
-#define SHIFT(k, def)                                                          \
-  {(k), "shift " #k, "st", -36, 36, def, INT, NULL, A, 0, "Shift " #k}
-#define CVEL(k)                                                                \
-  {6 + (k), "velocity " #k, "%", 1, 200, 100, LIN, NULL, A, 1, "Vel " #k}
+#define SHIFT(number, def)                                                     \
+  {(number), "shift " #number, "st", -36, 36, def, INT, NULL, A,               \
+   0,        "Shift " #number}
+#define CVEL(number)                                                           \
+  {6 + (number),  "velocity " #number, "%", 1, 200, 100, LIN, NULL, A, 1,      \
+   "Vel " #number}
 
 static const DAW_PARAM_INFO CH_INFO[CH_PARAMS] = {
     SHIFT(1, 7),
@@ -178,109 +199,129 @@ typedef struct {
   DAW_MFX_LATER_Q later;
 } CHORD;
 
-static size_t chord_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t chord_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(CHORD);
 }
 
-static void chord_init(void *st, const DAW_SETUP *s, const void *data) {
+static void chord_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  ((CHORD *)st)->rate = s->rate;
+  ((CHORD *)state)->rate = setup->rate;
 }
 
-static void chord_set(void *st, uint32_t i, float x) {
+static void chord_set(void *state, uint32_t i, float x) {
   if (i < CH_PARAMS) {
-    ((CHORD *)st)->v[i] = x;
+    ((CHORD *)state)->v[i] = x;
   }
 }
 
-static void chord_release(CHORD *c, uint32_t at, uint8_t p, float vel,
+static void chord_release(CHORD *chord, uint32_t at, uint8_t p, float velocity,
                           DAW_NOTES *out) {
-  if (!c->n_out[p] && vel >= 0.0f) { /* held from before it came in */
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, vel, 0});
+  if (!chord->n_out[p] && velocity >= 0.0f) {
+    /* held from before it came in */
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, velocity, 0});
     return;
   }
-  for (uint32_t j = 0; j < c->n_out[p]; j++) {
-    const uint8_t q = c->out[p][j];
-    if (!daw_mfx_cancel(&c->later, p, q)) {
-      daw_mfx_off(&c->snd, out, at, q, vel < 0.0f ? 0.0f : vel);
+
+  for (uint32_t j = 0; j < chord->n_out[p]; j++) {
+    const uint8_t q = chord->out[p][j];
+    if (!daw_mfx_cancel(&chord->later, p, q)) {
+      daw_mfx_off(&chord->snd, out, at, q, velocity < 0.0f ? 0.0f : velocity);
     }
   }
-  c->n_out[p] = 0;
+
+  chord->n_out[p] = 0;
 }
 
-static void chord_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
+static void chord_note(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
                        DAW_NOTES *out) {
-  CHORD *c = st;
-  const uint8_t p = ev->pitch;
-  if (ev->on != 1) {
-    if (ev->on == 0) {
-      chord_release(c, at, p, ev->velocity, out);
+  CHORD *chord = state;
+  const uint8_t pitch = event->pitch;
+
+  if (event->on != 1) {
+    if (event->on == 0) {
+      chord_release(chord, at, pitch, event->velocity, out);
     }
+
     return;
   }
-  if (c->n_out[p]) {
-    chord_release(c, at, p, -1.0f, out); /* the same key again */
+
+  if (chord->n_out[pitch]) {
+    chord_release(chord, at, pitch, -1.0f, out); /* the same key again */
   }
+
   uint8_t q[CH_NOTES];
-  float v[CH_NOTES];
-  uint32_t m = 0;
-  q[m] = p;
-  v[m++] = ev->velocity;
+  float values[CH_NOTES];
+  uint32_t count = 0;
+
+  q[count] = pitch;
+  values[count++] = event->velocity;
+
   for (uint32_t k = 0; k < 6; k++) {
-    const int s = (int)c->v[CH_SHIFT + k], x = p + s;
+    const int s = (int)chord->v[CH_SHIFT + k];
+    const int x = pitch + s;
     int dup = s == 0 || x < 0 || x > 127;
-    for (uint32_t j = 0; j < m && !dup; j++) {
+
+    for (uint32_t j = 0; j < count && !dup; j++) {
       dup = q[j] == x;
     }
+
     if (!dup) {
-      q[m] = (uint8_t)x;
-      v[m++] = ev->velocity * c->v[CH_VEL + k] * 0.01f;
+      q[count] = (uint8_t)x;
+      values[count++] = event->velocity * chord->v[CH_VEL + k] * 0.01f;
     }
   }
+
   /* strummed upwards: low to high */
-  for (uint32_t i = 1; i < m; i++) {
+  for (uint32_t i = 1; i < count; i++) {
     for (uint32_t j = i; j > 0 && q[j - 1] > q[j]; j--) {
       const uint8_t tq = q[j];
-      const float tv = v[j];
+      const float tv = values[j];
+
       q[j] = q[j - 1];
-      v[j] = v[j - 1];
+      values[j] = values[j - 1];
       q[j - 1] = tq;
-      v[j - 1] = tv;
+      values[j - 1] = tv;
     }
   }
-  const double strum = c->v[CH_STRUM] * 0.001 * c->rate;
-  const double bend = exp2(-c->v[CH_TENSION] / 50.0);
-  const float cresc = c->v[CH_CRESCENDO] * 0.01f;
-  for (uint32_t j = 0; j < m; j++) {
-    const double x = m > 1 ? (double)j / (m - 1) : 0.0;
-    const int64_t d = (int64_t)(strum * pow(x, bend));
-    const float vel =
-        vel_clamp(v[j] * (m > 1 ? 1.0f + cresc * ((float)x - 0.5f) : 1.0f));
-    c->out[p][c->n_out[p]++] = q[j];
-    if (d <= 0) {
-      daw_mfx_on(&c->snd, out, at, q[j], vel, ev->id);
-    } else {
-      daw_mfx_later(&c->later, c->now + at + d,
-                    (DAW_NOTE_EVENT){1, q[j], vel, ev->id}, p);
+
+  const double strum = chord->v[CH_STRUM] * 0.001 * chord->rate;
+  const double bend = exp2(-chord->v[CH_TENSION] / 50.0);
+  const float cresc = chord->v[CH_CRESCENDO] * 0.01f;
+
+  for (uint32_t j = 0; j < count; j++) {
+    const double x = count > 1 ? (double)j / (count - 1) : 0.0;
+    const int64_t delay = (int64_t)(strum * pow(x, bend));
+    const float velocity = vel_clamp(
+        values[j] * (count > 1 ? 1.0f + cresc * ((float)x - 0.5f) : 1.0f));
+
+    chord->out[pitch][chord->n_out[pitch]++] = q[j];
+    if (delay <= 0) {
+      daw_mfx_on(&chord->snd, out, at, q[j], velocity, event->id);
+    }
+
+    else {
+      daw_mfx_later(&chord->later, chord->now + at + delay,
+                    (DAW_NOTE_EVENT){1, q[j], velocity, event->id}, pitch);
     }
   }
 }
 
-static void chord_due(void *st, uint32_t to, DAW_NOTES *out) {
-  CHORD *c = st;
-  DAW_MFX_EVENT e;
-  while (daw_mfx_next(&c->later, c->now + to, &e)) {
-    daw_mfx_on(&c->snd, out, (uint32_t)(e.at - c->now), e.ev.pitch,
-               e.ev.velocity, e.ev.id);
+static void chord_due(void *state, uint32_t to, DAW_NOTES *out) {
+  CHORD *chord = state;
+  DAW_MFX_EVENT event;
+
+  while (daw_mfx_next(&chord->later, chord->now + to, &event)) {
+    daw_mfx_on(&chord->snd, out, (uint32_t)(event.at - chord->now),
+               event.ev.pitch, event.ev.velocity, event.ev.id);
   }
 }
 
 static const DAW_MFX_SPLIT CHORD_SPLIT = {chord_set, chord_note, chord_due};
 
-static void chord_process(void *st, const DAW_PROCESS *p) {
-  daw_mfx_walk(st, p, &CHORD_SPLIT);
-  ((CHORD *)st)->now += p->frames;
+static void chord_process(void *state, const DAW_PROCESS *proc) {
+  daw_mfx_walk(state, proc, &CHORD_SPLIT);
+  ((CHORD *)state)->now += proc->frames;
 }
 
 const DAW_DEVICE_TYPE daw_chord_type = {
@@ -327,94 +368,108 @@ typedef struct {
   uint32_t held_id[128], id[128]; /* a key's id down, a sounding one's */
 } LEN;
 
-static size_t len_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t len_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(LEN);
 }
 
-static void len_init(void *st, const DAW_SETUP *s, const void *data) {
+static void len_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  LEN *l = st;
-  l->rate = s->rate;
+  LEN *note_len = state;
+
+  note_len->rate = setup->rate;
   for (int i = 0; i < 128; i++) {
-    l->off_at[i] = l->held_at[i] = -1;
+    note_len->off_at[i] = note_len->held_at[i] = -1;
   }
 }
 
-static void len_set(void *st, uint32_t i, float x) {
+static void len_set(void *state, uint32_t i, float x) {
   if (i < NL_PARAMS) {
-    ((LEN *)st)->v[i] = x;
+    ((LEN *)state)->v[i] = x;
   }
 }
 
-static int64_t len_frames(const LEN *l) {
-  const double base = l->v[NL_MODE] >= 0.5f
-                          ? (double)daw_mfx_rate_ticks[(int)l->v[NL_SYNC]] *
-                                daw_mfx_tick_frames(l->tr, l->rate)
-                          : l->v[NL_LENGTH] * 0.001 * l->rate;
-  const int64_t n = (int64_t)(base * l->v[NL_GATE] * 0.01);
-  return n > 0 ? n : 1;
+static int64_t len_frames(const LEN *note_len) {
+  const double base =
+      note_len->v[NL_MODE] >= 0.5f
+          ? (double)daw_mfx_rate_ticks[(int)note_len->v[NL_SYNC]] *
+                daw_mfx_tick_frames(note_len->tr, note_len->rate)
+          : note_len->v[NL_LENGTH] * 0.001 * note_len->rate;
+  const int64_t count = (int64_t)(base * note_len->v[NL_GATE] * 0.01);
+  return count > 0 ? count : 1;
 }
 
-static void len_play(LEN *l, uint32_t at, uint8_t p, float vel, uint32_t id,
-                     DAW_NOTES *out) {
-  if (l->off_at[p] >= 0) { /* sounding: ended, played again */
-    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f, l->id[p]});
+static void len_play(LEN *note_len, uint32_t at, uint8_t p, float velocity,
+                     uint32_t id, DAW_NOTES *out) {
+  if (note_len->off_at[p] >= 0) {
+    /* sounding: ended, played again */
+    daw_notes_put(out, at, (DAW_NOTE_EVENT){0, p, 0.0f, note_len->id[p]});
   }
-  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, vel, id});
-  l->id[p] = id;
-  l->off_at[p] = l->now + at + len_frames(l);
+
+  daw_notes_put(out, at, (DAW_NOTE_EVENT){1, p, velocity, id});
+  note_len->id[p] = id;
+  note_len->off_at[p] = note_len->now + at + len_frames(note_len);
 }
 
-static void len_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
+static void len_note(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
                      DAW_NOTES *out) {
-  LEN *l = st;
-  const uint8_t p = ev->pitch;
-  const int on_off = l->v[NL_TRIGGER] >= 0.5f;
-  if (ev->on == 1) {
+  LEN *note_len = state;
+  const uint8_t pitch = event->pitch;
+  const int on_off = note_len->v[NL_TRIGGER] >= 0.5f;
+
+  if (event->on == 1) {
     if (on_off) {
-      l->held_at[p] = l->now + at;
-      l->held_vel[p] = ev->velocity;
-      l->held_id[p] = ev->id;
-    } else {
-      len_play(l, at, p, ev->velocity, ev->id, out);
+      note_len->held_at[pitch] = note_len->now + at;
+      note_len->held_vel[pitch] = event->velocity;
+      note_len->held_id[pitch] = event->id;
     }
-  } else if (ev->on == 0 && !on_off && l->off_at[p] < 0) {
-    daw_notes_put(out, at, *ev); /* held from before it came in */
-  } else if (ev->on == 0 && on_off && l->held_at[p] >= 0) {
+
+    else {
+      len_play(note_len, at, pitch, event->velocity, event->id, out);
+    }
+  }
+
+  else if (event->on == 0 && !on_off && note_len->off_at[pitch] < 0) {
+    daw_notes_put(out, at, *event); /* held from before it came in */
+  }
+
+  else if (event->on == 0 && on_off && note_len->held_at[pitch] >= 0) {
     /* Note Off: played as the key comes up, softer the longer it was
      * held (its decay) */
-    const double held = (double)(l->now + at - l->held_at[p]);
-    const double decay = l->v[NL_DECAY] * 0.001 * l->rate;
-    const double k = decay > 0.0 ? 1.0 - held / decay : 1.0;
-    l->held_at[p] = -1;
-    if (k > 0.0) {
-      len_play(l, at, p, vel_clamp((float)(l->held_vel[p] * k)), l->held_id[p],
-               out);
+    const double held = (double)(note_len->now + at - note_len->held_at[pitch]);
+    const double decay = note_len->v[NL_DECAY] * 0.001 * note_len->rate;
+    const double factor = decay > 0.0 ? 1.0 - held / decay : 1.0;
+
+    note_len->held_at[pitch] = -1;
+    if (factor > 0.0) {
+      len_play(note_len, at, pitch,
+               vel_clamp((float)(note_len->held_vel[pitch] * factor)),
+               note_len->held_id[pitch], out);
     }
   }
 }
 
-static void len_due(void *st, uint32_t to, DAW_NOTES *out) {
-  LEN *l = st;
-  const int64_t end = l->now + to;
+static void len_due(void *state, uint32_t to, DAW_NOTES *out) {
+  LEN *note_len = state;
+  const int64_t end = note_len->now + to;
+
   for (int p = 0; p < 128; p++) {
-    if (l->off_at[p] >= 0 && l->off_at[p] <= end) {
-      daw_notes_put(out, (uint32_t)(l->off_at[p] - l->now),
-                    (DAW_NOTE_EVENT){0, (uint8_t)p, 0.0f, l->id[p]});
-      l->off_at[p] = -1;
+    if (note_len->off_at[p] >= 0 && note_len->off_at[p] <= end) {
+      daw_notes_put(out, (uint32_t)(note_len->off_at[p] - note_len->now),
+                    (DAW_NOTE_EVENT){0, (uint8_t)p, 0.0f, note_len->id[p]});
+      note_len->off_at[p] = -1;
     }
   }
 }
 
 static const DAW_MFX_SPLIT LEN_SPLIT = {len_set, len_note, len_due};
 
-static void len_process(void *st, const DAW_PROCESS *p) {
-  LEN *l = st;
-  l->tr = p->transport;
-  daw_mfx_walk(st, p, &LEN_SPLIT);
-  l->now += p->frames;
-  l->tr = NULL;
+static void len_process(void *state, const DAW_PROCESS *proc) {
+  LEN *note_len = state;
+  note_len->tr = proc->transport;
+  daw_mfx_walk(state, proc, &LEN_SPLIT);
+  note_len->now += proc->frames;
+  note_len->tr = NULL;
 }
 
 const DAW_DEVICE_TYPE daw_note_length_type = {
@@ -442,31 +497,39 @@ typedef struct {
   DAW_MFX_SOUNDING snd;
 } MOVED;
 
-static void moved_init(MOVED *m) {
+static void moved_init(MOVED *moved) {
   for (int i = 0; i < 128; i++) {
-    m->map[i] = -1;
+    moved->map[i] = -1;
   }
 }
 
 /* an on into q (-1: dropped), an off where its on went */
-static void moved_note(MOVED *m, uint32_t at, const DAW_NOTE_EVENT *ev, int q,
-                       DAW_NOTES *out) {
-  const uint8_t p = ev->pitch;
-  if (ev->on > 1) {
+static void moved_note(MOVED *moved, uint32_t at, const DAW_NOTE_EVENT *event,
+                       int q, DAW_NOTES *out) {
+  const uint8_t pitch = event->pitch;
+  if (event->on > 1) {
     return;
   }
-  if (m->map[p] >= 0) { /* its last on ends (an off, or the same key) */
-    daw_mfx_off(&m->snd, out, at, (uint8_t)m->map[p],
-                ev->on ? 0.0f : ev->velocity);
-  } else if (!ev->on && m->map[p] == -1) { /* held from before it came in */
-    daw_notes_put(out, at, *ev);
+
+  if (moved->map[pitch] >= 0) {
+    /* its last on ends (an off, or the same key) */
+    daw_mfx_off(&moved->snd, out, at, (uint8_t)moved->map[pitch],
+                event->on ? 0.0f : event->velocity);
   }
-  m->map[p] = -1;
-  if (ev->on && q >= 0 && q <= 127) {
-    m->map[p] = (int16_t)q;
-    daw_mfx_on(&m->snd, out, at, (uint8_t)q, ev->velocity, ev->id);
-  } else if (ev->on) {
-    m->map[p] = MOVED_DROPPED;
+
+  else if (!event->on && moved->map[pitch] == -1) {
+    /* held from before it came in */
+    daw_notes_put(out, at, *event);
+  }
+
+  moved->map[pitch] = -1;
+  if (event->on && q >= 0 && q <= 127) {
+    moved->map[pitch] = (int16_t)q;
+    daw_mfx_on(&moved->snd, out, at, (uint8_t)q, event->velocity, event->id);
+  }
+
+  else if (event->on) {
+    moved->map[pitch] = MOVED_DROPPED;
   }
 }
 
@@ -492,20 +555,20 @@ typedef struct {
   MOVED m;
 } PITCH;
 
-static size_t pitch_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t pitch_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(PITCH);
 }
 
-static void pitch_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)s;
+static void pitch_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)setup;
   (void)data;
-  moved_init(&((PITCH *)st)->m);
+  moved_init(&((PITCH *)state)->m);
 }
 
-static void pitch_set(void *st, uint32_t i, float x) {
+static void pitch_set(void *state, uint32_t i, float x) {
   if (i < PI_PARAMS) {
-    ((PITCH *)st)->v[i] = x;
+    ((PITCH *)state)->v[i] = x;
   }
 }
 
@@ -515,46 +578,56 @@ static int pitch_range(int q, int lo, int hi, int mode) {
   if (q >= lo && q <= hi) {
     return q;
   }
+
   if (mode == 0) {
     return -1;
   }
+
   if (mode == 1 && hi - lo >= 11) {
     while (q > hi) {
       q -= 12;
     }
+
     while (q < lo) {
       q += 12;
     }
+
     return q;
   }
+
   return q < lo ? lo : hi;
 }
 
-static void pitch_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
+static void pitch_note(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
                        DAW_NOTES *out) {
-  PITCH *x = st;
+  PITCH *x = state;
   int q = -1;
-  if (ev->on == 1) {
+
+  if (event->on == 1) {
     const int steps = (int)x->v[PI_PITCH];
     const int scale = x->v[PI_SCALE] >= 0.5f;
-    q = daw_mfx_step(x->tr, ev->pitch, steps, scale);
+
+    q = daw_mfx_step(x->tr, event->pitch, steps, scale);
     if (q < 0) {
-      q = ev->pitch + steps; /* past the keys: the range sees it */
+      q = event->pitch + steps; /* past the keys: the range sees it */
     }
+
     const int lo = (int)x->v[PI_LOWEST];
     const int hi =
         lo + (int)x->v[PI_RANGE] > 127 ? 127 : lo + (int)x->v[PI_RANGE];
+
     q = pitch_range(q, lo, hi, (int)x->v[PI_MODE]);
   }
-  moved_note(&x->m, at, ev, q, out);
+
+  moved_note(&x->m, at, event, q, out);
 }
 
 static const DAW_MFX_SPLIT PITCH_SPLIT = {pitch_set, pitch_note, NULL};
 
-static void pitch_process(void *st, const DAW_PROCESS *p) {
-  ((PITCH *)st)->tr = p->transport;
-  daw_mfx_walk(st, p, &PITCH_SPLIT);
-  ((PITCH *)st)->tr = NULL;
+static void pitch_process(void *state, const DAW_PROCESS *proc) {
+  ((PITCH *)state)->tr = proc->transport;
+  daw_mfx_walk(state, proc, &PITCH_SPLIT);
+  ((PITCH *)state)->tr = NULL;
 }
 
 const DAW_DEVICE_TYPE daw_pitch_type = {
@@ -603,51 +676,58 @@ typedef struct {
   MOVED m;
 } RANDOM;
 
-static size_t random_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t random_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(RANDOM);
 }
 
-static void random_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)s;
+static void random_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)setup;
   (void)data;
-  RANDOM *r = st;
-  r->rng = 0x2545f4914f6cdd1dull;
-  moved_init(&r->m);
+  RANDOM *random = state;
+
+  random->rng = 0x2545f4914f6cdd1dull;
+  moved_init(&random->m);
 }
 
-static void random_set(void *st, uint32_t i, float x) {
+static void random_set(void *state, uint32_t i, float x) {
   if (i < RN_PARAMS) {
-    ((RANDOM *)st)->v[i] = x;
+    ((RANDOM *)state)->v[i] = x;
   }
 }
 
-static void random_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
+static void random_note(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
                         DAW_NOTES *out) {
-  RANDOM *r = st;
-  int q = ev->pitch;
-  if (ev->on == 1 && daw_mfx_unit(&r->rng) < r->v[RN_CHANCE] * 0.01f) {
-    const uint32_t choices = (uint32_t)r->v[RN_CHOICES];
+  RANDOM *random = state;
+  int q = event->pitch;
+
+  if (event->on == 1 &&
+      daw_mfx_unit(&random->rng) < random->v[RN_CHANCE] * 0.01f) {
+    const uint32_t choices = (uint32_t)random->v[RN_CHOICES];
     const uint32_t c =
-        1 + (r->v[RN_MODE] >= 0.5f ? r->alt++ % choices
-                                   : daw_mfx_rand(&r->rng) % choices);
-    int steps = (int)c * (int)r->v[RN_INTERVAL];
-    const int sign = (int)r->v[RN_SIGN];
-    if (sign == 1 || (sign == 2 && (daw_mfx_rand(&r->rng) & 1))) {
+        1 + (random->v[RN_MODE] >= 0.5f ? random->alt++ % choices
+                                        : daw_mfx_rand(&random->rng) % choices);
+    int steps = (int)c * (int)random->v[RN_INTERVAL];
+    const int sign = (int)random->v[RN_SIGN];
+
+    if (sign == 1 || (sign == 2 && (daw_mfx_rand(&random->rng) & 1))) {
       steps = -steps;
     }
-    q = daw_mfx_step(r->tr, ev->pitch, steps, r->v[RN_SCALE] >= 0.5f);
-    q = q < 0 ? ev->pitch : q; /* past the keys: left alone */
+
+    q = daw_mfx_step(random->tr, event->pitch, steps,
+                     random->v[RN_SCALE] >= 0.5f);
+    q = q < 0 ? event->pitch : q; /* past the keys: left alone */
   }
-  moved_note(&r->m, at, ev, q, out);
+
+  moved_note(&random->m, at, event, q, out);
 }
 
 static const DAW_MFX_SPLIT RANDOM_SPLIT = {random_set, random_note, NULL};
 
-static void random_process(void *st, const DAW_PROCESS *p) {
-  ((RANDOM *)st)->tr = p->transport;
-  daw_mfx_walk(st, p, &RANDOM_SPLIT);
-  ((RANDOM *)st)->tr = NULL;
+static void random_process(void *state, const DAW_PROCESS *proc) {
+  ((RANDOM *)state)->tr = proc->transport;
+  daw_mfx_walk(state, proc, &RANDOM_SPLIT);
+  ((RANDOM *)state)->tr = NULL;
 }
 
 const DAW_DEVICE_TYPE daw_random_type = {
@@ -715,49 +795,55 @@ typedef struct {
   MOVED m;
 } SCALE;
 
-static size_t scale_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t scale_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(SCALE);
 }
 
-static void scale_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)s;
+static void scale_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)setup;
   (void)data;
-  moved_init(&((SCALE *)st)->m);
+  moved_init(&((SCALE *)state)->m);
 }
 
-static void scale_set(void *st, uint32_t i, float x) {
+static void scale_set(void *state, uint32_t i, float x) {
   if (i < SC_PARAMS) {
-    ((SCALE *)st)->v[i] = x;
+    ((SCALE *)state)->v[i] = x;
   }
 }
 
-static void scale_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
+static void scale_note(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
                        DAW_NOTES *out) {
-  SCALE *x = st;
-  int q = ev->pitch;
-  const int lo = (int)x->v[SC_LOWEST], hi = lo + (int)x->v[SC_RANGE];
-  if (ev->on == 1 && q >= lo && q <= hi) { /* past the range: as it is */
+  SCALE *x = state;
+  int q = event->pitch;
+  const int lo = (int)x->v[SC_LOWEST];
+  const int hi = lo + (int)x->v[SC_RANGE];
+
+  if (event->on == 1 && q >= lo && q <= hi) {
+    /* past the range: as it is */
     const int cur = x->v[SC_CURRENT] >= 0.5f;
     const int root = cur ? (x->tr ? x->tr->key_root : 0) : (int)x->v[SC_BASE];
     const int scale =
         cur ? (x->tr ? x->tr->key_scale : 0) : (int)x->v[SC_SCALE];
     static const int DIR[] = {0, 1, -1};
     const int s = daw_scale_snap(root, scale, q, DIR[(int)x->v[SC_SNAP] % 3]);
+
     q = (s < 0 ? q : s) + (int)x->v[SC_TRANSPOSE];
-    if (x->v[SC_FOLD] >= 0.5f) { /* never more than a tritone away */
-      q += q - ev->pitch > 6 ? -12 : q - ev->pitch < -6 ? 12 : 0;
+    if (x->v[SC_FOLD] >= 0.5f) {
+      /* never more than a tritone away */
+      q += q - event->pitch > 6 ? -12 : q - event->pitch < -6 ? 12 : 0;
     }
   }
-  moved_note(&x->m, at, ev, q, out);
+
+  moved_note(&x->m, at, event, q, out);
 }
 
 static const DAW_MFX_SPLIT SCALE_SPLIT = {scale_set, scale_note, NULL};
 
-static void scale_process(void *st, const DAW_PROCESS *p) {
-  ((SCALE *)st)->tr = p->transport;
-  daw_mfx_walk(st, p, &SCALE_SPLIT);
-  ((SCALE *)st)->tr = NULL;
+static void scale_process(void *state, const DAW_PROCESS *proc) {
+  ((SCALE *)state)->tr = proc->transport;
+  daw_mfx_walk(state, proc, &SCALE_SPLIT);
+  ((SCALE *)state)->tr = NULL;
 }
 
 const DAW_DEVICE_TYPE daw_scale_fx_type = {
@@ -812,86 +898,107 @@ typedef struct {
   uint8_t gated[128]; /* an on Gate dropped: its off too */
 } VELO;
 
-static size_t velo_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t velo_size(const DAW_SETUP *setup) {
+  (void)setup;
   return sizeof(VELO);
 }
 
-static void velo_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)s;
+static void velo_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)setup;
   (void)data;
-  ((VELO *)st)->rng = 0x5851f42d4c957f2dull;
+  ((VELO *)state)->rng = 0x5851f42d4c957f2dull;
 }
 
-static void velo_set(void *st, uint32_t i, float x) {
+static void velo_set(void *state, uint32_t i, float x) {
   if (i < VE_PARAMS) {
-    ((VELO *)st)->v[i] = x;
+    ((VELO *)state)->v[i] = x;
   }
 }
 
 /* x (1..127) through the curve, -1 gated (gate: whether Gate may drop it) */
-static float velo_curve(VELO *e, float x, int gate) {
-  const float *v = e->v;
-  const float lo = v[VE_LOWEST];
-  const float hi = lo + v[VE_RANGE] > 127.0f ? 127.0f : lo + v[VE_RANGE];
-  const int mode = (int)v[VE_MODE];
+static float velo_curve(VELO *velo, float x, int gate) {
+  const float *values = velo->v;
+  const float lo = values[VE_LOWEST];
+  const float hi =
+      lo + values[VE_RANGE] > 127.0f ? 127.0f : lo + values[VE_RANGE];
+  const int mode = (int)values[VE_MODE];
+
   if (mode == 2) {
-    return v[VE_OUT_HI];
+    return values[VE_OUT_HI];
   }
+
   if (x < lo || x > hi) {
     if (mode == 1 && gate) {
       return -1.0f;
     }
+
     x = x < lo ? lo : hi;
   }
+
   double n = hi > lo ? (x - lo) / (hi - lo) : 1.0;
-  n = pow(n, exp2(-v[VE_DRIVE] / 32.0)); /* > 0 louder */
-  const double k = v[VE_COMPAND] / 64.0;
-  if (k > 0.0) { /* expanded: away from the middle */
+  n = pow(n, exp2(-values[VE_DRIVE] / 32.0)); /* > 0 louder */
+  const double compand = values[VE_COMPAND] / 64.0;
+
+  if (compand > 0.0) {
+    /* expanded: away from the middle */
     const double s = n < 0.5 ? 2.0 * n * n : 1.0 - 2.0 * (1.0 - n) * (1.0 - n);
-    n += k * (s - n);
-  } else if (k < 0.0) { /* compressed: towards it */
+    n += compand * (s - n);
+  }
+
+  else if (compand < 0.0) {
+    /* compressed: towards it */
     const double s = n < 0.5 ? sqrt(n * 0.5) : 1.0 - sqrt((1.0 - n) * 0.5);
-    n += -k * (s - n);
+    n += -compand * (s - n);
   }
-  float y = v[VE_OUT_LO] + (float)n * (v[VE_OUT_HI] - v[VE_OUT_LO]);
-  if (v[VE_RANDOM] > 0.0f) {
-    y += (daw_mfx_unit(&e->rng) * 2.0f - 1.0f) * v[VE_RANDOM];
+
+  float y =
+      values[VE_OUT_LO] + (float)n * (values[VE_OUT_HI] - values[VE_OUT_LO]);
+  if (values[VE_RANDOM] > 0.0f) {
+    y += (daw_mfx_unit(&velo->rng) * 2.0f - 1.0f) * values[VE_RANDOM];
   }
+
   return y < 1.0f ? 1.0f : y > 127.0f ? 127.0f : y;
 }
 
-static void velo_note(void *st, uint32_t at, const DAW_NOTE_EVENT *ev,
+static void velo_note(void *state, uint32_t at, const DAW_NOTE_EVENT *event,
                       DAW_NOTES *out) {
-  VELO *e = st;
-  DAW_NOTE_EVENT o = *ev;
-  const int op = (int)e->v[VE_OPERATION];
-  if (ev->on == 1) {
-    e->gated[ev->pitch] = 0;
+  VELO *velo = state;
+  DAW_NOTE_EVENT incoming = *event;
+  const int op = (int)velo->v[VE_OPERATION];
+
+  if (event->on == 1) {
+    velo->gated[event->pitch] = 0;
     if (op != 1) {
-      const float y = velo_curve(e, ev->velocity * 127.0f, 1);
+      const float y = velo_curve(velo, event->velocity * 127.0f, 1);
       if (y < 0.0f) {
-        e->gated[ev->pitch] = 1;
+        velo->gated[event->pitch] = 1;
         return;
       }
-      o.velocity = y / 127.0f;
-    }
-  } else if (ev->on == 0) {
-    if (e->gated[ev->pitch]) {
-      e->gated[ev->pitch] = 0;
-      return;
-    }
-    if (op != 0 && ev->velocity > 0.0f) { /* a release velocity it has */
-      o.velocity = velo_curve(e, ev->velocity * 127.0f, 0) / 127.0f;
+
+      incoming.velocity = y / 127.0f;
     }
   }
-  daw_notes_put(out, at, o);
+
+  else if (event->on == 0) {
+    if (velo->gated[event->pitch]) {
+      velo->gated[event->pitch] = 0;
+      return;
+    }
+
+    if (op != 0 && event->velocity > 0.0f) {
+      /* a release velocity it has */
+      incoming.velocity =
+          velo_curve(velo, event->velocity * 127.0f, 0) / 127.0f;
+    }
+  }
+
+  daw_notes_put(out, at, incoming);
 }
 
 static const DAW_MFX_SPLIT VELO_SPLIT = {velo_set, velo_note, NULL};
 
-static void velo_process(void *st, const DAW_PROCESS *p) {
-  daw_mfx_walk(st, p, &VELO_SPLIT);
+static void velo_process(void *state, const DAW_PROCESS *proc) {
+  daw_mfx_walk(state, proc, &VELO_SPLIT);
 }
 
 const DAW_DEVICE_TYPE daw_velocity_type = {
@@ -910,23 +1017,23 @@ const DAW_DEVICE_TYPE daw_velocity_type = {
 
 /* --- daw.notes: the plan's merge ------------------------------------------ */
 
-static size_t notes_size(const DAW_SETUP *s) {
-  (void)s;
+static size_t notes_size(const DAW_SETUP *setup) {
+  (void)setup;
   return 1;
 }
 
-static void notes_init(void *st, const DAW_SETUP *s, const void *data) {
-  (void)st, (void)s, (void)data;
+static void notes_init(void *state, const DAW_SETUP *setup, const void *data) {
+  (void)state, (void)setup, (void)data;
 }
 
-static void notes_set(void *st, uint32_t i, float x) {
-  (void)st, (void)i, (void)x;
+static void notes_set(void *state, uint32_t i, float x) {
+  (void)state, (void)i, (void)x;
 }
 
-static void notes_process(void *st, const DAW_PROCESS *p) {
-  (void)st;
-  for (uint32_t i = 0; i < p->n_notes; i++) {
-    daw_notes_put(p->notes_out, p->notes[i].offset, p->notes[i].ev);
+static void notes_process(void *state, const DAW_PROCESS *proc) {
+  (void)state;
+  for (uint32_t i = 0; i < proc->n_notes; i++) {
+    daw_notes_put(proc->notes_out, proc->notes[i].offset, proc->notes[i].ev);
   }
 }
 

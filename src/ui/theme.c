@@ -43,6 +43,7 @@ int daw_theme_dir(char *out, size_t cap) {
   if (!daw_os_folder(DAW_OS_DATA, data, sizeof data)) {
     return 0;
   }
+
   snprintf(out, cap, "%s/ctui-daw/themes", data);
   return 1;
 }
@@ -53,55 +54,68 @@ static int by_name(const void *a, const void *b) {
 }
 
 int daw_theme_list(DAW_THEME_ENTRY *out, int cap) {
-  int n = 0;
-  for (int i = 0; i < N_BUILTIN && n < cap; i++, n++) {
-    snprintf(out[n].name, sizeof out[n].name, "%s", BUILTIN[i].name);
-    out[n].path[0] = '\0';
+  int count = 0;
+  for (int i = 0; i < N_BUILTIN && count < cap; i++, count++) {
+    snprintf(out[count].name, sizeof out[count].name, "%s", BUILTIN[i].name);
+    out[count].path[0] = '\0';
   }
+
   char dir[4096];
-  DAW_OS_DIR *d = daw_theme_dir(dir, sizeof dir) ? daw_os_opendir(dir) : NULL;
-  const int first = n;
-  const DAW_OS_DIRENT *de;
-  while (d && (de = daw_os_readdir(d)) != NULL) {
-    const size_t len = strlen(de->d_name);
+  DAW_OS_DIR *folder =
+      daw_theme_dir(dir, sizeof dir) ? daw_os_opendir(dir) : NULL;
+  const int first = count;
+  const DAW_OS_DIRENT *entry;
+
+  while (folder && (entry = daw_os_readdir(folder)) != NULL) {
+    const size_t len = strlen(entry->d_name);
     if (len <= 5 || len - 5 >= sizeof out[0].name ||
-        strcmp(de->d_name + len - 5, ".json") || de->d_name[0] == '.') {
+        strcmp(entry->d_name + len - 5, ".json") || entry->d_name[0] == '.') {
       continue;
     }
+
     char name[64];
-    snprintf(name, sizeof name, "%.*s", (int)(len - 5), de->d_name);
+    snprintf(name, sizeof name, "%.*s", (int)(len - 5), entry->d_name);
     int at = -1;
-    for (int i = 0; i < n; i++) {
+
+    for (int i = 0; i < count; i++) {
       if (!strcmp(out[i].name, name)) {
         at = i; /* over the built-in */
       }
     }
-    if (at < 0 && n >= cap) {
+
+    if (at < 0 && count >= cap) {
       continue;
     }
+
     if (at < 0) {
-      at = n++;
+      at = count++;
     }
+
     snprintf(out[at].name, sizeof out[at].name, "%s", name);
-    snprintf(out[at].path, sizeof out[at].path, "%.4000s/%s", dir, de->d_name);
+    snprintf(out[at].path, sizeof out[at].path, "%.4000s/%s", dir,
+             entry->d_name);
   }
-  if (d) {
-    daw_os_closedir(d);
+
+  if (folder) {
+    daw_os_closedir(folder);
   }
-  qsort(out + first, (size_t)(n - first), sizeof *out, by_name);
-  return n;
+
+  qsort(out + first, (size_t)(count - first), sizeof *out, by_name);
+  return count;
 }
 
-/* a copy of v, written and read back (NULL for NULL) */
-static CTUI_JSON *copy(const CTUI_JSON *v) {
-  if (!v) {
+/* a copy of `value`, written and read back (NULL for NULL) */
+static CTUI_JSON *copy(const CTUI_JSON *value) {
+  if (!value) {
     return NULL;
   }
-  CTUI_BUF b = {0};
-  ctui_json_write(&b, v);
+
+  CTUI_BUF buf = {0};
+  ctui_json_write(&buf, value);
   char err[64];
-  CTUI_JSON *out = b.s ? ctui_json_parse(b.s, err, sizeof err) : NULL;
-  free(b.s);
+  CTUI_JSON *out = buf.s ? ctui_json_parse(buf.s, err, sizeof err) : NULL;
+
+  free(buf.s);
   return out;
 }
 
@@ -111,97 +125,120 @@ static int role_of(const char *name) {
       return k;
     }
   }
+
   return -1;
 }
 
-static int palette_from(const CTUI_JSON *v, DAW_UI_PALETTE *pal, char *err,
-                        size_t cap) {
-  if (!v) {
+static int palette_from(const CTUI_JSON *value, DAW_UI_PALETTE *palette,
+                        char *err, size_t cap) {
+  if (!value) {
     return 1;
   }
-  if (v->type != CTUI_JSON_OBJECT) {
+
+  if (value->type != CTUI_JSON_OBJECT) {
     snprintf(err, cap, "\"palette\" isn't an object");
     return 0;
   }
-  for (int i = 0; i < v->count; i++) {
-    const char *key = v->keys[i];
-    const CTUI_JSON *item = &v->items[i];
+
+  for (int i = 0; i < value->count; i++) {
+    const char *key = value->keys[i];
+    const CTUI_JSON *item = &value->items[i];
+
     if (!strcmp(key, "tracks")) {
       if (item->type != CTUI_JSON_ARRAY || item->count > DAW_PAL_TRACKS) {
         snprintf(err, cap, "\"tracks\": a list of up to %d colours",
                  DAW_PAL_TRACKS);
         return 0;
       }
-      for (int t = 0; t < item->count; t++) {
-        if (!daw_ui_pal_hex(ctui_json_str(&item->items[t], ""),
-                            pal->track[t])) {
-          snprintf(err, cap, "\"tracks\" item %d isn't \"#rrggbb\"", t + 1);
+
+      for (int track_index = 0; track_index < item->count; track_index++) {
+        if (!daw_ui_pal_hex(ctui_json_str(&item->items[track_index], ""),
+                            palette->track[track_index])) {
+          snprintf(err, cap, "\"tracks\" item %d isn't \"#rrggbb\"",
+                   track_index + 1);
           return 0;
         }
       }
+
       continue;
     }
-    const int k = role_of(key);
-    if (k < 0) {
+
+    const int idx = role_of(key);
+    if (idx < 0) {
       snprintf(err, cap, "no colour \"%.60s\" in the palette", key);
       return 0;
     }
-    if (!daw_ui_pal_hex(ctui_json_str(item, ""), pal->role[k])) {
+
+    if (!daw_ui_pal_hex(ctui_json_str(item, ""), palette->role[idx])) {
       snprintf(err, cap, "\"%s\" isn't \"#rrggbb\"", key);
       return 0;
     }
   }
+
   return 1;
 }
 
-int daw_theme_parse(const char *text, DAW_UI_PALETTE *pal, CTUI_JSON **look,
+int daw_theme_parse(const char *text, DAW_UI_PALETTE *palette, CTUI_JSON **look,
                     char *err, size_t cap) {
   char why[256];
-  CTUI_JSON *v = ctui_json_parse(text, why, sizeof why);
-  if (!v || v->type != CTUI_JSON_OBJECT) {
-    snprintf(err, cap, "%s", v ? "not a JSON object" : why);
-    ctui_json_free(v);
+  CTUI_JSON *value = ctui_json_parse(text, why, sizeof why);
+
+  if (!value || value->type != CTUI_JSON_OBJECT) {
+    snprintf(err, cap, "%s", value ? "not a JSON object" : why);
+    ctui_json_free(value);
     return 0;
   }
-  DAW_UI_PALETTE p = daw_ui_palette_default;
-  const int ok = palette_from(ctui_json_get(v, "palette"), &p, err, cap);
+
+  DAW_UI_PALETTE other_palette = daw_ui_palette_default;
+  const int ok =
+      palette_from(ctui_json_get(value, "palette"), &other_palette, err, cap);
+
   if (ok) {
-    *pal = p;
-    *look = copy(ctui_json_get(v, "look"));
+    *palette = other_palette;
+    *look = copy(ctui_json_get(value, "look"));
   }
-  ctui_json_free(v);
+
+  ctui_json_free(value);
   return ok;
 }
 
-int daw_theme_load(const char *name, DAW_UI_PALETTE *pal, CTUI_JSON **look,
+int daw_theme_load(const char *name, DAW_UI_PALETTE *palette, CTUI_JSON **look,
                    char *err, size_t cap) {
   DAW_THEME_ENTRY list[DAW_THEMES];
-  const int n = daw_theme_list(list, DAW_THEMES);
-  for (int i = 0; i < n; i++) {
+  const int count = daw_theme_list(list, DAW_THEMES);
+
+  for (int i = 0; i < count; i++) {
     if (strcmp(list[i].name, name)) {
       continue;
     }
+
     if (!list[i].path[0]) {
       for (int b = 0; b < N_BUILTIN; b++) {
         if (!strcmp(BUILTIN[b].name, name)) {
-          return daw_theme_parse(BUILTIN[b].text, pal, look, err, cap);
+          return daw_theme_parse(BUILTIN[b].text, palette, look, err, cap);
         }
       }
     }
+
     char why[512];
     char *text = daw_file_text(list[i].path, 1 << 20, "theme", why, sizeof why);
+
     if (!text) {
       snprintf(err, cap, "%s", why);
       return 0;
     }
+
     char perr[300];
-    const int ok = daw_theme_parse(text, pal, look, perr, sizeof perr);
+    const int ok = daw_theme_parse(text, palette, look, perr, sizeof perr);
+
     free(text);
     if (!ok) {
       snprintf(err, cap, "%.200s: %s", list[i].path, perr);
     }
+
     return ok;
   }
+
   snprintf(err, cap, "no theme \"%.60s\"", name);
   return 0;
 }

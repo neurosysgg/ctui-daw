@@ -105,28 +105,30 @@ enum { P_GAIN, P_BYPASS, P_CRASH, P_HANG, P_LINKED, N_GAIN_PARAMS };
 
 static struct Steinberg_FUnknown *host_context;
 
-static void str16(Steinberg_char16 *out, const char *s, size_t cap) {
+static void str16(Steinberg_char16 *out, const char *text, size_t cap) {
   size_t i = 0;
-  for (; s[i] && i + 1 < cap; i++) {
-    out[i] = (Steinberg_char16)(unsigned char)s[i];
+  for (; text[i] && i + 1 < cap; i++) {
+    out[i] = (Steinberg_char16)(unsigned char)text[i];
   }
+
   out[i] = 0;
 }
 
-static void str8(char *out, const char *s, size_t cap) {
-  snprintf(out, cap, "%s", s);
+static void str8(char *out, const char *text, size_t cap) {
+  snprintf(out, cap, "%s", text);
 }
 
-static void bus_info(struct Steinberg_Vst_BusInfo *b, Steinberg_int32 media,
+static void bus_info(struct Steinberg_Vst_BusInfo *info, Steinberg_int32 media,
                      Steinberg_int32 dir, int channels, const char *name,
                      int aux, int active) {
-  memset(b, 0, sizeof(*b));
-  b->mediaType = media;
-  b->direction = dir;
-  b->channelCount = channels;
-  str16(b->name, name, 128);
-  b->busType = aux ? Steinberg_Vst_BusTypes_kAux : Steinberg_Vst_BusTypes_kMain;
-  b->flags = active ? Steinberg_Vst_BusInfo_BusFlags_kDefaultActive : 0;
+  memset(info, 0, sizeof(*info));
+  info->mediaType = media;
+  info->direction = dir;
+  info->channelCount = channels;
+  str16(info->name, name, 128);
+  info->busType =
+      aux ? Steinberg_Vst_BusTypes_kAux : Steinberg_Vst_BusTypes_kMain;
+  info->flags = active ? Steinberg_Vst_BusInfo_BusFlags_kDefaultActive : 0;
 }
 
 static Steinberg_uint32 no_ref(void *self) {
@@ -149,26 +151,30 @@ static void before_initialize(void) {
 }
 
 /* a stream's whole read; 0 if it came short */
-static int read_all(struct Steinberg_IBStream *s, void *to, int32_t n) {
+static int read_all(struct Steinberg_IBStream *stream, void *to, int32_t len) {
   int32_t got = 0;
-  return s->lpVtbl->read(s, to, n, &got) == Steinberg_kResultOk && got == n;
+  return stream->lpVtbl->read(stream, to, len, &got) == Steinberg_kResultOk &&
+         got == len;
 }
 
 /* the last value of each queue for an id in the block, or -1 */
 static double last_value(struct Steinberg_Vst_IParameterChanges *ch,
                          Steinberg_Vst_ParamID id) {
-  double v = -1;
-  int32_t n = ch ? ch->lpVtbl->getParameterCount(ch) : 0;
-  for (int32_t i = 0; i < n; i++) {
+  double value = -1;
+  int32_t count = ch ? ch->lpVtbl->getParameterCount(ch) : 0;
+
+  for (int32_t i = 0; i < count; i++) {
     struct Steinberg_Vst_IParamValueQueue *q =
         ch->lpVtbl->getParameterData(ch, i);
     int32_t pts = q ? q->lpVtbl->getPointCount(q) : 0;
+
     if (q && pts > 0 && q->lpVtbl->getParameterId(q) == id) {
       int32_t off;
-      q->lpVtbl->getPoint(q, pts - 1, &off, &v);
+      q->lpVtbl->getPoint(q, pts - 1, &off, &value);
     }
   }
-  return v;
+
+  return value;
 }
 
 /* --- the gain's component ------------------------------------------------- */
@@ -182,138 +188,162 @@ typedef struct {
   struct Steinberg_Vst_IConnectionPoint *peer;
 } GAIN;
 
-static Steinberg_tresult gain_qi(GAIN *g, const Steinberg_TUID iid,
+static Steinberg_tresult gain_qi(GAIN *gain, const Steinberg_TUID iid,
                                  void **obj) {
   if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPluginBase_iid) ||
       EQ(iid, Steinberg_Vst_IComponent_iid)) {
-    *obj = &g->comp;
-  } else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
-    *obj = &g->proc;
-  } else if (EQ(iid, Steinberg_Vst_IConnectionPoint_iid)) {
-    *obj = &g->conn;
-  } else {
+    *obj = &gain->comp;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
+    *obj = &gain->proc;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IConnectionPoint_iid)) {
+    *obj = &gain->conn;
+  }
+
+  else {
     *obj = NULL;
     return Steinberg_kNoInterface;
   }
-  g->refs++;
+
+  gain->refs++;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_uint32 gain_release(GAIN *g) {
-  if (--g->refs) {
-    return g->refs;
+static Steinberg_uint32 gain_release(GAIN *gain) {
+  if (--gain->refs) {
+    return gain->refs;
   }
-  free(g);
+
+  free(gain);
   return 0;
 }
 
-static Steinberg_tresult gc_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return gain_qi(SELF(GAIN, comp, s), iid, o);
+static Steinberg_tresult gc_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return gain_qi(SELF(GAIN, comp, self), iid, object);
 }
-static Steinberg_uint32 gc_ref(void *s) { return ++SELF(GAIN, comp, s)->refs; }
-static Steinberg_uint32 gc_rel(void *s) {
-  return gain_release(SELF(GAIN, comp, s));
+static Steinberg_uint32 gc_ref(void *self) {
+  return ++SELF(GAIN, comp, self)->refs;
+}
+static Steinberg_uint32 gc_rel(void *self) {
+  return gain_release(SELF(GAIN, comp, self));
 }
 
-static Steinberg_tresult gc_init(void *s, struct Steinberg_FUnknown *ctx) {
-  (void)s;
+static Steinberg_tresult gc_init(void *self, struct Steinberg_FUnknown *ctx) {
+  (void)self;
   before_initialize();
   return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
 }
 
-static Steinberg_tresult ok0(void *s) {
-  (void)s;
+static Steinberg_tresult ok0(void *self) {
+  (void)self;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult gc_ctl_cid(void *s, Steinberg_TUID cid) {
-  (void)s;
+static Steinberg_tresult gc_ctl_cid(void *self, Steinberg_TUID cid) {
+  (void)self;
   memcpy(cid, CID_GAIN_CTL, 16);
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult gc_io_mode(void *s, Steinberg_Vst_IoMode m) {
-  (void)s;
-  (void)m;
+static Steinberg_tresult gc_io_mode(void *self, Steinberg_Vst_IoMode mode) {
+  (void)self;
+  (void)mode;
   return Steinberg_kResultOk;
 }
 
 /* its outputs: one, or $DAW_TEST_PLUGIN_OUTS (aux ones past the first,
  * Multipass-like: more than the DAW takes) */
 static Steinberg_int32 outs(void) {
-  const char *e = getenv("DAW_TEST_PLUGIN_OUTS");
-  const int n = e ? atoi(e) : 1;
-  return n < 1 ? 1 : n > 64 ? 64 : n;
+  const char *env_value = getenv("DAW_TEST_PLUGIN_OUTS");
+  const int value = env_value ? atoi(env_value) : 1;
+  return value < 1 ? 1 : value > 64 ? 64 : value;
 }
 
-static Steinberg_int32 gc_bus_count(void *s, Steinberg_Vst_MediaType t,
-                                    Steinberg_Vst_BusDirection d) {
-  (void)s;
-  if (t != Steinberg_Vst_MediaTypes_kAudio) {
+static Steinberg_int32 gc_bus_count(void *self, Steinberg_Vst_MediaType type,
+                                    Steinberg_Vst_BusDirection direction) {
+  (void)self;
+  if (type != Steinberg_Vst_MediaTypes_kAudio) {
     return 0;
   }
-  return d == Steinberg_Vst_BusDirections_kInput ? 2 : outs();
+
+  return direction == Steinberg_Vst_BusDirections_kInput ? 2 : outs();
 }
 
-static Steinberg_tresult gc_bus_info(void *s, Steinberg_Vst_MediaType t,
-                                     Steinberg_Vst_BusDirection d,
+static Steinberg_tresult gc_bus_info(void *self, Steinberg_Vst_MediaType type,
+                                     Steinberg_Vst_BusDirection direction,
                                      Steinberg_int32 i,
-                                     struct Steinberg_Vst_BusInfo *b) {
-  if (i < 0 || i >= gc_bus_count(s, t, d)) {
+                                     struct Steinberg_Vst_BusInfo *info) {
+  if (i < 0 || i >= gc_bus_count(self, type, direction)) {
     return Steinberg_kInvalidArgument;
   }
-  if (d == Steinberg_Vst_BusDirections_kOutput) {
-    bus_info(b, t, d, 2, i ? "Aux Out" : "Output", i, !i);
-  } else {
-    bus_info(b, t, d, 2, i ? "Sidechain" : "Input", i, !i);
+
+  if (direction == Steinberg_Vst_BusDirections_kOutput) {
+    bus_info(info, type, direction, 2, i ? "Aux Out" : "Output", i, !i);
   }
+
+  else {
+    bus_info(info, type, direction, 2, i ? "Sidechain" : "Input", i, !i);
+  }
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult gc_routing(void *s,
+static Steinberg_tresult gc_routing(void *self,
                                     struct Steinberg_Vst_RoutingInfo *in,
                                     struct Steinberg_Vst_RoutingInfo *out) {
-  (void)s;
+  (void)self;
   (void)in;
   (void)out;
+
   return Steinberg_kNotImplemented;
 }
 
-static Steinberg_tresult gc_activate_bus(void *s, Steinberg_Vst_MediaType t,
-                                         Steinberg_Vst_BusDirection d,
+static Steinberg_tresult gc_activate_bus(void *self,
+                                         Steinberg_Vst_MediaType type,
+                                         Steinberg_Vst_BusDirection direction,
                                          Steinberg_int32 i,
                                          Steinberg_TBool on) {
   (void)on;
-  return i >= 0 && i < gc_bus_count(s, t, d) ? Steinberg_kResultOk
-                                             : Steinberg_kInvalidArgument;
+  return i >= 0 && i < gc_bus_count(self, type, direction)
+             ? Steinberg_kResultOk
+             : Steinberg_kInvalidArgument;
 }
 
-static Steinberg_tresult gc_set_active(void *s, Steinberg_TBool on) {
-  (void)s;
+static Steinberg_tresult gc_set_active(void *self, Steinberg_TBool on) {
+  (void)self;
   (void)on;
   return Steinberg_kResultOk;
 }
 
 /* the state: gain and bypass, two doubles */
-static Steinberg_tresult gc_set_state(void *s, struct Steinberg_IBStream *st) {
-  GAIN *g = SELF(GAIN, comp, s);
-  double v[2];
-  if (!st || !read_all(st, v, sizeof v)) {
+static Steinberg_tresult gc_set_state(void *self,
+                                      struct Steinberg_IBStream *stream) {
+  GAIN *gain = SELF(GAIN, comp, self);
+  double values[2];
+
+  if (!stream || !read_all(stream, values, sizeof values)) {
     return Steinberg_kResultFalse;
   }
-  g->gain = v[0];
-  g->bypass = v[1];
+
+  gain->gain = values[0];
+  gain->bypass = values[1];
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult gc_get_state(void *s, struct Steinberg_IBStream *st) {
-  GAIN *g = SELF(GAIN, comp, s);
-  double v[2] = {g->gain, g->bypass};
+static Steinberg_tresult gc_get_state(void *self,
+                                      struct Steinberg_IBStream *stream) {
+  GAIN *gain = SELF(GAIN, comp, self);
+  double values[2] = {gain->gain, gain->bypass};
   int32_t wrote = 0;
-  return st &&
-                 st->lpVtbl->write(st, v, sizeof v, &wrote) ==
+
+  return stream &&
+                 stream->lpVtbl->write(stream, values, sizeof values, &wrote) ==
                      Steinberg_kResultOk &&
-                 wrote == (int32_t)sizeof v
+                 wrote == (int32_t)sizeof values
              ? Steinberg_kResultOk
              : Steinberg_kResultFalse;
 }
@@ -324,63 +354,73 @@ static struct Steinberg_Vst_IComponentVtbl gain_comp_vt = {
     gc_activate_bus, gc_set_active, gc_set_state, gc_get_state,
 };
 
-static Steinberg_tresult gp_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return gain_qi(SELF(GAIN, proc, s), iid, o);
+static Steinberg_tresult gp_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return gain_qi(SELF(GAIN, proc, self), iid, object);
 }
-static Steinberg_uint32 gp_ref(void *s) { return ++SELF(GAIN, proc, s)->refs; }
-static Steinberg_uint32 gp_rel(void *s) {
-  return gain_release(SELF(GAIN, proc, s));
+static Steinberg_uint32 gp_ref(void *self) {
+  return ++SELF(GAIN, proc, self)->refs;
+}
+static Steinberg_uint32 gp_rel(void *self) {
+  return gain_release(SELF(GAIN, proc, self));
 }
 
-static Steinberg_tresult
-arrangements(void *s, Steinberg_Vst_SpeakerArrangement *in, Steinberg_int32 ni,
-             Steinberg_Vst_SpeakerArrangement *out, Steinberg_int32 no) {
-  (void)s;
-  for (Steinberg_int32 i = 0; i < ni; i++) {
+static Steinberg_tresult arrangements(void *self,
+                                      Steinberg_Vst_SpeakerArrangement *in,
+                                      Steinberg_int32 in_count,
+                                      Steinberg_Vst_SpeakerArrangement *out,
+                                      Steinberg_int32 out_count) {
+  (void)self;
+  for (Steinberg_int32 i = 0; i < in_count; i++) {
     if (in[i] != STEREO) {
       return Steinberg_kResultFalse;
     }
   }
-  for (Steinberg_int32 i = 0; i < no; i++) {
+
+  for (Steinberg_int32 i = 0; i < out_count; i++) {
     if (out[i] != STEREO) {
       return Steinberg_kResultFalse;
     }
   }
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult get_arrangement(void *s, Steinberg_Vst_BusDirection d,
-                                         Steinberg_int32 i,
-                                         Steinberg_Vst_SpeakerArrangement *a) {
-  (void)s;
-  (void)d;
+static Steinberg_tresult
+get_arrangement(void *self, Steinberg_Vst_BusDirection direction,
+                Steinberg_int32 i,
+                Steinberg_Vst_SpeakerArrangement *arrangement) {
+  (void)self;
+  (void)direction;
   (void)i;
-  *a = STEREO;
+  *arrangement = STEREO;
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult can_size(void *s, Steinberg_int32 size) {
-  (void)s;
+static Steinberg_tresult can_size(void *self, Steinberg_int32 size) {
+  (void)self;
   return size == Steinberg_Vst_SymbolicSampleSizes_kSample32
              ? Steinberg_kResultOk
              : Steinberg_kResultFalse;
 }
 
-static Steinberg_uint32 zero_samples(void *s) {
-  (void)s;
+static Steinberg_uint32 zero_samples(void *self) {
+  (void)self;
   return 0;
 }
 
-static Steinberg_tresult setup(void *s, struct Steinberg_Vst_ProcessSetup *p) {
-  (void)s;
-  return p && p->symbolicSampleSize ==
-                     Steinberg_Vst_SymbolicSampleSizes_kSample32
+static Steinberg_tresult setup(void *self,
+                               struct Steinberg_Vst_ProcessSetup *setup) {
+  (void)self;
+  return setup && setup->symbolicSampleSize ==
+                      Steinberg_Vst_SymbolicSampleSizes_kSample32
              ? Steinberg_kResultOk
              : Steinberg_kResultFalse;
 }
 
-static Steinberg_tresult set_processing(void *s, Steinberg_TBool on) {
-  (void)s;
+static Steinberg_tresult set_processing(void *self, Steinberg_TBool on) {
+  (void)self;
   (void)on;
   return Steinberg_kResultOk;
 }
@@ -388,73 +428,89 @@ static Steinberg_tresult set_processing(void *s, Steinberg_TBool on) {
 /* a queue's value at frame i, walking its points (*at the next) */
 static void step_queue(struct Steinberg_Vst_IParamValueQueue *q, int32_t *at,
                        int32_t frame, double *value) {
-  int32_t n = q->lpVtbl->getPointCount(q);
-  while (*at < n) {
+  int32_t count = q->lpVtbl->getPointCount(q);
+  while (*at < count) {
     int32_t off;
     double v;
     q->lpVtbl->getPoint(q, *at, &off, &v);
+
     if (off > frame) {
       break;
     }
+
     *value = v;
     (*at)++;
   }
 }
 
-static Steinberg_tresult gp_process(void *s,
-                                    struct Steinberg_Vst_ProcessData *d) {
-  GAIN *g = SELF(GAIN, proc, s);
-  struct Steinberg_Vst_IParameterChanges *ch = d->inputParameterChanges;
+static Steinberg_tresult gp_process(void *self,
+                                    struct Steinberg_Vst_ProcessData *data) {
+  GAIN *gain = SELF(GAIN, proc, self);
+  struct Steinberg_Vst_IParameterChanges *ch = data->inputParameterChanges;
   struct Steinberg_Vst_IParamValueQueue *q[N_GAIN_PARAMS] = {0};
   int32_t at[N_GAIN_PARAMS] = {0};
-  int32_t n = ch ? ch->lpVtbl->getParameterCount(ch) : 0;
-  for (int32_t i = 0; i < n; i++) {
+  int32_t count = ch ? ch->lpVtbl->getParameterCount(ch) : 0;
+
+  for (int32_t i = 0; i < count; i++) {
     struct Steinberg_Vst_IParamValueQueue *pq =
         ch->lpVtbl->getParameterData(ch, i);
     Steinberg_Vst_ParamID id = pq ? pq->lpVtbl->getParameterId(pq) : 99;
+
     if (id < N_GAIN_PARAMS) {
       q[id] = pq;
     }
   }
-  double *v[N_GAIN_PARAMS] = {&g->gain, &g->bypass, &g->crash, &g->hang, NULL};
-  int32_t frames = d->numSamples;
+
+  double *values[N_GAIN_PARAMS] = {&gain->gain, &gain->bypass, &gain->crash,
+                                   &gain->hang, NULL};
+  int32_t frames = data->numSamples;
+
   /* a block without audio carries only parameter changes */
-  if (frames <= 0 || d->numOutputs < 1 || d->numInputs < 1) {
+  if (frames <= 0 || data->numOutputs < 1 || data->numInputs < 1) {
     for (int p = 0; p < P_LINKED; p++) {
       if (q[p]) {
-        step_queue(q[p], &at[p], INT32_MAX, v[p]);
+        step_queue(q[p], &at[p], INT32_MAX, values[p]);
       }
     }
+
     return Steinberg_kResultOk;
   }
-  float **in = d->inputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
-  float **out = d->outputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
+
+  float **in = data->inputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
+  float **out = data->outputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
+
   for (int32_t i = 0; i < frames; i++) {
     for (int p = 0; p < P_LINKED; p++) {
       if (q[p]) {
-        step_queue(q[p], &at[p], i, v[p]);
+        step_queue(q[p], &at[p], i, values[p]);
       }
     }
-    if (g->crash > 0.5) {
+
+    if (gain->crash > 0.5) {
       abort();
     }
-    while (g->hang > 0.5) {
+
+    while (gain->hang > 0.5) {
       pause();
     }
-    float k = g->bypass > 0.5 ? 1.0f : (float)(g->gain * 2.0);
+
+    float factor = gain->bypass > 0.5 ? 1.0f : (float)(gain->gain * 2.0);
     for (int c = 0; c < 2; c++) {
-      out[c][i] = in[c][i] * k;
+      out[c][i] = in[c][i] * factor;
     }
+
     /* the aux outputs written whatever's asked: every bus's buffers must
      * be there */
-    for (int32_t b = 1; b < d->numOutputs; b++) {
-      float **o = d->outputs[b].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
-      for (int c = 0; c < d->outputs[b].numChannels; c++) {
+    for (int32_t b = 1; b < data->numOutputs; b++) {
+      float **o =
+          data->outputs[b].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
+      for (int c = 0; c < data->outputs[b].numChannels; c++) {
         o[c][i] = 9.0f;
       }
     }
   }
-  d->outputs[0].silenceFlags = 0;
+
+  data->outputs[0].silenceFlags = 0;
   return Steinberg_kResultOk;
 }
 
@@ -464,55 +520,67 @@ static struct Steinberg_Vst_IAudioProcessorVtbl gain_proc_vt = {
     set_processing,  gp_process, zero_samples,
 };
 
-static Steinberg_tresult gx_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return gain_qi(SELF(GAIN, conn, s), iid, o);
+static Steinberg_tresult gx_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return gain_qi(SELF(GAIN, conn, self), iid, object);
 }
-static Steinberg_uint32 gx_ref(void *s) { return ++SELF(GAIN, conn, s)->refs; }
-static Steinberg_uint32 gx_rel(void *s) {
-  return gain_release(SELF(GAIN, conn, s));
+static Steinberg_uint32 gx_ref(void *self) {
+  return ++SELF(GAIN, conn, self)->refs;
+}
+static Steinberg_uint32 gx_rel(void *self) {
+  return gain_release(SELF(GAIN, conn, self));
 }
 
 /* connected: a hello to the controller, in a message the host made */
-static Steinberg_tresult gx_connect(void *s,
-                                    struct Steinberg_Vst_IConnectionPoint *o) {
-  GAIN *g = SELF(GAIN, conn, s);
-  g->peer = o;
+static Steinberg_tresult
+gx_connect(void *self, struct Steinberg_Vst_IConnectionPoint *point) {
+  GAIN *gain = SELF(GAIN, conn, self);
+  gain->peer = point;
   struct Steinberg_Vst_IHostApplication *app = NULL;
+
   if (!host_context || host_context->lpVtbl->queryInterface(
                            host_context, Steinberg_Vst_IHostApplication_iid,
                            (void **)&app) != Steinberg_kResultOk) {
     return Steinberg_kResultOk;
   }
-  Steinberg_TUID cid, iid;
+
+  Steinberg_TUID cid;
+  Steinberg_TUID iid;
+
   memcpy(cid, Steinberg_Vst_IMessage_iid, 16);
   memcpy(iid, Steinberg_Vst_IMessage_iid, 16);
-  struct Steinberg_Vst_IMessage *m = NULL;
-  if (app->lpVtbl->createInstance(app, cid, iid, (void **)&m) ==
+  struct Steinberg_Vst_IMessage *message = NULL;
+
+  if (app->lpVtbl->createInstance(app, cid, iid, (void **)&message) ==
           Steinberg_kResultOk &&
-      m) {
-    m->lpVtbl->setMessageID(m, "ctui-daw-test.hello");
-    struct Steinberg_Vst_IAttributeList *a = m->lpVtbl->getAttributes(m);
-    a->lpVtbl->setInt(a, "n", 42);
+      message) {
+    message->lpVtbl->setMessageID(message, "ctui-daw-test.hello");
+    struct Steinberg_Vst_IAttributeList *list =
+        message->lpVtbl->getAttributes(message);
+    list->lpVtbl->setInt(list, "n", 42);
     Steinberg_char16 hi[8];
+
     str16(hi, "hi", 8);
-    a->lpVtbl->setString(a, "s", hi);
-    o->lpVtbl->notify(o, m);
-    m->lpVtbl->release(m);
+    list->lpVtbl->setString(list, "s", hi);
+    point->lpVtbl->notify(point, message);
+    message->lpVtbl->release(message);
   }
+
   app->lpVtbl->release(app);
   return Steinberg_kResultOk;
 }
 
 static Steinberg_tresult
-gx_disconnect(void *s, struct Steinberg_Vst_IConnectionPoint *o) {
-  (void)o;
-  SELF(GAIN, conn, s)->peer = NULL;
+gx_disconnect(void *self, struct Steinberg_Vst_IConnectionPoint *point) {
+  (void)point;
+  SELF(GAIN, conn, self)->peer = NULL;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult gx_notify(void *s, struct Steinberg_Vst_IMessage *m) {
-  (void)s;
-  (void)m;
+static Steinberg_tresult gx_notify(void *self,
+                                   struct Steinberg_Vst_IMessage *message) {
+  (void)self;
+  (void)message;
   return Steinberg_kResultOk;
 }
 
@@ -521,15 +589,16 @@ static struct Steinberg_Vst_IConnectionPointVtbl gain_conn_vt = {
 };
 
 static void *gain_new(void) {
-  GAIN *g = calloc(1, sizeof(*g));
-  if (g) {
-    g->comp.lpVtbl = &gain_comp_vt;
-    g->proc.lpVtbl = &gain_proc_vt;
-    g->conn.lpVtbl = &gain_conn_vt;
-    g->refs = 1;
-    g->gain = 0.5;
+  GAIN *gain = calloc(1, sizeof(*gain));
+  if (gain) {
+    gain->comp.lpVtbl = &gain_comp_vt;
+    gain->proc.lpVtbl = &gain_proc_vt;
+    gain->conn.lpVtbl = &gain_conn_vt;
+    gain->refs = 1;
+    gain->gain = 0.5;
   }
-  return g ? &g->comp : NULL;
+
+  return gain ? &gain->comp : NULL;
 }
 
 /* --- the gain's controller ------------------------------------------------ */
@@ -543,164 +612,192 @@ typedef struct {
   struct Steinberg_Vst_IComponentHandler *handler;
 } GAINCTL;
 
-static Steinberg_tresult ctl_qi(GAINCTL *c, const Steinberg_TUID iid,
+static Steinberg_tresult ctl_qi(GAINCTL *gainctl, const Steinberg_TUID iid,
                                 void **obj) {
   if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPluginBase_iid) ||
       EQ(iid, Steinberg_Vst_IEditController_iid)) {
-    *obj = &c->ctl;
-  } else if (EQ(iid, Steinberg_Vst_IConnectionPoint_iid)) {
-    *obj = &c->conn;
-  } else {
+    *obj = &gainctl->ctl;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IConnectionPoint_iid)) {
+    *obj = &gainctl->conn;
+  }
+
+  else {
     *obj = NULL;
     return Steinberg_kNoInterface;
   }
-  c->refs++;
+
+  gainctl->refs++;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_uint32 ctl_release(GAINCTL *c) {
-  if (--c->refs) {
-    return c->refs;
+static Steinberg_uint32 ctl_release(GAINCTL *gainctl) {
+  if (--gainctl->refs) {
+    return gainctl->refs;
   }
-  free(c);
+
+  free(gainctl);
   return 0;
 }
 
-static Steinberg_tresult ec_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return ctl_qi(SELF(GAINCTL, ctl, s), iid, o);
+static Steinberg_tresult ec_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return ctl_qi(SELF(GAINCTL, ctl, self), iid, object);
 }
-static Steinberg_uint32 ec_ref(void *s) {
-  return ++SELF(GAINCTL, ctl, s)->refs;
+static Steinberg_uint32 ec_ref(void *self) {
+  return ++SELF(GAINCTL, ctl, self)->refs;
 }
-static Steinberg_uint32 ec_rel(void *s) {
-  return ctl_release(SELF(GAINCTL, ctl, s));
+static Steinberg_uint32 ec_rel(void *self) {
+  return ctl_release(SELF(GAINCTL, ctl, self));
 }
 
-static Steinberg_tresult ec_init(void *s, struct Steinberg_FUnknown *ctx) {
-  (void)s;
+static Steinberg_tresult ec_init(void *self, struct Steinberg_FUnknown *ctx) {
+  (void)self;
   return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
 }
 
-static Steinberg_tresult ec_comp_state(void *s, struct Steinberg_IBStream *st) {
-  GAINCTL *c = SELF(GAINCTL, ctl, s);
-  double v[2];
-  if (!st || !read_all(st, v, sizeof v)) {
+static Steinberg_tresult ec_comp_state(void *self,
+                                       struct Steinberg_IBStream *stream) {
+  GAINCTL *gainctl = SELF(GAINCTL, ctl, self);
+  double values[2];
+
+  if (!stream || !read_all(stream, values, sizeof values)) {
     return Steinberg_kResultFalse;
   }
-  c->value[P_GAIN] = v[0];
-  c->value[P_BYPASS] = v[1];
-  c->linked |= 1;
+
+  gainctl->value[P_GAIN] = values[0];
+  gainctl->value[P_BYPASS] = values[1];
+  gainctl->linked |= 1;
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult ec_state(void *s, struct Steinberg_IBStream *st) {
-  (void)s;
-  (void)st;
+static Steinberg_tresult ec_state(void *self,
+                                  struct Steinberg_IBStream *stream) {
+  (void)self;
+  (void)stream;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_int32 ec_count(void *s) {
-  (void)s;
+static Steinberg_int32 ec_count(void *self) {
+  (void)self;
   return N_GAIN_PARAMS;
 }
 
-static Steinberg_tresult ec_info(void *s, Steinberg_int32 i,
-                                 struct Steinberg_Vst_ParameterInfo *p) {
-  GAINCTL *c = SELF(GAINCTL, ctl, s);
+static Steinberg_tresult ec_info(void *self, Steinberg_int32 i,
+                                 struct Steinberg_Vst_ParameterInfo *info) {
+  GAINCTL *gainctl = SELF(GAINCTL, ctl, self);
   static const char *const names[] = {"Gain", "Bypass", "Crash", "Hang",
                                       "Linked"};
+
   if (i < 0 || i >= N_GAIN_PARAMS) {
     return Steinberg_kInvalidArgument;
   }
-  memset(p, 0, sizeof(*p));
-  p->id = (Steinberg_Vst_ParamID)i;
-  str16(p->title, names[i], 128);
-  str16(p->shortTitle, i == P_GAIN ? "Gn" : names[i], 128);
-  str16(p->units, i == P_GAIN ? "dB" : "", 128);
-  p->stepCount = i == P_GAIN ? 0 : 1;
-  p->defaultNormalizedValue = i == P_GAIN     ? 0.5
-                              : i == P_LINKED ? c->linked / 3.0
-                                              : 0;
-  p->flags = i == P_LINKED
-                 ? Steinberg_Vst_ParameterInfo_ParameterFlags_kIsReadOnly |
-                       Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden
-             : i == P_BYPASS
-                 ? Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate |
-                       Steinberg_Vst_ParameterInfo_ParameterFlags_kIsBypass
-                 : Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate;
+
+  memset(info, 0, sizeof(*info));
+  info->id = (Steinberg_Vst_ParamID)i;
+  str16(info->title, names[i], 128);
+  str16(info->shortTitle, i == P_GAIN ? "Gn" : names[i], 128);
+  str16(info->units, i == P_GAIN ? "dB" : "", 128);
+  info->stepCount = i == P_GAIN ? 0 : 1;
+  info->defaultNormalizedValue = i == P_GAIN     ? 0.5
+                                 : i == P_LINKED ? gainctl->linked / 3.0
+                                                 : 0;
+  info->flags = i == P_LINKED
+                    ? Steinberg_Vst_ParameterInfo_ParameterFlags_kIsReadOnly |
+                          Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden
+                : i == P_BYPASS
+                    ? Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate |
+                          Steinberg_Vst_ParameterInfo_ParameterFlags_kIsBypass
+                    : Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate;
+
   return Steinberg_kResultOk;
 }
 
 /* the gain as dB: 20 log10(2 v) */
-static Steinberg_tresult ec_to_string(void *s, Steinberg_Vst_ParamID id,
-                                      Steinberg_Vst_ParamValue v,
+static Steinberg_tresult ec_to_string(void *self, Steinberg_Vst_ParamID id,
+                                      Steinberg_Vst_ParamValue value,
                                       Steinberg_Vst_String128 out) {
-  (void)s;
-  char t[64];
+  (void)self;
+  char text[64];
+
   if (id >= N_GAIN_PARAMS) {
     return Steinberg_kInvalidArgument;
   }
+
   if (id != P_GAIN) {
-    snprintf(t, sizeof t, "%s", v > 0.5 ? "On" : "Off");
-  } else if (v <= 0) {
-    snprintf(t, sizeof t, "-inf");
-  } else {
-    snprintf(t, sizeof t, "%.1f", 20 * log10(2 * v));
+    snprintf(text, sizeof text, "%s", value > 0.5 ? "On" : "Off");
   }
-  str16(out, t, 128);
+
+  else if (value <= 0) {
+    snprintf(text, sizeof text, "-inf");
+  }
+
+  else {
+    snprintf(text, sizeof text, "%.1f", 20 * log10(2 * value));
+  }
+
+  str16(out, text, 128);
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult ec_from_string(void *s, Steinberg_Vst_ParamID id,
+static Steinberg_tresult ec_from_string(void *self, Steinberg_Vst_ParamID id,
                                         Steinberg_Vst_TChar *in,
-                                        Steinberg_Vst_ParamValue *v) {
-  (void)s;
-  char t[64];
+                                        Steinberg_Vst_ParamValue *value) {
+  (void)self;
+  char text[64];
   size_t i = 0;
-  for (; in[i] && i + 1 < sizeof t; i++) {
-    t[i] = (char)in[i];
+
+  for (; in[i] && i + 1 < sizeof text; i++) {
+    text[i] = (char)in[i];
   }
-  t[i] = 0;
+
+  text[i] = 0;
   char *end;
-  double db = strtod(t, &end);
-  if (id != P_GAIN || end == t) {
+  double db = strtod(text, &end);
+
+  if (id != P_GAIN || end == text) {
     return Steinberg_kResultFalse;
   }
-  *v = pow(10, db / 20) / 2;
-  *v = *v > 1 ? 1 : *v;
+
+  *value = pow(10, db / 20) / 2;
+  *value = *value > 1 ? 1 : *value;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_Vst_ParamValue ec_to_plain(void *s, Steinberg_Vst_ParamID id,
-                                            Steinberg_Vst_ParamValue v) {
-  (void)s;
-  return id == P_GAIN ? v * 2 : v;
+static Steinberg_Vst_ParamValue ec_to_plain(void *self,
+                                            Steinberg_Vst_ParamID id,
+                                            Steinberg_Vst_ParamValue value) {
+  (void)self;
+  return id == P_GAIN ? value * 2 : value;
 }
 
-static Steinberg_Vst_ParamValue ec_to_norm(void *s, Steinberg_Vst_ParamID id,
-                                           Steinberg_Vst_ParamValue v) {
-  (void)s;
-  return id == P_GAIN ? v / 2 : v;
+static Steinberg_Vst_ParamValue ec_to_norm(void *self, Steinberg_Vst_ParamID id,
+                                           Steinberg_Vst_ParamValue value) {
+  (void)self;
+  return id == P_GAIN ? value / 2 : value;
 }
 
-static Steinberg_Vst_ParamValue ec_get(void *s, Steinberg_Vst_ParamID id) {
-  GAINCTL *c = SELF(GAINCTL, ctl, s);
-  return id < N_GAIN_PARAMS ? c->value[id] : 0;
+static Steinberg_Vst_ParamValue ec_get(void *self, Steinberg_Vst_ParamID id) {
+  GAINCTL *gainctl = SELF(GAINCTL, ctl, self);
+  return id < N_GAIN_PARAMS ? gainctl->value[id] : 0;
 }
 
-static Steinberg_tresult ec_set(void *s, Steinberg_Vst_ParamID id,
-                                Steinberg_Vst_ParamValue v) {
-  GAINCTL *c = SELF(GAINCTL, ctl, s);
+static Steinberg_tresult ec_set(void *self, Steinberg_Vst_ParamID id,
+                                Steinberg_Vst_ParamValue value) {
+  GAINCTL *gainctl = SELF(GAINCTL, ctl, self);
   if (id >= N_GAIN_PARAMS) {
     return Steinberg_kInvalidArgument;
   }
-  c->value[id] = v;
+
+  gainctl->value[id] = value;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult ec_handler(void *s,
+static Steinberg_tresult ec_handler(void *self,
                                     struct Steinberg_Vst_IComponentHandler *h) {
-  SELF(GAINCTL, ctl, s)->handler = h;
+  SELF(GAINCTL, ctl, self)->handler = h;
   return Steinberg_kResultOk;
 }
 
@@ -719,39 +816,48 @@ typedef struct {
 #endif
 } VIEW;
 
-static Steinberg_tresult view_qi(VIEW *v, const Steinberg_TUID iid,
+static Steinberg_tresult view_qi(VIEW *view, const Steinberg_TUID iid,
                                  void **obj) {
   if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPlugView_iid)) {
-    *obj = &v->view;
-  } else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
-    *obj = &v->timer;
-  } else {
+    *obj = &view->view;
+  }
+
+  else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
+    *obj = &view->timer;
+  }
+
+  else {
     *obj = NULL;
     return Steinberg_kNoInterface;
   }
-  v->refs++;
+
+  view->refs++;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_uint32 view_release(VIEW *v) {
-  if (--v->refs) {
-    return v->refs;
+static Steinberg_uint32 view_release(VIEW *view) {
+  if (--view->refs) {
+    return view->refs;
   }
-  ctl_release(v->ctl);
-  free(v);
+
+  ctl_release(view->ctl);
+  free(view);
   return 0;
 }
 
-static Steinberg_tresult pv_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return view_qi(SELF(VIEW, view, s), iid, o);
+static Steinberg_tresult pv_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return view_qi(SELF(VIEW, view, self), iid, object);
 }
-static Steinberg_uint32 pv_ref(void *s) { return ++SELF(VIEW, view, s)->refs; }
-static Steinberg_uint32 pv_rel(void *s) {
-  return view_release(SELF(VIEW, view, s));
+static Steinberg_uint32 pv_ref(void *self) {
+  return ++SELF(VIEW, view, self)->refs;
+}
+static Steinberg_uint32 pv_rel(void *self) {
+  return view_release(SELF(VIEW, view, self));
 }
 
-static Steinberg_tresult pv_platform(void *s, Steinberg_FIDString type) {
-  (void)s;
+static Steinberg_tresult pv_platform(void *self, Steinberg_FIDString type) {
+  (void)self;
 #if defined(_WIN32)
   const char *ours = Steinberg_kPlatformTypeHWND;
 #else
@@ -770,12 +876,15 @@ static LRESULT CALLBACK view_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
   if (m == WM_APP + 7) {
     MSG msg;
     SetWindowTextA(w, "in");
+
     while (GetMessageA(&msg, NULL, 0, 0) > 0 && msg.message != WM_APP + 8) {
       DispatchMessageA(&msg);
     }
+
     SetWindowTextA(w, "");
     return 0;
   }
+
   return DefWindowProcA(w, m, wp, lp);
 }
 
@@ -784,101 +893,114 @@ static void CALLBACK view_timer(HWND w, UINT m, UINT_PTR id, DWORD t) {
   (void)id;
   (void)t;
   VIEW *v = (VIEW *)GetWindowLongPtrA(w, GWLP_USERDATA);
+
   if (v) {
     tm_tick(&v->timer);
   }
 }
 #endif
 
-static Steinberg_tresult pv_attached(void *s, void *parent,
+static Steinberg_tresult pv_attached(void *self, void *parent,
                                      Steinberg_FIDString type) {
-  VIEW *v = SELF(VIEW, view, s);
-  if (!parent || pv_platform(s, type) != Steinberg_kResultOk || !v->frame) {
+  VIEW *the_view = SELF(VIEW, view, self);
+  if (!parent || pv_platform(self, type) != Steinberg_kResultOk ||
+      !the_view->frame) {
     return Steinberg_kResultFalse;
   }
 #if defined(_WIN32)
-  v->win = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0, 320,
-                           200, parent, NULL, NULL, NULL);
-  if (!v->win) {
+  the_view->win = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE, 0, 0,
+                                  320, 200, parent, NULL, NULL, NULL);
+  if (!the_view->win) {
     return Steinberg_kResultFalse;
   }
-  SetWindowLongPtrA(v->win, GWLP_USERDATA, (LONG_PTR)v);
-  SetWindowLongPtrA(v->win, GWLP_WNDPROC, (LONG_PTR)view_proc);
-  SetTimer(v->win, 1, 20, view_timer);
+
+  SetWindowLongPtrA(the_view->win, GWLP_USERDATA, (LONG_PTR)the_view);
+  SetWindowLongPtrA(the_view->win, GWLP_WNDPROC, (LONG_PTR)view_proc);
+  SetTimer(the_view->win, 1, 20, view_timer);
 #endif
   void *loop = NULL;
-  if (v->frame->lpVtbl->queryInterface(v->frame, Steinberg_Linux_IRunLoop_iid,
-                                       &loop) == Steinberg_kResultOk) {
-    v->loop = loop;
-    v->loop->lpVtbl->registerTimer(v->loop, &v->timer, 20);
+
+  if (the_view->frame->lpVtbl->queryInterface(the_view->frame,
+                                              Steinberg_Linux_IRunLoop_iid,
+                                              &loop) == Steinberg_kResultOk) {
+    the_view->loop = loop;
+    the_view->loop->lpVtbl->registerTimer(the_view->loop, &the_view->timer, 20);
   }
-  struct Steinberg_ViewRect r = {0, 0, 320, 200};
-  return v->frame->lpVtbl->resizeView(v->frame, &v->view, &r);
+
+  struct Steinberg_ViewRect rect = {0, 0, 320, 200};
+  return the_view->frame->lpVtbl->resizeView(the_view->frame, &the_view->view,
+                                             &rect);
 }
 
-static Steinberg_tresult pv_removed(void *s) {
-  VIEW *v = SELF(VIEW, view, s);
+static Steinberg_tresult pv_removed(void *self) {
+  VIEW *the_view = SELF(VIEW, view, self);
 #if defined(_WIN32)
-  if (v->win) {
-    DestroyWindow(v->win); /* its timer with it */
-    v->win = NULL;
+  if (the_view->win) {
+    DestroyWindow(the_view->win); /* its timer with it */
+    the_view->win = NULL;
   }
 #endif
-  if (v->loop) {
-    v->loop->lpVtbl->unregisterTimer(v->loop, &v->timer);
-    v->loop->lpVtbl->release(v->loop);
-    v->loop = NULL;
+  if (the_view->loop) {
+    the_view->loop->lpVtbl->unregisterTimer(the_view->loop, &the_view->timer);
+    the_view->loop->lpVtbl->release(the_view->loop);
+    the_view->loop = NULL;
   }
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult pv_wheel(void *s, float d) {
-  (void)s;
-  (void)d;
+static Steinberg_tresult pv_wheel(void *self, float depth) {
+  (void)self;
+  (void)depth;
   return Steinberg_kResultFalse;
 }
 
-static Steinberg_tresult pv_key(void *s, Steinberg_char16 k, Steinberg_int16 c,
-                                Steinberg_int16 m) {
-  (void)s;
-  (void)k;
-  (void)c;
+static Steinberg_tresult pv_key(void *self, Steinberg_char16 char16,
+                                Steinberg_int16 int16, Steinberg_int16 m) {
+  (void)self;
+  (void)char16;
+  (void)int16;
   (void)m;
+
   return Steinberg_kResultFalse;
 }
 
-static Steinberg_tresult pv_size(void *s, struct Steinberg_ViewRect *r) {
-  VIEW *v = SELF(VIEW, view, s);
-  *r = (struct Steinberg_ViewRect){0, 0, v->w, v->h};
+static Steinberg_tresult pv_size(void *self, struct Steinberg_ViewRect *rect) {
+  VIEW *the_view = SELF(VIEW, view, self);
+  *rect = (struct Steinberg_ViewRect){0, 0, the_view->w, the_view->h};
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult pv_on_size(void *s, struct Steinberg_ViewRect *r) {
-  VIEW *v = SELF(VIEW, view, s);
-  v->w = r->right - r->left;
-  v->h = r->bottom - r->top;
+static Steinberg_tresult pv_on_size(void *self,
+                                    struct Steinberg_ViewRect *rect) {
+  VIEW *the_view = SELF(VIEW, view, self);
+  the_view->w = rect->right - rect->left;
+  the_view->h = rect->bottom - rect->top;
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult pv_focus(void *s, Steinberg_TBool on) {
-  (void)s;
+static Steinberg_tresult pv_focus(void *self, Steinberg_TBool on) {
+  (void)self;
   (void)on;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult pv_frame(void *s, struct Steinberg_IPlugFrame *f) {
-  SELF(VIEW, view, s)->frame = f;
+static Steinberg_tresult pv_frame(void *self,
+                                  struct Steinberg_IPlugFrame *frame) {
+  SELF(VIEW, view, self)->frame = frame;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult pv_no(void *s) {
-  (void)s;
+static Steinberg_tresult pv_no(void *self) {
+  (void)self;
   return Steinberg_kResultFalse;
 }
 
-static Steinberg_tresult pv_constrain(void *s, struct Steinberg_ViewRect *r) {
-  (void)s;
-  (void)r;
+static Steinberg_tresult pv_constrain(void *self,
+                                      struct Steinberg_ViewRect *rect) {
+  (void)self;
+  (void)rect;
   return Steinberg_kResultOk;
 }
 
@@ -887,35 +1009,41 @@ static struct Steinberg_IPlugViewVtbl view_vt = {
     pv_removed, pv_wheel, pv_key,   pv_key,      pv_size,
     pv_on_size, pv_focus, pv_frame, pv_no,       pv_constrain};
 
-static Steinberg_tresult tm_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return view_qi(SELF(VIEW, timer, s), iid, o);
+static Steinberg_tresult tm_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return view_qi(SELF(VIEW, timer, self), iid, object);
 }
-static Steinberg_uint32 tm_ref(void *s) { return ++SELF(VIEW, timer, s)->refs; }
-static Steinberg_uint32 tm_rel(void *s) {
-  return view_release(SELF(VIEW, timer, s));
+static Steinberg_uint32 tm_ref(void *self) {
+  return ++SELF(VIEW, timer, self)->refs;
+}
+static Steinberg_uint32 tm_rel(void *self) {
+  return view_release(SELF(VIEW, timer, self));
 }
 
 /* a while after it's shown: a hand on its Gain (a gesture: begun, two
  * steps, ended), it resizes itself (a plugin's zoom), then a preset of
  * its own loaded (Gain at 0.1: the values changed) */
-static void tm_tick(void *s) {
-  VIEW *v = SELF(VIEW, timer, s);
-  struct Steinberg_Vst_IComponentHandler *h = v->ctl->handler;
-  ++v->ticks;
-  if (v->ticks == 5 && h) {
+static void tm_tick(void *self) {
+  VIEW *view = SELF(VIEW, timer, self);
+  struct Steinberg_Vst_IComponentHandler *h = view->ctl->handler;
+
+  ++view->ticks;
+  if (view->ticks == 5 && h) {
     h->lpVtbl->beginEdit(h, P_GAIN);
-    v->ctl->value[P_GAIN] = 0.3;
+    view->ctl->value[P_GAIN] = 0.3;
     h->lpVtbl->performEdit(h, P_GAIN, 0.3);
-    v->ctl->value[P_GAIN] = 0.35;
+    view->ctl->value[P_GAIN] = 0.35;
     h->lpVtbl->performEdit(h, P_GAIN, 0.35);
     h->lpVtbl->endEdit(h, P_GAIN);
   }
-  if (v->ticks == 10 && v->frame) {
-    struct Steinberg_ViewRect r = {0, 0, 360, 240};
-    v->frame->lpVtbl->resizeView(v->frame, &v->view, &r);
+
+  if (view->ticks == 10 && view->frame) {
+    struct Steinberg_ViewRect rect = {0, 0, 360, 240};
+    view->frame->lpVtbl->resizeView(view->frame, &view->view, &rect);
   }
-  if (v->ticks == 15 && h) {
-    v->ctl->value[P_GAIN] = 0.1;
+
+  if (view->ticks == 15 && h) {
+    view->ctl->value[P_GAIN] = 0.1;
     h->lpVtbl->restartComponent(h,
                                 Steinberg_Vst_RestartFlags_kParamValuesChanged);
   }
@@ -924,26 +1052,33 @@ static void tm_tick(void *s) {
 static struct Steinberg_Linux_ITimerHandlerVtbl timer_vt = {tm_qi, tm_ref,
                                                             tm_rel, tm_tick};
 
-static struct Steinberg_IPlugView *ec_view(void *s, Steinberg_FIDString n) {
-  GAINCTL *c = SELF(GAINCTL, ctl, s);
-  VIEW *v = n && !strcmp(n, "editor") ? calloc(1, sizeof(*v)) : NULL;
-  if (!v) {
+static struct Steinberg_IPlugView *ec_view(void *self,
+                                           Steinberg_FIDString fidstring) {
+  GAINCTL *gainctl = SELF(GAINCTL, ctl, self);
+  VIEW *view = fidstring && !strcmp(fidstring, "editor")
+                   ? calloc(1, sizeof(*view))
+                   : NULL;
+
+  if (!view) {
     return NULL;
   }
-  v->view.lpVtbl = &view_vt;
-  v->timer.lpVtbl = &timer_vt;
-  v->refs = 1;
-  v->ctl = c;
-  c->refs++;
-  v->w = 200;
-  v->h = 100;
-  return &v->view;
+
+  view->view.lpVtbl = &view_vt;
+  view->timer.lpVtbl = &timer_vt;
+  view->refs = 1;
+  view->ctl = gainctl;
+  gainctl->refs++;
+  view->w = 200;
+  view->h = 100;
+
+  return &view->view;
 }
 
 /* the sine has no editor */
-static struct Steinberg_IPlugView *no_view(void *s, Steinberg_FIDString n) {
-  (void)s;
-  (void)n;
+static struct Steinberg_IPlugView *no_view(void *self,
+                                           Steinberg_FIDString fidstring) {
+  (void)self;
+  (void)fidstring;
   return NULL;
 }
 
@@ -953,37 +1088,43 @@ static struct Steinberg_Vst_IEditControllerVtbl gain_ctl_vt = {
     ec_to_plain, ec_to_norm, ec_get,   ec_set,  ec_handler,   ec_view,
 };
 
-static Steinberg_tresult cx_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return ctl_qi(SELF(GAINCTL, conn, s), iid, o);
+static Steinberg_tresult cx_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return ctl_qi(SELF(GAINCTL, conn, self), iid, object);
 }
-static Steinberg_uint32 cx_ref(void *s) {
-  return ++SELF(GAINCTL, conn, s)->refs;
+static Steinberg_uint32 cx_ref(void *self) {
+  return ++SELF(GAINCTL, conn, self)->refs;
 }
-static Steinberg_uint32 cx_rel(void *s) {
-  return ctl_release(SELF(GAINCTL, conn, s));
+static Steinberg_uint32 cx_rel(void *self) {
+  return ctl_release(SELF(GAINCTL, conn, self));
 }
 
-static Steinberg_tresult cx_connect(void *s,
-                                    struct Steinberg_Vst_IConnectionPoint *o) {
-  (void)s;
-  (void)o;
+static Steinberg_tresult
+cx_connect(void *self, struct Steinberg_Vst_IConnectionPoint *point) {
+  (void)self;
+  (void)point;
   return Steinberg_kResultOk;
 }
 
 /* the component's hello: its id, its int, its string, all as sent */
-static Steinberg_tresult cx_notify(void *s, struct Steinberg_Vst_IMessage *m) {
-  GAINCTL *c = SELF(GAINCTL, conn, s);
-  const char *id = m ? m->lpVtbl->getMessageID(m) : NULL;
-  struct Steinberg_Vst_IAttributeList *a =
-      m ? m->lpVtbl->getAttributes(m) : NULL;
-  Steinberg_int64 n = 0;
+static Steinberg_tresult cx_notify(void *self,
+                                   struct Steinberg_Vst_IMessage *message) {
+  GAINCTL *gainctl = SELF(GAINCTL, conn, self);
+  const char *id = message ? message->lpVtbl->getMessageID(message) : NULL;
+  struct Steinberg_Vst_IAttributeList *list =
+      message ? message->lpVtbl->getAttributes(message) : NULL;
+  Steinberg_int64 count = 0;
   Steinberg_char16 str[8] = {0};
-  if (id && strcmp(id, "ctui-daw-test.hello") == 0 && a &&
-      a->lpVtbl->getInt(a, "n", &n) == Steinberg_kResultOk && n == 42 &&
-      a->lpVtbl->getString(a, "s", str, sizeof str) == Steinberg_kResultOk &&
+
+  if (id && strcmp(id, "ctui-daw-test.hello") == 0 && list &&
+      list->lpVtbl->getInt(list, "n", &count) == Steinberg_kResultOk &&
+      count == 42 &&
+      list->lpVtbl->getString(list, "s", str, sizeof str) ==
+          Steinberg_kResultOk &&
       str[0] == 'h' && str[1] == 'i' && str[2] == 0) {
-    c->linked |= 2;
+    gainctl->linked |= 2;
   }
+
   return Steinberg_kResultOk;
 }
 
@@ -992,14 +1133,15 @@ static struct Steinberg_Vst_IConnectionPointVtbl ctl_conn_vt = {
 };
 
 static void *gain_ctl_new(void) {
-  GAINCTL *c = calloc(1, sizeof(*c));
-  if (c) {
-    c->ctl.lpVtbl = &gain_ctl_vt;
-    c->conn.lpVtbl = &ctl_conn_vt;
-    c->refs = 1;
-    c->value[P_GAIN] = 0.5;
+  GAINCTL *gainctl = calloc(1, sizeof(*gainctl));
+  if (gainctl) {
+    gainctl->ctl.lpVtbl = &gain_ctl_vt;
+    gainctl->conn.lpVtbl = &ctl_conn_vt;
+    gainctl->refs = 1;
+    gainctl->value[P_GAIN] = 0.5;
   }
-  return c ? &c->ctl : NULL;
+
+  return gainctl ? &gainctl->ctl : NULL;
 }
 
 /* --- the sine: component, processor and controller in one ---------------- */
@@ -1033,30 +1175,45 @@ typedef struct {
   int late_tick;     /* a state's Late, asked for at the next tick */
 } SINE;
 
-static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
+static Steinberg_tresult sine_qi(SINE *sine, const Steinberg_TUID iid,
                                  void **obj) {
   if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPluginBase_iid) ||
       EQ(iid, Steinberg_Vst_IComponent_iid)) {
-    *obj = &n->comp;
-  } else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
-    *obj = &n->proc;
-  } else if (EQ(iid, Steinberg_Vst_IEditController_iid)) {
-    *obj = &n->ctl;
-  } else if (EQ(iid, Steinberg_Vst_IMidiMapping_iid)) {
-    *obj = &n->midi;
-  } else if (EQ(iid, Steinberg_Vst_INoteExpressionController_iid) &&
-             !n->chans) {
-    *obj = &n->nx;
-  } else if (EQ(iid, Steinberg_Vst_INoteExpressionPhysicalUIMapping_iid) &&
-             !n->chans) {
-    *obj = &n->pui;
-  } else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
-    *obj = &n->timer;
-  } else {
+    *obj = &sine->comp;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
+    *obj = &sine->proc;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IEditController_iid)) {
+    *obj = &sine->ctl;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IMidiMapping_iid)) {
+    *obj = &sine->midi;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_INoteExpressionController_iid) &&
+           !sine->chans) {
+    *obj = &sine->nx;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_INoteExpressionPhysicalUIMapping_iid) &&
+           !sine->chans) {
+    *obj = &sine->pui;
+  }
+
+  else if (EQ(iid, Steinberg_Linux_ITimerHandler_iid)) {
+    *obj = &sine->timer;
+  }
+
+  else {
     *obj = NULL;
     return Steinberg_kNoInterface;
   }
-  n->refs++;
+
+  sine->refs++;
   return Steinberg_kResultOk;
 }
 
@@ -1064,89 +1221,99 @@ static Steinberg_tresult sine_qi(SINE *n, const Steinberg_TUID iid,
 static SINE *timed; /* late_timer()'s */
 #endif
 
-static Steinberg_uint32 sine_release(SINE *n) {
-  if (--n->refs) {
-    return n->refs;
+static Steinberg_uint32 sine_release(SINE *sine) {
+  if (--sine->refs) {
+    return sine->refs;
   }
 #if defined(_WIN32)
-  if (timed == n) {
+  if (timed == sine) {
     timed = NULL;
   }
 #endif
-  free(n);
+  free(sine);
   return 0;
 }
 
-static Steinberg_tresult sc_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, comp, s), iid, o);
+static Steinberg_tresult sc_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return sine_qi(SELF(SINE, comp, self), iid, object);
 }
-static Steinberg_uint32 sc_ref(void *s) { return ++SELF(SINE, comp, s)->refs; }
-static Steinberg_uint32 sc_rel(void *s) {
-  return sine_release(SELF(SINE, comp, s));
+static Steinberg_uint32 sc_ref(void *self) {
+  return ++SELF(SINE, comp, self)->refs;
+}
+static Steinberg_uint32 sc_rel(void *self) {
+  return sine_release(SELF(SINE, comp, self));
 }
 
 /* the run loop from the host's context, a timer on it (it holds us
  * until terminate() takes it off) */
-static Steinberg_tresult sc_init(void *s, struct Steinberg_FUnknown *ctx) {
-  SINE *n = SELF(SINE, comp, s);
+static Steinberg_tresult sc_init(void *self, struct Steinberg_FUnknown *ctx) {
+  SINE *sine = SELF(SINE, comp, self);
   before_initialize();
   void *loop = NULL;
-  if (!n->loop && host_context &&
+
+  if (!sine->loop && host_context &&
       host_context->lpVtbl->queryInterface(host_context,
                                            Steinberg_Linux_IRunLoop_iid,
                                            &loop) == Steinberg_kResultOk) {
-    n->loop = loop;
-    n->loop->lpVtbl->registerTimer(n->loop, &n->timer, 10);
+    sine->loop = loop;
+    sine->loop->lpVtbl->registerTimer(sine->loop, &sine->timer, 10);
   }
+
   return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
 }
 
-static Steinberg_tresult sc_term(void *s) {
-  SINE *n = SELF(SINE, comp, s);
-  if (n->loop) {
-    n->loop->lpVtbl->unregisterTimer(n->loop, &n->timer);
-    n->loop->lpVtbl->release(n->loop);
-    n->loop = NULL;
+static Steinberg_tresult sc_term(void *self) {
+  SINE *sine = SELF(SINE, comp, self);
+  if (sine->loop) {
+    sine->loop->lpVtbl->unregisterTimer(sine->loop, &sine->timer);
+    sine->loop->lpVtbl->release(sine->loop);
+    sine->loop = NULL;
   }
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult sc_no_ctl(void *s, Steinberg_TUID cid) {
-  (void)s;
+static Steinberg_tresult sc_no_ctl(void *self, Steinberg_TUID cid) {
+  (void)self;
   (void)cid;
   return Steinberg_kResultFalse;
 }
 
-static Steinberg_int32 sc_bus_count(void *s, Steinberg_Vst_MediaType t,
-                                    Steinberg_Vst_BusDirection d) {
-  (void)s;
-  return (t == Steinberg_Vst_MediaTypes_kEvent) ==
-                 (d == Steinberg_Vst_BusDirections_kInput)
+static Steinberg_int32 sc_bus_count(void *self, Steinberg_Vst_MediaType type,
+                                    Steinberg_Vst_BusDirection direction) {
+  (void)self;
+  return (type == Steinberg_Vst_MediaTypes_kEvent) ==
+                 (direction == Steinberg_Vst_BusDirections_kInput)
              ? 1
              : 0;
 }
 
-static Steinberg_tresult sc_bus_info(void *s, Steinberg_Vst_MediaType t,
-                                     Steinberg_Vst_BusDirection d,
+static Steinberg_tresult sc_bus_info(void *self, Steinberg_Vst_MediaType type,
+                                     Steinberg_Vst_BusDirection direction,
                                      Steinberg_int32 i,
-                                     struct Steinberg_Vst_BusInfo *b) {
-  if (i != 0 || !sc_bus_count(s, t, d)) {
+                                     struct Steinberg_Vst_BusInfo *info) {
+  if (i != 0 || !sc_bus_count(self, type, direction)) {
     return Steinberg_kInvalidArgument;
   }
-  if (t == Steinberg_Vst_MediaTypes_kEvent) {
-    bus_info(b, t, d, 1, "MIDI In", 0, 1);
-  } else {
-    bus_info(b, t, d, 2, "Output", 0, 1);
+
+  if (type == Steinberg_Vst_MediaTypes_kEvent) {
+    bus_info(info, type, direction, 1, "MIDI In", 0, 1);
   }
+
+  else {
+    bus_info(info, type, direction, 2, "Output", 0, 1);
+  }
+
   return Steinberg_kResultOk;
 }
 
 /* Late said now: the frames it adds, a restart asked for */
-static void late_now(SINE *n) {
-  n->late_tick = 0;
-  n->late = 1;
-  n->handler->lpVtbl->restartComponent(
-      n->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
+static void late_now(SINE *sine) {
+  sine->late_tick = 0;
+  sine->late = 1;
+  sine->handler->lpVtbl->restartComponent(
+      sine->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
 }
 
 #if defined(_WIN32)
@@ -1158,52 +1325,62 @@ static void CALLBACK late_timer(HWND w, UINT m, UINT_PTR id, DWORD t) {
   (void)m;
   (void)t;
   KillTimer(NULL, id);
+
   if (timed && timed->late_tick && timed->handler) {
     late_now(timed);
   }
 }
 #endif
 
-static Steinberg_tresult sc_set_state(void *s, struct Steinberg_IBStream *st) {
-  SINE *n = SELF(SINE, comp, s);
-  double v;
-  if (!st || !read_all(st, &v, sizeof v)) {
+static Steinberg_tresult sc_set_state(void *self,
+                                      struct Steinberg_IBStream *stream) {
+  SINE *sine = SELF(SINE, comp, self);
+  double value;
+
+  if (!stream || !read_all(stream, &value, sizeof value)) {
     return Steinberg_kResultFalse;
   }
-  n->level = v;
+
+  sine->level = value;
   /* a second figure, Late's: a latency the state moves, said at once
    * with no restart asked for, as Multipass and Snap Heap do */
-  if (read_all(st, &v, sizeof v)) {
-    if (v >= 1.5) {
-      n->late_tick = 1; /* as Serum 2: asked from its run loop, later */
+  if (read_all(stream, &value, sizeof value)) {
+    if (value >= 1.5) {
+      sine->late_tick = 1; /* as Serum 2: asked from its run loop, later */
 #if defined(_WIN32)
-      timed = n;
+      timed = sine;
       SetTimer(NULL, 0, 10, late_timer);
 #endif
-    } else {
-      n->late = v >= 0.5;
-      n->latency = n->late ? SINE_LATE : 0;
+    }
+
+    else {
+      sine->late = value >= 0.5;
+      sine->latency = sine->late ? SINE_LATE : 0;
     }
   }
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult sc_get_state(void *s, struct Steinberg_IBStream *st) {
-  SINE *n = SELF(SINE, comp, s);
+static Steinberg_tresult sc_get_state(void *self,
+                                      struct Steinberg_IBStream *stream) {
+  SINE *sine = SELF(SINE, comp, self);
   int32_t wrote = 0;
-  return st && st->lpVtbl->write(st, &n->level, sizeof n->level, &wrote) ==
-                     Steinberg_kResultOk
+  return stream &&
+                 stream->lpVtbl->write(stream, &sine->level, sizeof sine->level,
+                                       &wrote) == Steinberg_kResultOk
              ? Steinberg_kResultOk
              : Steinberg_kResultFalse;
 }
 
 /* activated: Late's figure taken up (VST3's way: a latency changes
  * between setActive(false) and setActive(true)) */
-static Steinberg_tresult sc_set_active(void *s, Steinberg_TBool on) {
-  SINE *n = SELF(SINE, comp, s);
+static Steinberg_tresult sc_set_active(void *self, Steinberg_TBool on) {
+  SINE *sine = SELF(SINE, comp, self);
   if (on) {
-    n->latency = n->late ? SINE_LATE : 0;
+    sine->latency = sine->late ? SINE_LATE : 0;
   }
+
   return Steinberg_kResultOk;
 }
 
@@ -1213,123 +1390,157 @@ static struct Steinberg_Vst_IComponentVtbl sine_comp_vt = {
     gc_activate_bus, sc_set_active, sc_set_state, sc_get_state,
 };
 
-static Steinberg_tresult sp_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, proc, s), iid, o);
+static Steinberg_tresult sp_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return sine_qi(SELF(SINE, proc, self), iid, object);
 }
-static Steinberg_uint32 sp_ref(void *s) { return ++SELF(SINE, proc, s)->refs; }
-static Steinberg_uint32 sp_rel(void *s) {
-  return sine_release(SELF(SINE, proc, s));
+static Steinberg_uint32 sp_ref(void *self) {
+  return ++SELF(SINE, proc, self)->refs;
+}
+static Steinberg_uint32 sp_rel(void *self) {
+  return sine_release(SELF(SINE, proc, self));
 }
 
-static Steinberg_tresult sp_setup(void *s,
-                                  struct Steinberg_Vst_ProcessSetup *p) {
-  SINE *n = SELF(SINE, proc, s);
-  if (setup(s, p) != Steinberg_kResultOk) {
+static Steinberg_tresult
+sp_setup(void *self, struct Steinberg_Vst_ProcessSetup *process_setup) {
+  SINE *sine = SELF(SINE, proc, self);
+  if (setup(self, process_setup) != Steinberg_kResultOk) {
     return Steinberg_kResultFalse;
   }
-  n->rate = p->sampleRate;
+
+  sine->rate = process_setup->sampleRate;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult sp_process(void *s,
-                                    struct Steinberg_Vst_ProcessData *d) {
-  SINE *n = SELF(SINE, proc, s);
-  double lv = last_value(d->inputParameterChanges, P_LEVEL);
-  if (lv >= 0) {
-    n->level = lv;
+static Steinberg_tresult sp_process(void *self,
+                                    struct Steinberg_Vst_ProcessData *data) {
+  SINE *sine = SELF(SINE, proc, self);
+  double level = last_value(data->inputParameterChanges, P_LEVEL);
+
+  if (level >= 0) {
+    sine->level = level;
   }
-  const double cc7 = last_value(d->inputParameterChanges, P_CC7);
+
+  const double cc7 = last_value(data->inputParameterChanges, P_CC7);
   if (cc7 >= 0) {
-    n->volume = cc7; /* CC 7 through its stand-in: the volume */
+    sine->volume = cc7; /* CC 7 through its stand-in: the volume */
   }
-  const double prog = last_value(d->inputParameterChanges, P_PROGRAM);
+
+  const double prog = last_value(data->inputParameterChanges, P_PROGRAM);
   if (prog >= 0) {
-    n->program = (int)(prog * 2 + 0.5);
+    sine->program = (int)(prog * 2 + 0.5);
   }
-  if (last_value(d->inputParameterChanges, P_STALL) > 0.5) {
+
+  if (last_value(data->inputParameterChanges, P_STALL) > 0.5) {
     usleep(50000);
   }
-  const double late = last_value(d->inputParameterChanges, P_LATE);
-  if (late >= 0 && (late >= 0.5) != n->late) {
-    n->late = late >= 0.5;
-    if (n->handler) { /* from here, as some plugins do */
-      n->handler->lpVtbl->restartComponent(
-          n->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
+
+  const double late = last_value(data->inputParameterChanges, P_LATE);
+  if (late >= 0 && (late >= 0.5) != sine->late) {
+    sine->late = late >= 0.5;
+    if (sine->handler) {
+      /* from here, as some plugins do */
+      sine->handler->lpVtbl->restartComponent(
+          sine->handler, Steinberg_Vst_RestartFlags_kLatencyChanged);
     }
   }
-  if (d->numSamples <= 0 || d->numOutputs < 1) {
+
+  if (data->numSamples <= 0 || data->numOutputs < 1) {
     return Steinberg_kResultOk;
   }
-  for (int c = 1; n->chans && c < 16; c++) {
-    const double b = last_value(d->inputParameterChanges, CH_BEND + c);
-    const double a = last_value(d->inputParameterChanges, CH_PRESS + c);
-    n->ch_bend[c] = b >= 0 ? (b - 0.5) * 96 : n->ch_bend[c];
-    n->ch_press[c] = a >= 0 ? a : n->ch_press[c];
+
+  for (int c = 1; sine->chans && c < 16; c++) {
+    const double b = last_value(data->inputParameterChanges, CH_BEND + c);
+    const double a = last_value(data->inputParameterChanges, CH_PRESS + c);
+
+    sine->ch_bend[c] = b >= 0 ? (b - 0.5) * 96 : sine->ch_bend[c];
+    sine->ch_press[c] = a >= 0 ? a : sine->ch_press[c];
   }
-  struct Steinberg_Vst_IEventList *ev = d->inputEvents;
-  int32_t ne = ev ? ev->lpVtbl->getEventCount(ev) : 0, e = 0;
-  float **out = d->outputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
-  for (int32_t i = 0; i < d->numSamples; i++) {
+
+  struct Steinberg_Vst_IEventList *ev = data->inputEvents;
+  int32_t ne = ev ? ev->lpVtbl->getEventCount(ev) : 0;
+  int32_t e = 0;
+  float **out = data->outputs[0].Steinberg_Vst_AudioBusBuffers_channelBuffers32;
+
+  for (int32_t i = 0; i < data->numSamples; i++) {
     struct Steinberg_Vst_Event x;
     while (e < ne && ev->lpVtbl->getEvent(ev, e, &x) == Steinberg_kResultOk &&
            x.sampleOffset <= i) {
       if (x.type == Steinberg_Vst_Event_EventTypes_kNoteOnEvent) {
-        n->on = 1;
-        n->pitch = x.Steinberg_Vst_Event_noteOn.pitch;
-        n->velocity = x.Steinberg_Vst_Event_noteOn.velocity;
-        n->note_id = x.Steinberg_Vst_Event_noteOn.noteId;
-        n->ch = x.Steinberg_Vst_Event_noteOn.channel & 15;
-        n->tune = n->press = 0;
-        n->phase = 0;
-      } else if (x.type ==
-                     Steinberg_Vst_Event_EventTypes_kNoteExpressionValueEvent &&
-                 x.Steinberg_Vst_Event_noteExpressionValue.noteId ==
-                     n->note_id &&
-                 n->note_id != -1) {
-        const double v = x.Steinberg_Vst_Event_noteExpressionValue.value;
+        sine->on = 1;
+        sine->pitch = x.Steinberg_Vst_Event_noteOn.pitch;
+        sine->velocity = x.Steinberg_Vst_Event_noteOn.velocity;
+        sine->note_id = x.Steinberg_Vst_Event_noteOn.noteId;
+        sine->ch = x.Steinberg_Vst_Event_noteOn.channel & 15;
+        sine->tune = sine->press = 0;
+        sine->phase = 0;
+      }
+
+      else if (x.type ==
+                   Steinberg_Vst_Event_EventTypes_kNoteExpressionValueEvent &&
+               x.Steinberg_Vst_Event_noteExpressionValue.noteId ==
+                   sine->note_id &&
+               sine->note_id != -1) {
+        const double value = x.Steinberg_Vst_Event_noteExpressionValue.value;
         const Steinberg_Vst_NoteExpressionTypeID t =
             x.Steinberg_Vst_Event_noteExpressionValue.typeId;
+
         if (t == Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID) {
-          n->tune = (v - 0.5) * 240;
-        } else if (t == NX_PRESSURE) {
-          n->press = v;
+          sine->tune = (value - 0.5) * 240;
         }
-      } else if (x.type == Steinberg_Vst_Event_EventTypes_kDataEvent &&
-                 x.Steinberg_Vst_Event_data.type ==
-                     Steinberg_Vst_DataEvent_DataTypes_kMidiSysEx &&
-                 x.Steinberg_Vst_Event_data.size == 3 &&
-                 x.Steinberg_Vst_Event_data.bytes[0] == 0x7d &&
-                 x.Steinberg_Vst_Event_data.bytes[1] == 0x01) {
-        /* m8a: its SysEx (inside F0 .. F7): 7D 01 vv, the level vv / 127 */
-        n->level = x.Steinberg_Vst_Event_data.bytes[2] / 127.0;
-      } else if (x.type == Steinberg_Vst_Event_EventTypes_kPolyPressureEvent &&
-                 x.Steinberg_Vst_Event_polyPressure.pitch == n->pitch) {
-        n->press = x.Steinberg_Vst_Event_polyPressure.pressure;
-      } else if (x.type == Steinberg_Vst_Event_EventTypes_kNoteOffEvent &&
-                 x.Steinberg_Vst_Event_noteOff.pitch == n->pitch) {
-        n->on = 0;
+
+        else if (t == NX_PRESSURE) {
+          sine->press = value;
+        }
       }
+
+      else if (x.type == Steinberg_Vst_Event_EventTypes_kDataEvent &&
+               x.Steinberg_Vst_Event_data.type ==
+                   Steinberg_Vst_DataEvent_DataTypes_kMidiSysEx &&
+               x.Steinberg_Vst_Event_data.size == 3 &&
+               x.Steinberg_Vst_Event_data.bytes[0] == 0x7d &&
+               x.Steinberg_Vst_Event_data.bytes[1] == 0x01) {
+        /* m8a: its SysEx (inside F0 .. F7): 7D 01 vv, the level vv / 127 */
+        sine->level = x.Steinberg_Vst_Event_data.bytes[2] / 127.0;
+      }
+
+      else if (x.type == Steinberg_Vst_Event_EventTypes_kPolyPressureEvent &&
+               x.Steinberg_Vst_Event_polyPressure.pitch == sine->pitch) {
+        sine->press = x.Steinberg_Vst_Event_polyPressure.pressure;
+      }
+
+      else if (x.type == Steinberg_Vst_Event_EventTypes_kNoteOffEvent &&
+               x.Steinberg_Vst_Event_noteOff.pitch == sine->pitch) {
+        sine->on = 0;
+      }
+
       e++;
     }
+
     float y = 0;
-    if (n->chans && n->ch) {
-      n->tune = n->ch_bend[n->ch];
-      n->press = n->ch_press[n->ch];
+    if (sine->chans && sine->ch) {
+      sine->tune = sine->ch_bend[sine->ch];
+      sine->press = sine->ch_press[sine->ch];
     }
-    if (n->on && n->rate > 0) {
-      y = (float)(n->level * n->volume * n->velocity * (1 - n->press / 2) /
-                  (1 + n->program) * sin(n->phase));
-      n->phase +=
-          2 * M_PI * 440 * pow(2, (n->pitch + n->tune - 69) / 12.0) / n->rate;
+
+    if (sine->on && sine->rate > 0) {
+      y = (float)(sine->level * sine->volume * sine->velocity *
+                  (1 - sine->press / 2) / (1 + sine->program) *
+                  sin(sine->phase));
+      sine->phase += 2 * M_PI * 440 *
+                     pow(2, (sine->pitch + sine->tune - 69) / 12.0) /
+                     sine->rate;
     }
+
     out[0][i] = out[1][i] = y;
   }
-  d->outputs[0].silenceFlags = 0;
+
+  data->outputs[0].silenceFlags = 0;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_uint32 sp_latency(void *s) {
-  return (Steinberg_uint32)SELF(SINE, proc, s)->latency;
+static Steinberg_uint32 sp_latency(void *self) {
+  return (Steinberg_uint32)SELF(SINE, proc, self)->latency;
 }
 
 static struct Steinberg_Vst_IAudioProcessorVtbl sine_proc_vt = {
@@ -1338,124 +1549,142 @@ static struct Steinberg_Vst_IAudioProcessorVtbl sine_proc_vt = {
     set_processing,  sp_process, zero_samples,
 };
 
-static Steinberg_tresult se_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, ctl, s), iid, o);
+static Steinberg_tresult se_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return sine_qi(SELF(SINE, ctl, self), iid, object);
 }
-static Steinberg_uint32 se_ref(void *s) { return ++SELF(SINE, ctl, s)->refs; }
-static Steinberg_uint32 se_rel(void *s) {
-  return sine_release(SELF(SINE, ctl, s));
+static Steinberg_uint32 se_ref(void *self) {
+  return ++SELF(SINE, ctl, self)->refs;
+}
+static Steinberg_uint32 se_rel(void *self) {
+  return sine_release(SELF(SINE, ctl, self));
 }
 
-static Steinberg_int32 se_count(void *s) {
-  (void)s;
+static Steinberg_int32 se_count(void *self) {
+  (void)self;
   return 6;
 }
 
-static Steinberg_tresult se_info(void *s, Steinberg_int32 i,
-                                 struct Steinberg_Vst_ParameterInfo *p) {
-  (void)s;
+static Steinberg_tresult se_info(void *self, Steinberg_int32 i,
+                                 struct Steinberg_Vst_ParameterInfo *info) {
+  (void)self;
   if (i < 0 || i > 5) {
     return Steinberg_kInvalidArgument;
   }
-  memset(p, 0, sizeof(*p));
+
+  memset(info, 0, sizeof(*info));
   if (i == 5) {
-    p->id = P_PROGRAM;
-    str16(p->title, "Program", 128);
-    p->stepCount = 2;
-    p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsProgramChange |
-               Steinberg_Vst_ParameterInfo_ParameterFlags_kIsList |
-               Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden;
+    info->id = P_PROGRAM;
+    str16(info->title, "Program", 128);
+    info->stepCount = 2;
+    info->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsProgramChange |
+                  Steinberg_Vst_ParameterInfo_ParameterFlags_kIsList |
+                  Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden;
+
     return Steinberg_kResultOk;
   }
+
   if (i == 4) {
-    p->id = P_LATE;
-    str16(p->title, "Late", 128);
-    p->stepCount = 1;
-    p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden;
+    info->id = P_LATE;
+    str16(info->title, "Late", 128);
+    info->stepCount = 1;
+    info->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden;
+
     return Steinberg_kResultOk;
   }
+
   if (i == 3) {
-    p->id = P_TICKS;
-    str16(p->title, "Ticks", 128);
-    p->stepCount = 1;
-    p->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden |
-               Steinberg_Vst_ParameterInfo_ParameterFlags_kIsReadOnly;
+    info->id = P_TICKS;
+    str16(info->title, "Ticks", 128);
+    info->stepCount = 1;
+    info->flags = Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden |
+                  Steinberg_Vst_ParameterInfo_ParameterFlags_kIsReadOnly;
+
     return Steinberg_kResultOk;
   }
+
   if (i == 2) {
-    p->id = P_CC7;
-    str16(p->title, "MIDI CC 7", 128);
+    info->id = P_CC7;
+    str16(info->title, "MIDI CC 7", 128);
     return Steinberg_kResultOk;
   }
-  p->id = i ? P_STALL : P_LEVEL;
-  str16(p->title, i ? "Stall" : "Level", 128);
-  str16(p->shortTitle, i ? "Stall" : "Lvl", 128);
-  p->stepCount = i;
-  p->defaultNormalizedValue = i ? 0 : 0.5;
-  p->flags = i ? Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden
-               : Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate;
+
+  info->id = i ? P_STALL : P_LEVEL;
+  str16(info->title, i ? "Stall" : "Level", 128);
+  str16(info->shortTitle, i ? "Stall" : "Lvl", 128);
+  info->stepCount = i;
+  info->defaultNormalizedValue = i ? 0 : 0.5;
+  info->flags = i ? Steinberg_Vst_ParameterInfo_ParameterFlags_kIsHidden
+                  : Steinberg_Vst_ParameterInfo_ParameterFlags_kCanAutomate;
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult se_to_string(void *s, Steinberg_Vst_ParamID id,
-                                      Steinberg_Vst_ParamValue v,
+static Steinberg_tresult se_to_string(void *self, Steinberg_Vst_ParamID id,
+                                      Steinberg_Vst_ParamValue value,
                                       Steinberg_Vst_String128 out) {
-  (void)s;
-  char t[32];
+  (void)self;
+  char text[32];
+
   if (id != P_LEVEL) {
     return Steinberg_kInvalidArgument;
   }
-  snprintf(t, sizeof t, "%.0f%%", v * 100);
-  str16(out, t, 128);
+
+  snprintf(text, sizeof text, "%.0f%%", value * 100);
+  str16(out, text, 128);
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult se_from_string(void *s, Steinberg_Vst_ParamID id,
+static Steinberg_tresult se_from_string(void *self, Steinberg_Vst_ParamID id,
                                         Steinberg_Vst_TChar *in,
-                                        Steinberg_Vst_ParamValue *v) {
-  (void)s;
+                                        Steinberg_Vst_ParamValue *value) {
+  (void)self;
   (void)id;
   (void)in;
-  (void)v;
+  (void)value;
+
   return Steinberg_kResultFalse;
 }
 
-static Steinberg_Vst_ParamValue same(void *s, Steinberg_Vst_ParamID id,
-                                     Steinberg_Vst_ParamValue v) {
-  (void)s;
+static Steinberg_Vst_ParamValue same(void *self, Steinberg_Vst_ParamID id,
+                                     Steinberg_Vst_ParamValue value) {
+  (void)self;
   (void)id;
-  return v;
+  return value;
 }
 
-static Steinberg_Vst_ParamValue se_get(void *s, Steinberg_Vst_ParamID id) {
-  const SINE *n = SELF(SINE, ctl, s);
-  return id == P_LEVEL   ? n->level
-         : id == P_CC7   ? n->cc7_shown
-         : id == P_TICKS ? n->ticks >= 3
+static Steinberg_Vst_ParamValue se_get(void *self, Steinberg_Vst_ParamID id) {
+  const SINE *sine = SELF(SINE, ctl, self);
+  return id == P_LEVEL   ? sine->level
+         : id == P_CC7   ? sine->cc7_shown
+         : id == P_TICKS ? sine->ticks >= 3
                          : 0;
 }
 
-static Steinberg_tresult se_set(void *s, Steinberg_Vst_ParamID id,
-                                Steinberg_Vst_ParamValue v) {
-  if (id == P_CC7) { /* the controller's view of it, as a host tells it */
-    SELF(SINE, ctl, s)->cc7_shown = v;
+static Steinberg_tresult se_set(void *self, Steinberg_Vst_ParamID id,
+                                Steinberg_Vst_ParamValue value) {
+  if (id == P_CC7) {
+    /* the controller's view of it, as a host tells it */
+    SELF(SINE, ctl, self)->cc7_shown = value;
     return Steinberg_kResultOk;
   }
+
   if (id != P_LEVEL) {
     return Steinberg_kInvalidArgument;
   }
-  SELF(SINE, ctl, s)->level = v;
+
+  SELF(SINE, ctl, self)->level = value;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult se_handler(void *s,
+static Steinberg_tresult se_handler(void *self,
                                     struct Steinberg_Vst_IComponentHandler *h) {
-  SELF(SINE, ctl, s)->handler = h;
+  SELF(SINE, ctl, self)->handler = h;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult se_init(void *s, struct Steinberg_FUnknown *ctx) {
-  (void)s;
+static Steinberg_tresult se_init(void *self, struct Steinberg_FUnknown *ctx) {
+  (void)self;
   return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
 }
 
@@ -1465,21 +1694,24 @@ static struct Steinberg_Vst_IEditControllerVtbl sine_ctl_vt = {
     same,     same,     se_get,   se_set,  se_handler,   no_view,
 };
 
-static Steinberg_tresult sm_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, midi, s), iid, o);
+static Steinberg_tresult sm_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return sine_qi(SELF(SINE, midi, self), iid, object);
 }
-static Steinberg_uint32 sm_ref(void *s) { return ++SELF(SINE, midi, s)->refs; }
-static Steinberg_uint32 sm_rel(void *s) {
-  return sine_release(SELF(SINE, midi, s));
+static Steinberg_uint32 sm_ref(void *self) {
+  return ++SELF(SINE, midi, self)->refs;
+}
+static Steinberg_uint32 sm_rel(void *self) {
+  return sine_release(SELF(SINE, midi, self));
 }
 
-static Steinberg_tresult sm_assign(void *s, Steinberg_int32 bus,
+static Steinberg_tresult sm_assign(void *self, Steinberg_int32 bus,
                                    Steinberg_int16 channel,
                                    Steinberg_Vst_CtrlNumber cc,
                                    Steinberg_Vst_ParamID *id) {
-  SINE *n = SELF(SINE, midi, s);
+  SINE *sine = SELF(SINE, midi, self);
   /* e5c2: a channel of its own's bend, aftertouch and CC 74 (JUCE's) */
-  if (n->chans && bus == 0 && channel >= 1 && channel <= 15 &&
+  if (sine->chans && bus == 0 && channel >= 1 && channel <= 15 &&
       (cc == Steinberg_Vst_ControllerNumbers_kPitchBend ||
        cc == Steinberg_Vst_ControllerNumbers_kAfterTouch || cc == 74)) {
     *id =
@@ -1490,12 +1722,14 @@ static Steinberg_tresult sm_assign(void *s, Steinberg_int32 bus,
                                 channel);
     return Steinberg_kResultOk;
   }
+
   /* CC 7, and pitch bend too (its middle heard as half: what a host's
    * bend onto a normalized parameter must give) */
   if (bus != 0 || channel < 0 || channel > 15 ||
       (cc != 7 && cc != Steinberg_Vst_ControllerNumbers_kPitchBend)) {
     return Steinberg_kResultFalse;
   }
+
   *id = P_CC7;
   return Steinberg_kResultOk;
 }
@@ -1509,35 +1743,41 @@ static struct Steinberg_Vst_IMidiMappingVtbl sine_midi_vt = {
 
 /* its note expressions (m7 e5c): tuning, brightness (taken, unheard) and
  * a pressure of its own; a finger's X, Y and pressure mapped onto them */
-static Steinberg_tresult snx_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, nx, s), iid, o);
+static Steinberg_tresult snx_qi(void *self, const Steinberg_TUID iid,
+                                void **object) {
+  return sine_qi(SELF(SINE, nx, self), iid, object);
 }
-static Steinberg_uint32 snx_ref(void *s) { return ++SELF(SINE, nx, s)->refs; }
-static Steinberg_uint32 snx_rel(void *s) {
-  return sine_release(SELF(SINE, nx, s));
+static Steinberg_uint32 snx_ref(void *self) {
+  return ++SELF(SINE, nx, self)->refs;
+}
+static Steinberg_uint32 snx_rel(void *self) {
+  return sine_release(SELF(SINE, nx, self));
 }
 
 static const Steinberg_Vst_NoteExpressionTypeID NX_TYPES[] = {
     Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID,
     Steinberg_Vst_NoteExpressionTypeIDs_kBrightnessTypeID, NX_PRESSURE};
 
-static Steinberg_int32 snx_count(void *s, Steinberg_int32 bus,
+static Steinberg_int32 snx_count(void *self, Steinberg_int32 bus,
                                  Steinberg_int16 channel) {
-  (void)s;
+  (void)self;
   (void)channel;
   return bus == 0 ? 3 : 0;
 }
 
 static Steinberg_tresult
-snx_info(void *s, Steinberg_int32 bus, Steinberg_int16 channel,
+snx_info(void *self, Steinberg_int32 bus, Steinberg_int16 channel,
          Steinberg_int32 i, struct Steinberg_Vst_NoteExpressionTypeInfo *x) {
-  (void)s;
+  (void)self;
   (void)channel;
+
   if (bus != 0 || i < 0 || i > 2 || !x) {
     return Steinberg_kInvalidArgument;
   }
+
   memset(x, 0, sizeof *x);
   static const char *const names[] = {"Tuning", "Brightness", "Pressure"};
+
   x->typeId = NX_TYPES[i];
   str16(x->title, names[i], 128);
   str16(x->shortTitle, names[i], 128);
@@ -1548,60 +1788,68 @@ snx_info(void *s, Steinberg_int32 bus, Steinberg_int16 channel,
       i == 0
           ? Steinberg_Vst_NoteExpressionTypeInfo_NoteExpressionTypeFlags_kIsBipolar
           : 0;
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult snx_str(void *s, Steinberg_int32 bus,
+static Steinberg_tresult snx_str(void *self, Steinberg_int32 bus,
                                  Steinberg_int16 channel,
                                  Steinberg_Vst_NoteExpressionTypeID id,
-                                 Steinberg_Vst_NoteExpressionValue v,
+                                 Steinberg_Vst_NoteExpressionValue value,
                                  Steinberg_Vst_String128 out) {
-  (void)s;
+  (void)self;
   (void)bus;
   (void)channel;
   (void)id;
-  char t[32];
-  snprintf(t, sizeof t, "%.3f", v);
-  str16(out, t, 128);
+  char text[32];
+
+  snprintf(text, sizeof text, "%.3f", value);
+  str16(out, text, 128);
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult snx_val(void *s, Steinberg_int32 bus,
+static Steinberg_tresult snx_val(void *self, Steinberg_int32 bus,
                                  Steinberg_int16 channel,
                                  Steinberg_Vst_NoteExpressionTypeID id,
                                  const Steinberg_Vst_TChar *str,
-                                 Steinberg_Vst_NoteExpressionValue *v) {
-  (void)s;
+                                 Steinberg_Vst_NoteExpressionValue *value) {
+  (void)self;
   (void)bus;
   (void)channel;
   (void)id;
   (void)str;
-  (void)v;
+  (void)value;
+
   return Steinberg_kResultFalse;
 }
 
 static struct Steinberg_Vst_INoteExpressionControllerVtbl sine_nx_vt = {
     snx_qi, snx_ref, snx_rel, snx_count, snx_info, snx_str, snx_val};
 
-static Steinberg_tresult spu_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, pui, s), iid, o);
+static Steinberg_tresult spu_qi(void *self, const Steinberg_TUID iid,
+                                void **object) {
+  return sine_qi(SELF(SINE, pui, self), iid, object);
 }
-static Steinberg_uint32 spu_ref(void *s) { return ++SELF(SINE, pui, s)->refs; }
-static Steinberg_uint32 spu_rel(void *s) {
-  return sine_release(SELF(SINE, pui, s));
+static Steinberg_uint32 spu_ref(void *self) {
+  return ++SELF(SINE, pui, self)->refs;
+}
+static Steinberg_uint32 spu_rel(void *self) {
+  return sine_release(SELF(SINE, pui, self));
 }
 
-static Steinberg_tresult spu_map(void *s, Steinberg_int32 bus,
+static Steinberg_tresult spu_map(void *self, Steinberg_int32 bus,
                                  Steinberg_int16 channel,
-                                 struct Steinberg_Vst_PhysicalUIMapList *l) {
-  (void)s;
+                                 struct Steinberg_Vst_PhysicalUIMapList *list) {
+  (void)self;
   (void)channel;
-  if (bus != 0 || !l) {
+
+  if (bus != 0 || !list) {
     return Steinberg_kInvalidArgument;
   }
-  for (Steinberg_uint32 i = 0; i < l->count; i++) {
-    const Steinberg_Vst_PhysicalUITypeID u = l->map[i].physicalUITypeID;
-    l->map[i].noteExpressionTypeID =
+
+  for (Steinberg_uint32 i = 0; i < list->count; i++) {
+    const Steinberg_Vst_PhysicalUITypeID u = list->map[i].physicalUITypeID;
+    list->map[i].noteExpressionTypeID =
         u == Steinberg_Vst_PhysicalUITypeIDs_kPUIXMovement
             ? Steinberg_Vst_NoteExpressionTypeIDs_kTuningTypeID
         : u == Steinberg_Vst_PhysicalUITypeIDs_kPUIYMovement
@@ -1610,24 +1858,29 @@ static Steinberg_tresult spu_map(void *s, Steinberg_int32 bus,
             ? NX_PRESSURE
             : Steinberg_Vst_NoteExpressionTypeIDs_kInvalidTypeID;
   }
+
   return Steinberg_kResultOk;
 }
 
 static struct Steinberg_Vst_INoteExpressionPhysicalUIMappingVtbl sine_pui_vt = {
     spu_qi, spu_ref, spu_rel, spu_map};
 
-static Steinberg_tresult st_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return sine_qi(SELF(SINE, timer, s), iid, o);
+static Steinberg_tresult st_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return sine_qi(SELF(SINE, timer, self), iid, object);
 }
-static Steinberg_uint32 st_ref(void *s) { return ++SELF(SINE, timer, s)->refs; }
-static Steinberg_uint32 st_rel(void *s) {
-  return sine_release(SELF(SINE, timer, s));
+static Steinberg_uint32 st_ref(void *self) {
+  return ++SELF(SINE, timer, self)->refs;
 }
-static void st_tick(void *s) {
-  SINE *n = SELF(SINE, timer, s);
-  n->ticks++;
-  if (n->late_tick && n->handler) {
-    late_now(n);
+static Steinberg_uint32 st_rel(void *self) {
+  return sine_release(SELF(SINE, timer, self));
+}
+static void st_tick(void *self) {
+  SINE *sine = SELF(SINE, timer, self);
+  sine->ticks++;
+
+  if (sine->late_tick && sine->handler) {
+    late_now(sine);
   }
 }
 
@@ -1635,22 +1888,23 @@ static struct Steinberg_Linux_ITimerHandlerVtbl sine_timer_vt = {
     st_qi, st_ref, st_rel, st_tick};
 
 static void *sine_new(void) {
-  SINE *n = calloc(1, sizeof(*n));
-  if (n) {
-    n->comp.lpVtbl = &sine_comp_vt;
-    n->proc.lpVtbl = &sine_proc_vt;
-    n->ctl.lpVtbl = &sine_ctl_vt;
-    n->midi.lpVtbl = &sine_midi_vt;
-    n->nx.lpVtbl = &sine_nx_vt;
-    n->pui.lpVtbl = &sine_pui_vt;
-    n->note_id = -1;
-    n->chans = getenv("DAW_TEST_PLUGIN_MPE") != NULL;
-    n->timer.lpVtbl = &sine_timer_vt;
-    n->refs = 1;
-    n->level = 0.5;
-    n->volume = 1;
+  SINE *sine = calloc(1, sizeof(*sine));
+  if (sine) {
+    sine->comp.lpVtbl = &sine_comp_vt;
+    sine->proc.lpVtbl = &sine_proc_vt;
+    sine->ctl.lpVtbl = &sine_ctl_vt;
+    sine->midi.lpVtbl = &sine_midi_vt;
+    sine->nx.lpVtbl = &sine_nx_vt;
+    sine->pui.lpVtbl = &sine_pui_vt;
+    sine->note_id = -1;
+    sine->chans = getenv("DAW_TEST_PLUGIN_MPE") != NULL;
+    sine->timer.lpVtbl = &sine_timer_vt;
+    sine->refs = 1;
+    sine->level = 0.5;
+    sine->volume = 1;
   }
-  return n ? &n->comp : NULL;
+
+  return sine ? &sine->comp : NULL;
 }
 
 /* --- the fifth: a note effect (m8b) --------------------------------------
@@ -1663,79 +1917,93 @@ typedef struct {
   uint32_t refs;
 } FIFTH;
 
-static Steinberg_tresult fifth_qi(FIFTH *f, const Steinberg_TUID iid,
+static Steinberg_tresult fifth_qi(FIFTH *fifth, const Steinberg_TUID iid,
                                   void **obj) {
   if (EQ(iid, Steinberg_FUnknown_iid) || EQ(iid, Steinberg_IPluginBase_iid) ||
       EQ(iid, Steinberg_Vst_IComponent_iid)) {
-    *obj = &f->comp;
-  } else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
-    *obj = &f->proc;
-  } else {
+    *obj = &fifth->comp;
+  }
+
+  else if (EQ(iid, Steinberg_Vst_IAudioProcessor_iid)) {
+    *obj = &fifth->proc;
+  }
+
+  else {
     *obj = NULL;
     return Steinberg_kNoInterface;
   }
-  f->refs++;
+
+  fifth->refs++;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_uint32 fifth_release(FIFTH *f) {
-  if (--f->refs) {
-    return f->refs;
+static Steinberg_uint32 fifth_release(FIFTH *fifth) {
+  if (--fifth->refs) {
+    return fifth->refs;
   }
-  free(f);
+
+  free(fifth);
   return 0;
 }
 
-static Steinberg_tresult fc_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return fifth_qi(SELF(FIFTH, comp, s), iid, o);
+static Steinberg_tresult fc_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return fifth_qi(SELF(FIFTH, comp, self), iid, object);
 }
-static Steinberg_uint32 fc_ref(void *s) { return ++SELF(FIFTH, comp, s)->refs; }
-static Steinberg_uint32 fc_rel(void *s) {
-  return fifth_release(SELF(FIFTH, comp, s));
+static Steinberg_uint32 fc_ref(void *self) {
+  return ++SELF(FIFTH, comp, self)->refs;
+}
+static Steinberg_uint32 fc_rel(void *self) {
+  return fifth_release(SELF(FIFTH, comp, self));
 }
 
-static Steinberg_tresult fc_init(void *s, struct Steinberg_FUnknown *ctx) {
-  (void)s;
+static Steinberg_tresult fc_init(void *self, struct Steinberg_FUnknown *ctx) {
+  (void)self;
   return ctx ? Steinberg_kResultOk : Steinberg_kInvalidArgument;
 }
 
-static Steinberg_tresult fc_term(void *s) {
-  (void)s;
+static Steinberg_tresult fc_term(void *self) {
+  (void)self;
   return Steinberg_kResultOk;
 }
 
-static Steinberg_int32 fc_bus_count(void *s, Steinberg_Vst_MediaType t,
-                                    Steinberg_Vst_BusDirection d) {
-  (void)s;
-  (void)d;
-  return t == Steinberg_Vst_MediaTypes_kEvent ? 1 : 0;
+static Steinberg_int32 fc_bus_count(void *self, Steinberg_Vst_MediaType type,
+                                    Steinberg_Vst_BusDirection direction) {
+  (void)self;
+  (void)direction;
+  return type == Steinberg_Vst_MediaTypes_kEvent ? 1 : 0;
 }
 
-static Steinberg_tresult fc_bus_info(void *s, Steinberg_Vst_MediaType t,
-                                     Steinberg_Vst_BusDirection d,
+static Steinberg_tresult fc_bus_info(void *self, Steinberg_Vst_MediaType type,
+                                     Steinberg_Vst_BusDirection direction,
                                      Steinberg_int32 i,
-                                     struct Steinberg_Vst_BusInfo *b) {
-  if (i != 0 || !fc_bus_count(s, t, d)) {
+                                     struct Steinberg_Vst_BusInfo *info) {
+  if (i != 0 || !fc_bus_count(self, type, direction)) {
     return Steinberg_kInvalidArgument;
   }
-  bus_info(b, t, d, 1,
-           d == Steinberg_Vst_BusDirections_kInput ? "MIDI In" : "MIDI Out", 0,
-           1);
+
+  bus_info(info, type, direction, 1,
+           direction == Steinberg_Vst_BusDirections_kInput ? "MIDI In"
+                                                           : "MIDI Out",
+           0, 1);
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult fc_activate_bus(void *s, Steinberg_Vst_MediaType t,
-                                         Steinberg_Vst_BusDirection d,
+static Steinberg_tresult fc_activate_bus(void *self,
+                                         Steinberg_Vst_MediaType type,
+                                         Steinberg_Vst_BusDirection direction,
                                          Steinberg_int32 i,
                                          Steinberg_TBool on) {
   (void)on;
-  return i == 0 && fc_bus_count(s, t, d) ? Steinberg_kResultOk
-                                         : Steinberg_kInvalidArgument;
+  return i == 0 && fc_bus_count(self, type, direction)
+             ? Steinberg_kResultOk
+             : Steinberg_kInvalidArgument;
 }
 
-static Steinberg_tresult fc_state(void *s, struct Steinberg_IBStream *st) {
-  (void)s;
-  (void)st;
+static Steinberg_tresult fc_state(void *self,
+                                  struct Steinberg_IBStream *stream) {
+  (void)self;
+  (void)stream;
   return Steinberg_kResultOk;
 }
 
@@ -1745,41 +2013,52 @@ static struct Steinberg_Vst_IComponentVtbl fifth_comp_vt = {
     fc_activate_bus, gc_set_active, fc_state,     fc_state,
 };
 
-static Steinberg_tresult fp_qi(void *s, const Steinberg_TUID iid, void **o) {
-  return fifth_qi(SELF(FIFTH, proc, s), iid, o);
+static Steinberg_tresult fp_qi(void *self, const Steinberg_TUID iid,
+                               void **object) {
+  return fifth_qi(SELF(FIFTH, proc, self), iid, object);
 }
-static Steinberg_uint32 fp_ref(void *s) { return ++SELF(FIFTH, proc, s)->refs; }
-static Steinberg_uint32 fp_rel(void *s) {
-  return fifth_release(SELF(FIFTH, proc, s));
+static Steinberg_uint32 fp_ref(void *self) {
+  return ++SELF(FIFTH, proc, self)->refs;
+}
+static Steinberg_uint32 fp_rel(void *self) {
+  return fifth_release(SELF(FIFTH, proc, self));
 }
 
-static Steinberg_tresult fp_process(void *s,
-                                    struct Steinberg_Vst_ProcessData *d) {
-  (void)s;
-  struct Steinberg_Vst_IEventList *in = d->inputEvents, *out = d->outputEvents;
-  const int32_t n = in ? in->lpVtbl->getEventCount(in) : 0;
-  for (int32_t i = 0; out && i < n; i++) {
-    struct Steinberg_Vst_Event e;
-    if (in->lpVtbl->getEvent(in, i, &e) != Steinberg_kResultOk) {
+static Steinberg_tresult fp_process(void *self,
+                                    struct Steinberg_Vst_ProcessData *data) {
+  (void)self;
+  struct Steinberg_Vst_IEventList *in = data->inputEvents;
+  struct Steinberg_Vst_IEventList *out = data->outputEvents;
+  const int32_t count = in ? in->lpVtbl->getEventCount(in) : 0;
+
+  for (int32_t i = 0; out && i < count; i++) {
+    struct Steinberg_Vst_Event event;
+    if (in->lpVtbl->getEvent(in, i, &event) != Steinberg_kResultOk) {
       continue;
     }
-    const int on = e.type == Steinberg_Vst_Event_EventTypes_kNoteOnEvent;
-    if (!on && e.type != Steinberg_Vst_Event_EventTypes_kNoteOffEvent) {
+
+    const int on = event.type == Steinberg_Vst_Event_EventTypes_kNoteOnEvent;
+    if (!on && event.type != Steinberg_Vst_Event_EventTypes_kNoteOffEvent) {
       continue;
     }
-    out->lpVtbl->addEvent(out, &e);
+
+    out->lpVtbl->addEvent(out, &event);
     if (on) {
-      e.Steinberg_Vst_Event_noteOn.pitch += 7;
-    } else {
-      e.Steinberg_Vst_Event_noteOff.pitch += 7;
+      event.Steinberg_Vst_Event_noteOn.pitch += 7;
     }
-    out->lpVtbl->addEvent(out, &e);
+
+    else {
+      event.Steinberg_Vst_Event_noteOff.pitch += 7;
+    }
+
+    out->lpVtbl->addEvent(out, &event);
   }
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_uint32 fp_latency(void *s) {
-  (void)s;
+static Steinberg_uint32 fp_latency(void *self) {
+  (void)self;
   return 0;
 }
 
@@ -1789,13 +2068,14 @@ static struct Steinberg_Vst_IAudioProcessorVtbl fifth_proc_vt = {
 };
 
 static void *fifth_new(void) {
-  FIFTH *f = calloc(1, sizeof(*f));
-  if (f) {
-    f->comp.lpVtbl = &fifth_comp_vt;
-    f->proc.lpVtbl = &fifth_proc_vt;
-    f->refs = 1;
+  FIFTH *fifth = calloc(1, sizeof(*fifth));
+  if (fifth) {
+    fifth->comp.lpVtbl = &fifth_comp_vt;
+    fifth->proc.lpVtbl = &fifth_proc_vt;
+    fifth->refs = 1;
   }
-  return f ? &f->comp : NULL;
+
+  return fifth ? &fifth->comp : NULL;
 }
 
 /* --- the factory ---------------------------------------------------------- */
@@ -1815,90 +2095,102 @@ static const struct {
 };
 #define N_CLASSES ((int)(sizeof CLASSES / sizeof CLASSES[0]))
 
-static Steinberg_tresult f_qi(void *s, const Steinberg_TUID iid, void **o) {
+static Steinberg_tresult f_qi(void *self, const Steinberg_TUID iid,
+                              void **object) {
   if (EQ(iid, Steinberg_FUnknown_iid) ||
       EQ(iid, Steinberg_IPluginFactory_iid) ||
       EQ(iid, Steinberg_IPluginFactory2_iid) ||
       EQ(iid, Steinberg_IPluginFactory3_iid)) {
-    *o = s;
+    *object = self;
     return Steinberg_kResultOk;
   }
-  *o = NULL;
+
+  *object = NULL;
   return Steinberg_kNoInterface;
 }
 
-static Steinberg_tresult f_info(void *s, struct Steinberg_PFactoryInfo *i) {
-  (void)s;
+static Steinberg_tresult f_info(void *self, struct Steinberg_PFactoryInfo *i) {
+  (void)self;
   memset(i, 0, sizeof(*i));
   str8(i->vendor, "ctui-daw tests", sizeof i->vendor);
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_int32 f_count(void *s) {
-  (void)s;
+static Steinberg_int32 f_count(void *self) {
+  (void)self;
   return N_CLASSES;
 }
 
-static Steinberg_tresult f_class(void *s, Steinberg_int32 i,
-                                 struct Steinberg_PClassInfo *c) {
-  (void)s;
+static Steinberg_tresult f_class(void *self, Steinberg_int32 i,
+                                 struct Steinberg_PClassInfo *info) {
+  (void)self;
   if (i < 0 || i >= N_CLASSES) {
     return Steinberg_kInvalidArgument;
   }
-  memset(c, 0, sizeof(*c));
-  memcpy(c->cid, CLASSES[i].cid, 16);
-  c->cardinality = Steinberg_PClassInfo_ClassCardinality_kManyInstances;
-  str8(c->category, CLASSES[i].category, sizeof c->category);
-  str8(c->name, CLASSES[i].name, sizeof c->name);
+
+  memset(info, 0, sizeof(*info));
+  memcpy(info->cid, CLASSES[i].cid, 16);
+  info->cardinality = Steinberg_PClassInfo_ClassCardinality_kManyInstances;
+  str8(info->category, CLASSES[i].category, sizeof info->category);
+  str8(info->name, CLASSES[i].name, sizeof info->name);
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult f_class2(void *s, Steinberg_int32 i,
-                                  struct Steinberg_PClassInfo2 *c) {
+static Steinberg_tresult f_class2(void *self, Steinberg_int32 i,
+                                  struct Steinberg_PClassInfo2 *info2) {
   struct Steinberg_PClassInfo c1;
-  if (f_class(s, i, &c1) != Steinberg_kResultOk) {
+  if (f_class(self, i, &c1) != Steinberg_kResultOk) {
     return Steinberg_kInvalidArgument;
   }
-  memset(c, 0, sizeof(*c));
-  memcpy(c->cid, c1.cid, 16);
-  c->cardinality = c1.cardinality;
-  memcpy(c->category, c1.category, sizeof c->category);
-  memcpy(c->name, c1.name, sizeof c->name);
-  str8(c->subCategories, CLASSES[i].sub, sizeof c->subCategories);
-  str8(c->vendor, "ctui-daw tests", sizeof c->vendor);
-  str8(c->version, "1.0.0", sizeof c->version);
-  str8(c->sdkVersion, "VST 3.8.1", sizeof c->sdkVersion);
+
+  memset(info2, 0, sizeof(*info2));
+  memcpy(info2->cid, c1.cid, 16);
+  info2->cardinality = c1.cardinality;
+  memcpy(info2->category, c1.category, sizeof info2->category);
+  memcpy(info2->name, c1.name, sizeof info2->name);
+  str8(info2->subCategories, CLASSES[i].sub, sizeof info2->subCategories);
+  str8(info2->vendor, "ctui-daw tests", sizeof info2->vendor);
+  str8(info2->version, "1.0.0", sizeof info2->version);
+  str8(info2->sdkVersion, "VST 3.8.1", sizeof info2->sdkVersion);
+
   return Steinberg_kResultOk;
 }
 
-static Steinberg_tresult f_create(void *s, Steinberg_FIDString cid,
+static Steinberg_tresult f_create(void *self, Steinberg_FIDString cid,
                                   Steinberg_FIDString iid, void **obj) {
-  (void)s;
+  (void)self;
   *obj = NULL;
+
   for (int i = 0; i < N_CLASSES; i++) {
     if (EQ(cid, CLASSES[i].cid)) {
-      struct Steinberg_FUnknown *u = CLASSES[i].make();
-      if (!u) {
+      struct Steinberg_FUnknown *funknown = CLASSES[i].make();
+      if (!funknown) {
         return Steinberg_kOutOfMemory;
       }
-      Steinberg_tresult r = u->lpVtbl->queryInterface(u, iid, obj);
-      u->lpVtbl->release(u);
-      return r;
+
+      Steinberg_tresult rc =
+          funknown->lpVtbl->queryInterface(funknown, iid, obj);
+      funknown->lpVtbl->release(funknown);
+      return rc;
     }
   }
+
   return Steinberg_kNoInterface;
 }
 
-static Steinberg_tresult f_unicode(void *s, Steinberg_int32 i,
+static Steinberg_tresult f_unicode(void *self, Steinberg_int32 i,
                                    struct Steinberg_PClassInfoW *c) {
-  (void)s;
+  (void)self;
   (void)i;
   (void)c;
+
   return Steinberg_kNotImplemented;
 }
 
-static Steinberg_tresult f_context(void *s, struct Steinberg_FUnknown *ctx) {
-  (void)s;
+static Steinberg_tresult f_context(void *self, struct Steinberg_FUnknown *ctx) {
+  (void)self;
   host_context = ctx;
   return Steinberg_kResultOk;
 }

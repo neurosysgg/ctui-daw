@@ -16,45 +16,57 @@
 
 char *daw_file_bytes(const char *path, size_t max, size_t *len,
                      const char *what, char *err, size_t errlen) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
+  FILE *file = fopen(path, "rb");
+  if (!file) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
     return NULL;
   }
+
   char *text = NULL;
-  size_t n = 0, cap = 0;
+  size_t count = 0;
+  size_t cap = 0;
+
   for (;;) {
-    if (n + 4096 + 1 > cap) {
+    if (count + 4096 + 1 > cap) {
       const size_t most = max + 4096 + 1;
       cap = cap ? cap * 2 : 8192;
       cap = cap < most ? cap : most;
-      char *t = n + 4096 + 1 <= cap ? realloc(text, cap) : NULL;
-      if (!t) {
+      char *buf = count + 4096 + 1 <= cap ? realloc(text, cap) : NULL;
+
+      if (!buf) {
         snprintf(err, errlen, "%s: too big for %s", path, what);
         free(text);
-        fclose(f);
+        fclose(file);
+
         return NULL;
       }
-      text = t;
+
+      text = buf;
     }
-    size_t got = fread(text + n, 1, 4096, f);
-    n += got;
+
+    size_t got = fread(text + count, 1, 4096, file);
+    count += got;
+
     if (got < 4096) {
       break;
     }
   }
-  const int bad = ferror(f);
-  fclose(f);
-  if (bad || n > max) {
+
+  const int bad = ferror(file);
+  fclose(file);
+
+  if (bad || count > max) {
     snprintf(err, errlen, "%s: %s", path,
              bad ? "couldn't be read whole" : "too big");
     free(text);
     return NULL;
   }
-  text[n] = '\0';
+
+  text[count] = '\0';
   if (len) {
-    *len = n;
+    *len = count;
   }
+
   return text;
 }
 
@@ -64,21 +76,25 @@ char *daw_file_text(const char *path, size_t max, const char *what, char *err,
 }
 
 int daw_file_mkdirs(const char *path) {
-  char p[4096];
-  if (snprintf(p, sizeof p, "%s", path) >= (int)sizeof p) {
+  char file_path[4096];
+  if (snprintf(file_path, sizeof file_path, "%s", path) >=
+      (int)sizeof file_path) {
     errno = ENAMETOOLONG;
     return 0;
   }
-  for (char *s = p + 1; *s; s++) {
-    if (*s == '/') {
-      *s = '\0';
-      if (daw_os_mkdir(p, 0755) && errno != EEXIST) {
+
+  for (char *text = file_path + 1; *text; text++) {
+    if (*text == '/') {
+      *text = '\0';
+      if (daw_os_mkdir(file_path, 0755) && errno != EEXIST) {
         return 0;
       }
-      *s = '/';
+
+      *text = '/';
     }
   }
-  return !daw_os_mkdir(p, 0755) || errno == EEXIST;
+
+  return !daw_os_mkdir(file_path, 0755) || errno == EEXIST;
 }
 
 int daw_file_put(const char *path, const char *text, char *err, size_t errlen) {
@@ -90,11 +106,11 @@ static void tmp_of(const char *path, char *tmp, size_t cap) {
   snprintf(tmp, cap, "%.4096s.%ld.tmp", path, (long)getpid());
 }
 
-/* f's bytes on the disk, f closed: a rename after this can't leave an
+/* `file`'s bytes on the disk, `file` closed: a rename after this can't leave an
  * empty file behind a power cut */
-static int finish(FILE *f, int ok) {
-  ok = ok && !fflush(f) && !daw_os_fsync(fileno(f));
-  return !fclose(f) && ok;
+static int finish(FILE *file, int ok) {
+  ok = ok && !fflush(file) && !daw_os_fsync(fileno(file));
+  return !fclose(file) && ok;
 }
 
 /* a rename made to last too (a folder that won't sync is no error: not
@@ -103,9 +119,11 @@ static void sync_folder(const char *path) {
   char dir[4096];
   snprintf(dir, sizeof dir, "%s", path);
   char *slash = strrchr(dir, '/');
+
   if (slash) {
     *slash = '\0';
   }
+
   daw_os_sync_dir(slash ? dir : ".");
 }
 
@@ -113,13 +131,15 @@ int daw_file_write(const char *path, const void *data, size_t len, char *err,
                    size_t errlen) {
   char tmp[4200];
   tmp_of(path, tmp, sizeof tmp);
-  FILE *f = fopen(tmp, "wb");
-  const int ok = f && finish(f, fwrite(data, 1, len, f) == len);
+  FILE *file = fopen(tmp, "wb");
+  const int ok = file && finish(file, fwrite(data, 1, len, file) == len);
+
   if (!ok || daw_os_rename(tmp, path)) {
     snprintf(err, errlen, "%s: %s", path, strerror(errno));
     remove(tmp);
     return 0;
   }
+
   sync_folder(path);
   return 1;
 }
@@ -128,89 +148,117 @@ int daw_file_copy(const char *src, const char *dst, char *err, size_t errlen) {
   char tmp[4200];
   tmp_of(dst, tmp, sizeof tmp);
   FILE *in = fopen(src, "rb");
+
   if (!in) {
     snprintf(err, errlen, "%s: %s", src, strerror(errno));
     return 0;
   }
+
   FILE *out = fopen(tmp, "wb");
   int ok = out != NULL;
   char buf[65536];
   size_t got;
+
   while (ok && (got = fread(buf, 1, sizeof buf, in)) > 0) {
     ok = fwrite(buf, 1, got, out) == got;
   }
+
   ok = ok && !ferror(in);
   fclose(in);
   ok = out && finish(out, ok);
+
   if (!ok || daw_os_rename(tmp, dst)) {
     snprintf(err, errlen, "%s: %s", dst, strerror(errno));
     remove(tmp);
     return 0;
   }
+
   sync_folder(dst);
   return 1;
 }
 
 int daw_file_has_ext(const char *path, const char *ext) {
-  const size_t n = strlen(path), e = strlen(ext);
-  return n > e && strcasecmp(path + n - e, ext) == 0;
+  const size_t len = strlen(path);
+  const size_t text_len = strlen(ext);
+  return len > text_len && strcasecmp(path + len - text_len, ext) == 0;
 }
 
-int daw_file_same(const char *a, const char *b) {
-  struct stat sa, sb;
-  if (stat(a, &sa) || stat(b, &sb) || sa.st_size != sb.st_size) {
+int daw_file_same(const char *path, const char *file_path) {
+  struct stat file_info;
+  struct stat sb;
+
+  if (stat(path, &file_info) || stat(file_path, &sb) ||
+      file_info.st_size != sb.st_size) {
     return 0;
   }
-  if (daw_os_same_file(a, b)) {
+
+  if (daw_os_same_file(path, file_path)) {
     return 1;
   }
-  FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+
+  FILE *fa = fopen(path, "rb");
+  FILE *fb = fopen(file_path, "rb");
   int same = fa && fb;
-  char ba[65536], bb[65536];
+  char ba[65536];
+  char bb[65536];
+
   while (same) {
-    size_t na = fread(ba, 1, sizeof ba, fa), nb = fread(bb, 1, sizeof bb, fb);
-    same = na == nb && !memcmp(ba, bb, na);
-    if (na < sizeof ba) {
+    size_t got = fread(ba, 1, sizeof ba, fa);
+    size_t got_len = fread(bb, 1, sizeof bb, fb);
+
+    same = got == got_len && !memcmp(ba, bb, got);
+    if (got < sizeof ba) {
       break;
     }
   }
+
   if (fa) {
     fclose(fa);
   }
+
   if (fb) {
     fclose(fb);
   }
+
   return same;
 }
 
 int daw_file_work_dir(const char *path, const char *kind, const char *ext,
                       char *buf, size_t cap) {
-  struct stat st;
+  struct stat file_info;
   char cache[4096];
-  if (stat(path, &st) != 0 ||
+
+  if (stat(path, &file_info) != 0 ||
       !daw_os_folder(DAW_OS_CACHE, cache, sizeof cache)) {
     return 0;
   }
+
   struct timespec mt = {0, 0};
   daw_os_mtime(path, &mt);
-  uint64_t h = 1469598103934665603ull;
+  uint64_t hash = 1469598103934665603ull;
+
   for (const char *c = path; *c; c++) {
-    h = (h ^ (unsigned char)*c) * 1099511628211ull;
+    hash = (hash ^ (unsigned char)*c) * 1099511628211ull;
   }
-  const uint64_t more[3] = {(uint64_t)st.st_size, (uint64_t)mt.tv_sec,
+
+  const uint64_t more[3] = {(uint64_t)file_info.st_size, (uint64_t)mt.tv_sec,
                             (uint64_t)mt.tv_nsec};
   for (int i = 0; i < 3; i++) {
     for (int k = 0; k < 8; k++) {
-      h = (h ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
+      hash = (hash ^ ((more[i] >> (8 * k)) & 0xff)) * 1099511628211ull;
     }
   }
+
   const char *name = strrchr(path, '/');
   name = name ? name + 1 : path;
-  int stem = (int)strlen(name), e = (int)strlen(ext);
-  if (stem > e && strcasecmp(name + stem - e, ext) == 0) {
-    stem -= e;
+  int stem = (int)strlen(name);
+  int len = (int)strlen(ext);
+
+  if (stem > len && strcasecmp(name + stem - len, ext) == 0) {
+    stem -= len;
   }
-  int n = snprintf(buf, cap, "%s/ctui-daw/%s/%.*s-%016llx", cache, kind, stem,
-                   name, (unsigned long long)h);
-  return n > 0 && (size_t)n < cap;
+
+  int written = snprintf(buf, cap, "%s/ctui-daw/%s/%.*s-%016llx", cache, kind,
+                         stem, name, (unsigned long long)hash);
+  return written > 0 && (size_t)written < cap;
 }

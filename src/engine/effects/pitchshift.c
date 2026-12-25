@@ -44,120 +44,140 @@ static uint32_t ps_line(uint32_t rate) {
   return udsp_line_size(2 * DAW_PITCHSHIFT_MAX_MS * rate / 1000 + 8);
 }
 
-static size_t ps_size(const DAW_SETUP *s) {
-  return sizeof(PS) + 2 * (size_t)ps_line(s->rate) * sizeof(float);
+static size_t ps_size(const DAW_SETUP *setup) {
+  return sizeof(PS) + 2 * (size_t)ps_line(setup->rate) * sizeof(float);
 }
 
-static void ps_init(void *st, const DAW_SETUP *s, const void *data) {
+static void ps_init(void *state, const DAW_SETUP *setup, const void *data) {
   (void)data;
-  PS *p = st;
-  const uint32_t n = ps_line(s->rate);
-  p->rate = s->rate;
-  udsp_line_init(&p->line[0], p->mem, n);
-  udsp_line_init(&p->line[1], p->mem + n, n);
-  p->grain = 0.05f * (float)s->rate;
-  p->g[0] = p->g[1] = p->grain;
-  p->seed = 0x9e3779b9u;
-  p->ratio = 1.0;
-  udsp_smooth_init(&p->mix, 1.0f, daw_fx_smooth_frames(s->rate));
+  PS *shifter = state;
+  const uint32_t line_len = ps_line(setup->rate);
+
+  shifter->rate = setup->rate;
+  udsp_line_init(&shifter->line[0], shifter->mem, line_len);
+  udsp_line_init(&shifter->line[1], shifter->mem + line_len, line_len);
+  shifter->grain = 0.05f * (float)setup->rate;
+  shifter->g[0] = shifter->g[1] = shifter->grain;
+  shifter->seed = 0x9e3779b9u;
+  shifter->ratio = 1.0;
+  udsp_smooth_init(&shifter->mix, 1.0f, daw_fx_smooth_frames(setup->rate));
 }
 
-static void ps_set(void *st, uint32_t i, float x) {
-  PS *p = st;
+static void ps_set(void *state, uint32_t i, float x) {
+  PS *shifter = state;
   switch (i) {
   case PS_PITCH:
-    p->ratio = udsp_exp2(x / 12.0);
+    shifter->ratio = udsp_exp2(x / 12.0);
     break;
   case PS_GRAIN:
-    p->grain = x * (float)p->rate / 1000.0f;
-    if (!p->live) {
-      p->g[0] = p->g[1] = p->grain;
+    shifter->grain = x * (float)shifter->rate / 1000.0f;
+    if (!shifter->live) {
+      shifter->g[0] = shifter->g[1] = shifter->grain;
     }
+
     break;
   case PS_JITTER:
-    p->jitter = x * 0.01f;
+    shifter->jitter = x * 0.01f;
     break;
   default:
-    daw_fx_glide(&p->mix, x * 0.01f, p->live);
+    daw_fx_glide(&shifter->mix, x * 0.01f, shifter->live);
     break;
   }
+
   /* the delay moves 1 - ratio frames a frame: a grain's share */
-  p->inc = (1.0 - p->ratio) / p->grain;
+  shifter->inc = (1.0 - shifter->ratio) / shifter->grain;
 }
 
-static float rnd(PS *p) {
-  p->seed ^= p->seed << 13;
-  p->seed ^= p->seed >> 17;
-  p->seed ^= p->seed << 5;
-  return (float)(p->seed >> 8) * (1.0f / 16777216.0f);
+static float rnd(PS *shifter) {
+  shifter->seed ^= shifter->seed << 13;
+  shifter->seed ^= shifter->seed >> 17;
+  shifter->seed ^= shifter->seed << 5;
+
+  return (float)(shifter->seed >> 8) * (1.0f / 16777216.0f);
 }
 
-static void ps_render(void *st, float *io, uint32_t frames) {
-  PS *p = st;
+static void ps_render(void *state, float *io, uint32_t frames) {
+  PS *shifter = state;
   while (frames) {
-    const uint32_t n = frames < PS_RUN ? frames : PS_RUN;
-    float w[2][PS_RUN], d[2][PS_RUN], mix[PS_RUN], dry[PS_RUN] = {0};
-    udsp_smooth_render(&p->mix, mix, n);
+    const uint32_t part = frames < PS_RUN ? frames : PS_RUN;
+    float w[2][PS_RUN];
+    float delay[2][PS_RUN];
+    float mix[PS_RUN];
+    float dry[PS_RUN] = {0};
+
+    udsp_smooth_render(&shifter->mix, mix, part);
     /* the plugin's dry / wet holds the power: cos and sin of a quarter
      * turn's share (measured) */
-    for (uint32_t i = 0; i < n; i++) {
+    for (uint32_t i = 0; i < part; i++) {
       dry[i] = 0.25f * (1.0f - mix[i]);
       mix[i] *= 0.25f;
     }
-    udsp_osc_sines(dry, dry, n);
-    udsp_osc_sines(mix, mix, n);
-    for (uint32_t i = 0; i < n; i++) {
+
+    udsp_osc_sines(dry, dry, part);
+    udsp_osc_sines(mix, mix, part);
+
+    for (uint32_t i = 0; i < part; i++) {
       double ph[2];
       for (int k = 0; k < 2; k++) {
-        ph[k] = p->phase + 0.5 * k;
+        ph[k] = shifter->phase + 0.5 * k;
         ph[k] -= ph[k] >= 1.0 ? 1.0 : 0.0;
-        d[k][i] = PS_MIN + p->off[k] + (float)ph[k] * p->g[k];
+        delay[k][i] = PS_MIN + shifter->off[k] + (float)ph[k] * shifter->g[k];
         w[k][i] = 0.5f * (float)ph[k]; /* sin^2 of half a turn: 0 at the jump */
       }
-      p->phase += p->inc;
-      p->phase += p->phase < 0.0 ? 1.0 : p->phase >= 1.0 ? -1.0 : 0.0;
+
+      shifter->phase += shifter->inc;
+      shifter->phase += shifter->phase < 0.0    ? 1.0
+                        : shifter->phase >= 1.0 ? -1.0
+                                                : 0.0;
+
       /* a tap starting over (its phase through the turn, either way): its
        * grain and its jitter anew */
       for (int k = 0; k < 2; k++) {
-        double now = p->phase + 0.5 * k;
+        double now = shifter->phase + 0.5 * k;
         now -= now >= 1.0 ? 1.0 : 0.0;
+
         if (now - ph[k] > 0.5 || ph[k] - now > 0.5) {
-          p->g[k] = p->grain;
-          p->off[k] = p->jitter * p->grain * rnd(p);
+          shifter->g[k] = shifter->grain;
+          shifter->off[k] = shifter->jitter * shifter->grain * rnd(shifter);
         }
       }
     }
+
     for (int k = 0; k < 2; k++) {
-      udsp_osc_sines(w[k], w[k], n);
-      for (uint32_t i = 0; i < n; i++) {
+      udsp_osc_sines(w[k], w[k], part);
+      for (uint32_t i = 0; i < part; i++) {
         w[k][i] *= w[k][i];
       }
     }
-    for (uint32_t i = 0; i < n; i++) {
+
+    for (uint32_t i = 0; i < part; i++) {
       for (int ch = 0; ch < 2; ch++) {
-        const float y = w[0][i] * udsp_line_read(&p->line[ch], d[0][i]) +
-                        w[1][i] * udsp_line_read(&p->line[ch], d[1][i]);
+        const float y =
+            w[0][i] * udsp_line_read(&shifter->line[ch], delay[0][i]) +
+            w[1][i] * udsp_line_read(&shifter->line[ch], delay[1][i]);
         const float x = io[2 * i + ch];
-        udsp_line_push(&p->line[ch], x);
+
+        udsp_line_push(&shifter->line[ch], x);
         io[2 * i + ch] = x * dry[i] + y * mix[i];
       }
     }
-    io += 2 * n;
-    frames -= n;
+
+    io += 2 * part;
+    frames -= part;
   }
 }
 
 static const DAW_SPLIT SPLIT = {ps_set, NULL, ps_render, NULL};
 
-static void ps_process(void *st, const DAW_PROCESS *p) {
-  ((PS *)st)->live = 1;
-  daw_process_split(st, p, &SPLIT);
+static void ps_process(void *state, const DAW_PROCESS *proc) {
+  ((PS *)state)->live = 1;
+  daw_process_split(state, proc, &SPLIT);
 }
 
 /* what's in the line: a grain and its jitter */
-static uint32_t ps_tail(const void *st) {
-  const PS *p = st;
-  return (uint32_t)(2.0f * p->grain + PS_MIN + 4.0f);
+static uint32_t ps_tail(const void *state) {
+  const PS *shifter = state;
+  return (uint32_t)(2.0f * shifter->grain + PS_MIN + 4.0f);
 }
 
 const DAW_DEVICE_TYPE daw_pitchshift_type = {

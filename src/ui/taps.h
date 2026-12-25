@@ -30,8 +30,9 @@ typedef struct {
   float fb_max; /* the feedback's top */
 } DAW_UI_TAPS;
 
-/* the taps pic of d's type: its handles; 0 when it isn't one */
-int daw_ui_taps(const DAW_DEVICE *d, const DAW_PICTURE *pic, DAW_UI_TAPS *out);
+/* the taps `picture` of d's type: its handles; 0 when it isn't one */
+int daw_ui_taps(const DAW_DEVICE *device, const DAW_PICTURE *picture,
+                DAW_UI_TAPS *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
  * none), the plot's rows (the left's half from its top, lane_h rows; the
@@ -42,11 +43,11 @@ typedef struct {
   int plot_col, plot_w;
   int axis;
 } DAW_UI_TAPS_GEO;
-void daw_ui_taps_geo(int w, int h, DAW_UI_TAPS_GEO *g);
+void daw_ui_taps_geo(int w, int h, DAW_UI_TAPS_GEO *taps_geo);
 
-/* a time's place (fractional, a cell's middle its whole number) across n
+/* a time's place (fractional, a cell's middle its whole number) across `count`
  * cells */
-double daw_ui_taps_x(float ms, int n);
+double daw_ui_taps_x(float ms, int count);
 
 /* a repeat's height (0 .. 1) for its loudest sample against the loudest
  * repeat's */
@@ -62,10 +63,10 @@ typedef struct {
   int n, valid;
   float left[DAW_UI_TAPS_MAX], right[DAW_UI_TAPS_MAX];
 } DAW_UI_TAPS_RESPONSE;
-const DAW_UI_TAPS_RESPONSE *daw_ui_taps_response(DAW_UI_TAPS_RESPONSE *r,
-                                                 const DAW_DEVICE *d,
-                                                 uint32_t rate, double bpm,
-                                                 int n);
+const DAW_UI_TAPS_RESPONSE *
+daw_ui_taps_response(DAW_UI_TAPS_RESPONSE *taps_response,
+                     const DAW_DEVICE *device, uint32_t rate, double bpm,
+                     int count);
 
 /* what it's painted in: the well, the grid, the middle, a repeat, a
  * handle's line, a handle, a focused handle */
@@ -75,15 +76,16 @@ typedef struct {
 /* the palette's (palette.c: made again when it changes) */
 extern DAW_UI_TAPS_COLORS daw_ui_taps_colors;
 
-/* the plot w x h cells of cw x ch px into rgba (every pixel written,
+/* the plot w x h cells of `cell_w` x ch px into rgba (every pixel written,
  * opaque), lane_h the left's rows: the grid (every 0.5 s), the middle, the
- * repeats as bars up and down from it (r at w cw points; three px wide at
- * least), the times' lines
- * with a triangle at their ends, the feedback's triangle at the plot's end
- * -- focus 0 left, 1 right, 2 feedback (-1 none); off: grey */
-void daw_ui_taps_paint(const DAW_DEVICE *d, const DAW_UI_TAPS *tp,
-                       const DAW_UI_TAPS_RESPONSE *r, int focus, int off,
-                       const DAW_UI_TAPS_COLORS *k, int w, int h, int lane_h,
-                       int cw, int ch, unsigned char *rgba);
+ * repeats as bars up and down from it (`taps_response` at w `cell_w` points;
+ * three px wide at least), the times' lines with a triangle at their ends,
+ * the feedback's triangle at the plot's end -- focus 0 left, 1 right, 2
+ * feedback (-1 none); off: grey */
+void daw_ui_taps_paint(const DAW_DEVICE *device, const DAW_UI_TAPS *taps,
+                       const DAW_UI_TAPS_RESPONSE *taps_response, int focus,
+                       int off, const DAW_UI_TAPS_COLORS *taps_colors, int w,
+                       int h, int lane_h, int cell_w, int ch,
+                       unsigned char *rgba);
 
 #endif

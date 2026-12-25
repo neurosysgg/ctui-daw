@@ -48,8 +48,8 @@ typedef struct {
   uint32_t ret;
 } DAW_UI_TRANSFER;
 
-/* the transfer curve pic of d's type: its handles; 0 when it isn't one */
-int daw_ui_transfer(const DAW_DEVICE *d, const DAW_PICTURE *pic,
+/* the transfer curve `picture` of d's type: its handles; 0 when it isn't one */
+int daw_ui_transfer(const DAW_DEVICE *device, const DAW_PICTURE *picture,
                     DAW_UI_TRANSFER *out);
 
 /* where the parts sit in a picture w x h cells: the figures' row (-1
@@ -61,25 +61,27 @@ typedef struct {
   int meter_col;
   int axis;
 } DAW_UI_TRANSFER_GEO;
-void daw_ui_transfer_geo(int w, int h, DAW_UI_TRANSFER_GEO *g);
+void daw_ui_transfer_geo(int w, int h, DAW_UI_TRANSFER_GEO *transfer_geo);
 
 /* d's level out (dB) for a steady level in (dB) */
-float daw_ui_transfer_db(const DAW_DEVICE *d, float in_db);
+float daw_ui_transfer_db(const DAW_DEVICE *device, float in_db);
 
 /* the plot's place (fractional, a cell's middle its whole number) of a
  * level across w cells or up h cells, on tr's scale -- where the handles
  * put it (layout.c's daw_ui_handle_x) */
-double daw_ui_transfer_at(const DAW_UI_TRANSFER *tr, float db, int n);
+double daw_ui_transfer_at(const DAW_UI_TRANSFER *transfer, float db, int count);
 
 /* the curve (unity 0) or the unity line (1) in braille across w x h
  * cells (two dots across, four up a cell), a code point a cell into
  * cells, rows from the top: 0 a cell with no dot */
-void daw_ui_transfer_braille(const DAW_DEVICE *d, const DAW_UI_TRANSFER *tr,
-                             int unity, int w, int h, uint32_t *cells);
+void daw_ui_transfer_braille(const DAW_DEVICE *device,
+                             const DAW_UI_TRANSFER *transfer, int unity, int w,
+                             int h, uint32_t *cells);
 
-/* which way the curve moves a level past handle k: -1 down (a
+/* which way the curve moves a level past handle `idx`: -1 down (a
  * compression, a gate's cut), 1 up (an upward compression), 0 neither */
-int daw_ui_transfer_way(const DAW_DEVICE *d, const DAW_UI_TRANSFER *tr, int k);
+int daw_ui_transfer_way(const DAW_DEVICE *device,
+                        const DAW_UI_TRANSFER *transfer, int idx);
 
 /* the meter's bar for a gain (dB): eighths of a cell down from its top,
  * h cells for DAW_UI_TRANSFER_METER_DB */
@@ -97,9 +99,10 @@ typedef struct {
 } DAW_UI_TRANSFER_SHOWN;
 
 /* dt seconds on: state the instance's (NULL not playing: what's shown
- * falls away), t its type */
-void daw_ui_transfer_update(DAW_UI_TRANSFER_SHOWN *v, const DAW_DEVICE_TYPE *t,
-                            const void *state, double dt);
+ * falls away), `type` its type */
+void daw_ui_transfer_update(DAW_UI_TRANSFER_SHOWN *transfer_shown,
+                            const DAW_DEVICE_TYPE *type, const void *state,
+                            double dt);
 
 /* what it's painted in: the well, the grid, the unity line, the curve,
  * the squash (where it pulls down) and the lift (up), the limit (over a
@@ -112,17 +115,19 @@ typedef struct {
 extern DAW_UI_TRANSFER_COLORS daw_ui_transfer_colors;
 
 /* the plot and the meter, from the plot's first column to the meter's
- * last (w cells; the meter's past plot_w), h cells of cw x ch px into
+ * last (w cells; the meter's past plot_w), h cells of `cell_w` x ch px into
  * rgba (every pixel written, opaque): the grid (every 12 dB), the unity
  * line, the zones past the handles tinted the way they move a level, the
  * curve, the handles as lines (a threshold's triangle at its end, focus
  * the focused one's index, -1 none), the gate's return dashed, the level
  * as a disc on the curve in its meter zone (level -INFINITY none), the
  * meter's bar; off: grey */
-void daw_ui_transfer_paint(const DAW_DEVICE *d, const DAW_UI_TRANSFER *tr,
-                           const DAW_UI_TRANSFER_SHOWN *v, int focus, int off,
-                           const DAW_UI_TRANSFER_COLORS *k, int plot_w,
-                           int meter, int w, int h, int cw, int ch,
-                           unsigned char *rgba);
+void daw_ui_transfer_paint(const DAW_DEVICE *device,
+                           const DAW_UI_TRANSFER *transfer,
+                           const DAW_UI_TRANSFER_SHOWN *transfer_shown,
+                           int focus, int off,
+                           const DAW_UI_TRANSFER_COLORS *transfer_colors,
+                           int plot_w, int meter, int w, int h, int cell_w,
+                           int ch, unsigned char *rgba);
 
 #endif
